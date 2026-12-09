@@ -21,6 +21,7 @@ export const config = {
     wearoutWarn: Number(env.WEAROUT_WARN_PCT || 20), // vita residua SSD %
     wearoutCrit: Number(env.WEAROUT_CRIT_PCT || 5),
     failedTaskHours: Number(env.FAILED_TASK_HOURS || 24),
+    agentStaleMin: Number(env.AGENT_STALE_MIN || 5), // minuti senza report prima dell'avviso
   },
   notify: {
     webhookUrl: env.NOTIFY_WEBHOOK_URL || '',

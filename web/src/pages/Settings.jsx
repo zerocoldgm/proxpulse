@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Plus, Pencil, Trash2, PlugZap, X, CheckCircle2, XCircle, Loader2, Terminal, Server } from 'lucide-react';
+import { Plus, Pencil, Trash2, PlugZap, X, CheckCircle2, XCircle, Loader2, Terminal, Server, CircuitBoard } from 'lucide-react';
+import AgentModal from '../components/AgentModal.jsx';
 import { api } from '../api.js';
 import { useData } from '../data.jsx';
 import { Card, CardHeader, PageHeader, TypeBadge, StatusBadge, Empty } from '../components/ui.jsx';
@@ -169,10 +170,27 @@ function ServerForm({ initial, onClose, onSaved }) {
   );
 }
 
+function AgentCell({ nodes, onClick }) {
+  if (!nodes.length)
+    return (
+      <button onClick={onClick} className="text-xs text-muted underline decoration-dotted underline-offset-4 hover:text-accent">
+        Collega
+      </button>
+    );
+  const stale = nodes.filter((n) => n.stale).length;
+  const missing = nodes.some((n) => n.missingTools.length);
+  return (
+    <button onClick={onClick} className="text-left">
+      <StatusBadge status={stale || missing ? 'warning' : 'ok'} label={`${nodes.length - stale}/${nodes.length} ${nodes.length === 1 ? 'nodo' : 'nodi'}`} />
+    </button>
+  );
+}
+
 export default function Settings() {
   const { overview, refresh } = useData();
   const [servers, setServers] = useState([]);
   const [editing, setEditing] = useState(null);
+  const [agentFor, setAgentFor] = useState(null);
 
   const load = () => api.get('/servers').then(setServers);
   useEffect(() => {
@@ -218,6 +236,7 @@ export default function Settings() {
                   <th className="px-3 py-2.5 font-medium">Token</th>
                   <th className="px-3 py-2.5 font-medium">TLS</th>
                   <th className="px-3 py-2.5 font-medium">Stato</th>
+                  <th className="px-3 py-2.5 font-medium">Agent RAID</th>
                   <th className="px-5 py-2.5" />
                 </tr>
               </thead>
@@ -230,8 +249,12 @@ export default function Settings() {
                     <td className="px-3 py-3 font-mono text-xs text-muted">{s.tokenId}</td>
                     <td className="px-3 py-3 text-xs text-muted">{s.fingerprint ? 'Fingerprint' : s.verifyTls ? 'Verificato' : 'Non verificato'}</td>
                     <td className="px-3 py-3"><StatusBadge status={s.enabled === false ? 'disabled' : statusOf(s.id)} /></td>
+                    <td className="px-3 py-3">
+                      <AgentCell nodes={s.agentNodes || []} onClick={() => setAgentFor(s)} />
+                    </td>
                     <td className="px-5 py-3">
                       <div className="flex justify-end gap-1.5">
+                        <button className="btn-ghost px-2 py-1.5" onClick={() => setAgentFor(s)} aria-label="Agent RAID" title="Agent RAID"><CircuitBoard className="h-3.5 w-3.5" /></button>
                         <button className="btn-ghost px-2 py-1.5" onClick={() => setEditing(s)} aria-label="Modifica"><Pencil className="h-3.5 w-3.5" /></button>
                         <button className="btn-danger px-2 py-1.5" onClick={() => remove(s)} aria-label="Elimina"><Trash2 className="h-3.5 w-3.5" /></button>
                       </div>
@@ -246,6 +269,7 @@ export default function Settings() {
         )}
       </Card>
       {editing && <ServerForm initial={editing} onClose={() => setEditing(null)} onSaved={saved} />}
+      {agentFor && <AgentModal server={agentFor} onClose={() => { setAgentFor(null); load(); refresh(); }} />}
     </>
   );
 }

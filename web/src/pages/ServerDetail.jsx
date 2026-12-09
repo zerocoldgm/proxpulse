@@ -1,6 +1,8 @@
 import { useEffect, useState, useCallback } from 'react';
 import { useParams, Link } from 'react-router-dom';
-import { RefreshCw, Cpu, HardDrive, Database, Archive, ListChecks, Boxes, PowerOff, Settings2, Network } from 'lucide-react';
+import { RefreshCw, Cpu, HardDrive, Database, Archive, ListChecks, Boxes, PowerOff, Settings2, Network, CircuitBoard, Plug } from 'lucide-react';
+import AgentModal from '../components/AgentModal.jsx';
+import { HwRaidNode } from '../components/hwraid.jsx';
 import { api } from '../api.js';
 import { useData } from '../data.jsx';
 import { Card, CardHeader, StatusBadge, StatusDot, Bar, TypeBadge, Stat, tone } from '../components/ui.jsx';
@@ -13,6 +15,7 @@ export default function ServerDetail() {
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [agentOpen, setAgentOpen] = useState(false);
 
   const load = useCallback(() => api.get(`/servers/${id}`).then(setData).catch((e) => setError(e.message)), [id]);
   useEffect(() => {
@@ -63,7 +66,10 @@ export default function ServerDetail() {
             </p>
           </div>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          <button className="btn-ghost" onClick={() => setAgentOpen(true)}>
+            <CircuitBoard className="h-4 w-4" /> Agent RAID
+          </button>
           <Link to="/settings" className="btn-ghost">
             <Settings2 className="h-4 w-4" /> Modifica
           </Link>
@@ -76,6 +82,7 @@ export default function ServerDetail() {
       {!s ? (
         <Card className="p-6 text-sm text-muted">Primo controllo in corso…</Card>
       ) : !s.reachable ? (
+        <div className="space-y-6">
         <Card className="flex items-start gap-4 border-off/40 p-6">
           <PowerOff className="h-6 w-6 shrink-0 text-off" />
           <div>
@@ -86,17 +93,52 @@ export default function ServerDetail() {
             </p>
           </div>
         </Card>
+        {s.hwraid?.length > 0 && <HwCard s={s} onAgent={() => setAgentOpen(true)} />}
+        </div>
       ) : (
-        <Details s={s} thresholds={thresholds} />
+        <Details s={s} thresholds={thresholds} hwCard={<HwCard s={s} onAgent={() => setAgentOpen(true)} />} />
       )}
+      {agentOpen && <AgentModal server={server} onClose={() => { setAgentOpen(false); load(); }} />}
     </>
   );
 }
 
-function Details({ s, thresholds }) {
-  const failed = s.disks.filter((d) => diskStatus(d, thresholds) === 'critical').length;
-  const badPools = s.pools.filter((p) => poolStatus(p) !== 'ok').length;
-  const onlineNodes = s.nodes.filter((n) => n.online).length;
+function HwCard({ s, onAgent }) {
+  const nodes = s.hwraid || [];
+  return (
+    <Card>
+      <CardHeader
+        icon={CircuitBoard}
+        title="RAID hardware e mdadm"
+        subtitle={nodes.length ? `Dati inviati dall'agent da ${nodes.length} ${nodes.length === 1 ? 'nodo' : 'nodi'}` : 'Controller PERC, MegaRAID, Smart Array, Adaptec e RAID software'}
+        right={
+          <button className={nodes.length ? 'btn-ghost py-1.5 text-xs' : 'btn-primary py-1.5 text-xs'} onClick={onAgent}>
+            <Plug className="h-3.5 w-3.5" /> {nodes.length ? 'Gestisci agent' : 'Collega agent'}
+          </button>
+        }
+      />
+      {nodes.length ? (
+        <div className="space-y-4 p-5">
+          {nodes.map((h) => <HwRaidNode key={h.node} h={h} />)}
+        </div>
+      ) : (
+        <div className="flex flex-col items-start gap-3 p-5 text-sm text-muted sm:flex-row sm:items-center">
+          <p className="flex-1">
+            Se questo server ha un controller RAID hardware (o usa mdadm), collega l'agent: basta incollare un comando nella shell del nodo.
+            Con ZFS non serve, lo stato è già nella sezione sopra.
+          </p>
+          <button className="btn-primary shrink-0" onClick={onAgent}><Plug className="h-4 w-4" /> Collega agent</button>
+        </div>
+      )}
+    </Card>
+  );
+}
+
+function Details({ s, thresholds, hwCard }) {
+  const failed = s.disks.filter((d) => diskStatus(d, thresholds) === 'critical').length + (s.hwraid || []).reduce((n, h) => n + h.drives.filter((d) => d.health === 'critical').length, 0);
+  const badPools = s.pools.filter((p) => poolStatus(p) !== 'ok').length + (s.hwraid || []).reduce((n, h) => n + h.arrays.filter((a) => a.health !== 'ok').length, 0);
+  const hwArrays = (s.hwraid || []).reduce((n, h) => n + h.arrays.length, 0);
+    const onlineNodes = s.nodes.filter((n) => n.online).length;
   const issues = s.issues.filter((i) => i.severity !== 'info');
   const infos = s.issues.filter((i) => i.severity === 'info' && i.category === 'collector');
 
@@ -105,7 +147,7 @@ function Details({ s, thresholds }) {
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         <Stat icon={Cpu} label="Nodi online" value={`${onlineNodes}/${s.nodes.length}`} status={onlineNodes < s.nodes.length ? 'critical' : 'ok'} />
         <Stat icon={HardDrive} label="Dischi" value={failed ? `${failed} ${failed === 1 ? 'guasto' : 'guasti'}` : `${s.disks.length}`} sub={failed ? `su ${s.disks.length}` : 'SMART OK'} status={failed ? 'critical' : 'ok'} />
-        <Stat icon={Database} label="Pool ZFS" value={s.pools.length ? (badPools ? `${badPools} con problemi` : `${s.pools.length} ONLINE`) : '—'} status={badPools ? 'critical' : 'ok'} />
+        <Stat icon={Database} label="RAID (ZFS + hardware)" value={s.pools.length + hwArrays ? (badPools ? `${badPools} con problemi` : `${s.pools.length + hwArrays} OK`) : '—'} sub={`${s.pools.length} pool ZFS · ${hwArrays} array hardware`} status={badPools ? 'critical' : 'ok'} />
         {s.guests ? (
           <Stat icon={Boxes} label="VM / CT attivi" value={`${s.guests.vmRunning + s.guests.ctRunning}`} sub={`${s.guests.vmRunning}/${s.guests.vmTotal} VM · ${s.guests.ctRunning}/${s.guests.ctTotal} CT`} />
         ) : (
@@ -185,7 +227,7 @@ function Details({ s, thresholds }) {
             s.pools.map((p) => <PoolCard key={p.node + p.name} pool={p} />)
           ) : (
             <p className="text-sm text-muted">
-              Nessun pool ZFS rilevato. Se usi un controller RAID hardware, lo stato dell'array non è esposto dalle API Proxmox: vedi la sezione “RAID hardware” nel README.
+              Nessun pool ZFS rilevato. Se usi un controller RAID hardware, collega l'agent: trovi lo stato nella sezione “RAID hardware” qui sotto.
             </p>
           )}
           {s.ceph && (
@@ -198,8 +240,10 @@ function Details({ s, thresholds }) {
         </div>
       </Card>
 
+      {hwCard}
+
       <Card>
-        <CardHeader icon={HardDrive} title="Dischi fisici" subtitle="Stato SMART e usura per ogni disco" />
+        <CardHeader icon={HardDrive} title="Dischi fisici" subtitle="Stato SMART e usura per ogni disco visto da Proxmox" />
         <DiskTable disks={s.disks} thresholds={thresholds} />
       </Card>
 

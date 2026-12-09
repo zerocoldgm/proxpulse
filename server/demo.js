@@ -3,6 +3,9 @@
  * Nessuna connessione verso Proxmox viene effettuata.
  */
 import { listServers, createServer } from './store.js';
+import { ingestReport } from './agent/store.js';
+import { refreshHwRaid } from './poller.js';
+import * as fx from './agent/fixtures.js';
 
 const GB = 1024 ** 3;
 const TB = 1024 ** 4;
@@ -129,4 +132,24 @@ export function seedDemoServers() {
   createServer({ ...base, name: 'Laboratorio', type: 'pve', host: 'pve-lab.demo', port: 8006 });
   createServer({ ...base, name: 'Backup principale', type: 'pbs', host: 'pbs.demo', port: 8007, tokenId: 'monitor@pbs!dashboard' });
   createServer({ ...base, name: 'Backup offsite', type: 'pbs', host: 'pbs-offsite.demo', port: 8007, tokenId: 'monitor@pbs!dashboard' });
+}
+
+/** Simula gli agent RAID: report generati dagli output di esempio dei tool, passati dal parser reale. */
+export function startDemoAgents() {
+  const send = () => {
+    for (const s of listServers()) {
+      const reports = {
+        'pve-cluster.demo': [
+          fx.report({ host: 'pve02', sections: { lspci: '02:00.0 RAID bus controller [0104]: Broadcom / LSI MegaRAID SAS-3 3108 [Invader] [1000:005d]', storcli_ctrl: fx.storcliCtrl, storcli_pd: fx.storcliPd, tools: 'perccli64' } }),
+        ],
+        'pve-lab.demo': [fx.report({ host: 'lab', sections: { mdstat: fx.mdstatOk, tools: '' } })],
+        'pbs.demo': [fx.report({ host: 'pbs01', sections: { lspci: '03:00.0 RAID bus controller [0104]: Hewlett-Packard Company Smart Array Gen9 Controllers [103c:3239]', ssacli_status: fx.ssacliStatus, ssacli_config: fx.ssacliConfig, tools: 'ssacli' } })],
+      }[s.host];
+      if (!reports) continue;
+      for (const r of reports) ingestReport(s.id, r);
+      refreshHwRaid(s);
+    }
+  };
+  setTimeout(send, 1500);
+  setInterval(send, 60 * 1000);
 }

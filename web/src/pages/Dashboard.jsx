@@ -8,9 +8,14 @@ import { bytes, pct, ago, STATUS_LABEL } from '../format.js';
 function ServerCard({ s, thresholds }) {
   const st = s.status;
   const onlineNodes = s.nodes.filter((n) => n.online).length;
-  const failed = s.disks.filter((d) => diskStatus(d, thresholds) === 'critical').length;
-  const critPools = s.pools.filter((p) => poolStatus(p) === 'critical').length;
-  const warnPools = s.pools.filter((p) => poolStatus(p) === 'warning').length;
+  const failed0 = s.disks.filter((d) => diskStatus(d, thresholds) === 'critical').length;
+  const hwArrays = (s.hwraid || []).flatMap((h) => h.arrays);
+  const hwDrivesBad = (s.hwraid || []).flatMap((h) => h.drives).filter((d) => d.health === 'critical').length;
+  const raidTotal = s.pools.length + hwArrays.length;
+  const failed = failed0 + hwDrivesBad;
+  const diskTotal = s.disks.length + (s.hwraid || []).reduce((n, h) => n + h.drives.length, 0);
+  const critPools = s.pools.filter((p) => poolStatus(p) === 'critical').length + hwArrays.filter((a) => a.health === 'critical').length;
+  const warnPools = s.pools.filter((p) => poolStatus(p) === 'warning').length + hwArrays.filter((a) => a.health === 'warning').length;
   const cpu = s.nodes.filter((n) => n.online && n.cpu !== null);
   const avgCpu = cpu.length ? (cpu.reduce((a, n) => a + n.cpu, 0) / cpu.length) * 100 : null;
   const mem = s.nodes.filter((n) => n.online && n.maxmem);
@@ -42,10 +47,10 @@ function ServerCard({ s, thresholds }) {
         <div className="flex flex-1 flex-col gap-4 px-5 pb-5">
           <div className="grid grid-cols-3 gap-2 text-center">
             <Mini label="Nodi" value={`${onlineNodes}/${s.nodes.length}`} status={onlineNodes < s.nodes.length ? 'critical' : 'ok'} />
-            <Mini label="Dischi" value={failed ? plural(failed, 'guasto', 'guasti') : `${s.disks.length} OK`} status={failed ? 'critical' : 'ok'} />
+            <Mini label="Dischi" value={failed ? plural(failed, 'guasto', 'guasti') : `${diskTotal} OK`} status={failed ? 'critical' : 'ok'} />
             <Mini
-              label="Pool ZFS"
-              value={!s.pools.length ? '—' : critPools ? plural(critPools, 'degradato', 'degradati') : warnPools ? plural(warnPools, 'con errori', 'con errori') : `${s.pools.length} OK`}
+              label="RAID"
+              value={!raidTotal ? '—' : critPools ? plural(critPools, 'degradato', 'degradati') : warnPools ? plural(warnPools, 'con avvisi', 'con avvisi') : `${raidTotal} OK`}
               status={critPools ? 'critical' : warnPools ? 'warning' : 'ok'}
             />
           </div>
@@ -183,10 +188,10 @@ export default function Dashboard() {
         />
         <Stat
           icon={Database}
-          label="RAID / ZFS"
-          value={summary.pools.degraded ? plural(summary.pools.degraded, 'degradato', 'degradati') : `${summary.pools.ok}/${summary.pools.total}`}
-          sub={summary.pools.degraded ? `su ${summary.pools.total} pool` : summary.pools.total ? 'Tutti i pool ONLINE' : 'Nessun pool ZFS'}
-          status={summary.pools.degraded ? 'critical' : 'ok'}
+          label="RAID"
+          value={summary.raid.problems ? plural(summary.raid.problems, 'con problemi', 'con problemi') : `${summary.raid.ok}/${summary.raid.total}`}
+          sub={summary.raid.problems ? `su ${summary.raid.total} array (ZFS + hardware)` : summary.raid.total ? `${summary.pools.total} ZFS · ${summary.raid.hw} hardware, tutti OK` : 'Nessun RAID rilevato'}
+          status={summary.raid.problems ? 'critical' : 'ok'}
           onClick={() => nav('/disks')}
         />
         <Stat

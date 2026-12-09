@@ -45,6 +45,7 @@ export function evaluate(snapshot) {
 
   if (!snapshot.reachable) {
     add('offline', 'server', `Server non raggiungibile: ${snapshot.error}`);
+    evaluateHwRaid(snapshot.hwraid, add);
     return { status: 'offline', issues };
   }
 
@@ -74,9 +75,9 @@ export function evaluate(snapshot) {
 
     for (const b of findBadDevices(p.devices)) {
       if (b.state && !DEVICE_OK.has(b.state)) {
-        if (b.leaf) add('critical', 'raid', `Disco ${b.name} nel pool ${p.name}: ${b.state}${b.msg ? ` (${b.msg})` : ''}`, where);
+        if (b.leaf) add('critical', 'raid', `Disco ${b.name} nel pool ${p.name}: ${b.state}${b.msg ? ` (${b.msg})` : ''}`, { ...where, id: `zfs|${p.node}|${p.name}|${b.name}|${b.state}` });
       } else {
-        add('warning', 'raid', `Errori I/O sul disco ${b.name} nel pool ${p.name} (read ${b.read}, write ${b.write}, cksum ${b.cksum})`, where);
+        add('warning', 'raid', `Errori I/O sul disco ${b.name} nel pool ${p.name} (read ${b.read}, write ${b.write}, cksum ${b.cksum})`, { ...where, id: `zfs-err|${p.node}|${p.name}|${b.name}` });
       }
     }
     if (p.errors && !/no known data errors/i.test(p.errors)) {
@@ -107,9 +108,47 @@ export function evaluate(snapshot) {
     add(isBackup ? 'warning' : 'info', 'task', `Task ${task.type}${task.id ? ` ${task.id}` : ''} fallito su ${task.node}: ${task.status}`, { node: task.node });
   }
 
+  evaluateHwRaid(snapshot.hwraid, add);
+
   for (const w of snapshot.warnings || []) add('info', 'collector', w);
 
   const worst = issues.reduce((m, i) => Math.max(m, SEVERITY[i.severity]), 0);
   const status = worst >= SEVERITY.critical ? 'critical' : worst >= SEVERITY.warning ? 'warning' : 'ok';
   return { status, issues };
+}
+
+/** Problemi del RAID hardware / mdadm segnalati dall'agent. */
+function evaluateHwRaid(hwraid, add) {
+  for (const h of hwraid || []) {
+    const where = { node: h.node };
+    if (h.stale) {
+      const at = new Date(h.receivedAt).toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short' });
+      add('warning', 'agent', `L'agent RAID sul nodo ${h.node} non invia dati (ultimo invio ${at})`, { ...where, id: `agent-stale|${h.node}` });
+    }
+    for (const c of h.controllers) {
+      if (c.health !== 'ok') add(c.health, 'hwraid', `Controller ${c.model} su ${h.node}: ${c.state}`, { ...where, id: `hw-ctrl|${h.node}|${c.id}|${c.state}` });
+      if (c.battery && c.battery.health !== 'ok') {
+        add('warning', 'hwraid', `Batteria/cache del controller ${c.model} su ${h.node}: ${c.battery.state}`, { ...where, id: `hw-bbu|${h.node}|${c.id}|${c.battery.state}` });
+      }
+    }
+    for (const a of h.arrays) {
+      if (a.health === 'ok') continue;
+      const kind = a.controller === 'md' ? 'RAID software' : 'RAID hardware';
+      add(a.health, 'hwraid', `${kind} ${a.name}${a.level ? ` (${a.level})` : ''} su ${h.node}: ${a.state}`, { ...where, target: a.name, id: `hw-array|${h.node}|${a.key}|${a.rawState}` });
+    }
+    for (const d of h.drives) {
+      if (d.health === 'ok') continue;
+      const label = [d.model, d.serial && `S/N ${d.serial}`].filter(Boolean).join(', ');
+      add(
+        d.health,
+        'hwraid',
+        `Disco ${d.slot}${label ? ` (${label})` : ''} su ${h.node}: ${d.state}${d.notes ? ` — ${d.notes}` : ''}`,
+        { ...where, target: d.slot, id: `hw-drive|${h.node}|${d.controller}|${d.slot}|${d.rawState}|${d.health}` },
+      );
+    }
+    for (const m of h.missingTools) {
+      add('warning', 'agent', `Controller ${m.vendor} rilevato su ${h.node} ma manca "${m.tool}": stato RAID non leggibile`, { ...where, id: `agent-tool|${h.node}|${m.tool}` });
+    }
+    for (const e of h.errors) add('info', 'agent', `${h.node}: ${e}`, where);
+  }
 }

@@ -69,8 +69,46 @@ export function validate(input, { partial = false } = {}) {
 }
 
 function toPublic(s) {
-  const { tokenSecretEnc, ...rest } = s;
+  const { tokenSecretEnc, agentTokenEnc, agentTokenHash, ...rest } = s;
   return { ...rest, hasSecret: Boolean(tokenSecretEnc) };
+}
+
+/* ---------- Token dell'agent RAID (uno per server, valido per tutti i suoi nodi) ---------- */
+
+const sha = (v) => crypto.createHash('sha256').update(v).digest('hex');
+
+function newAgentToken(s) {
+  const token = `ppa_${crypto.randomBytes(20).toString('hex')}`;
+  s.agentTokenEnc = encrypt(token);
+  s.agentTokenHash = sha(token);
+  return token;
+}
+
+/** Restituisce il token dell'agent, creandolo se il server non ne ha ancora uno. */
+export function getAgentToken(id) {
+  const s = load().find((x) => x.id === id);
+  if (!s) return null;
+  if (!s.agentTokenEnc) {
+    const t = newAgentToken(s);
+    save();
+    return t;
+  }
+  return decrypt(s.agentTokenEnc);
+}
+
+export function regenerateAgentToken(id) {
+  const s = load().find((x) => x.id === id);
+  if (!s) return null;
+  const t = newAgentToken(s);
+  save();
+  return t;
+}
+
+export function findServerByAgentToken(token) {
+  if (!/^ppa_[a-f0-9]{40}$/.test(token || '')) return null;
+  const h = Buffer.from(sha(token));
+  const s = load().find((x) => x.agentTokenHash && crypto.timingSafeEqual(Buffer.from(x.agentTokenHash), h));
+  return s ? toPublic(s) : null;
 }
 
 export function listServers() {
@@ -101,6 +139,7 @@ export function createServer(value) {
     tokenSecretEnc: encrypt(tokenSecret),
     createdAt: new Date().toISOString(),
   };
+  newAgentToken(s);
   load().push(s);
   save();
   return toPublic(s);

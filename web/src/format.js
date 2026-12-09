@@ -59,4 +59,6 @@ export const CATEGORY_LABEL = {
   storage: 'Storage',
   task: 'Backup / Task',
   collector: 'Raccolta dati',
+  hwraid: 'RAID hardware',
+  agent: 'Agent RAID',
 };

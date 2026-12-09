@@ -4,6 +4,7 @@ import { collectPve } from './proxmox/pve.js';
 import { collectPbs } from './proxmox/pbs.js';
 import { evaluate } from './health.js';
 import { notify } from './notify.js';
+import { getHwRaid, forgetServer } from './agent/store.js';
 
 /** Ultimo snapshot per server (id -> snapshot). */
 const snapshots = new Map();
@@ -41,6 +42,7 @@ function emptySnapshot(server) {
     failedTasks: [],
     ceph: null,
     warnings: [],
+    hwraid: [],
   };
 }
 
@@ -53,6 +55,7 @@ export async function checkServer(server) {
     base.error = err.message || String(err);
   }
   base.lastCheck = new Date().toISOString();
+  base.hwraid = getHwRaid(server.id);
   const { status, issues } = evaluate(base);
   base.status = status;
   base.issues = issues;
@@ -66,7 +69,7 @@ function trackIssues(server, snap) {
   const keys = new Set();
   for (const issue of snap.issues) {
     if (issue.severity === 'info') continue;
-    const key = `${server.id}|${issue.category}|${issue.message.replace(/\d+%/g, '')}`;
+    const key = `${server.id}|${issue.category}|${issue.id || issue.message.replace(/\d+%/g, '')}`;
     keys.add(key);
     if (!activeIssues.has(key)) {
       const entry = { ...issue, key, serverId: server.id, server: server.name, firstSeen: now };
@@ -122,7 +125,21 @@ export async function pollOne(id) {
   return snap;
 }
 
-export function forget(id) {
+/** Ricalcola subito lo stato quando arriva un report dell'agent (senza interrogare Proxmox). */
+export function refreshHwRaid(server) {
+  const snap = snapshots.get(server.id);
+  if (!snap) return;
+  const next = { ...snap, hwraid: getHwRaid(server.id) };
+  const { status, issues } = evaluate(next);
+  next.status = status;
+  next.issues = issues;
+  const events = trackIssues(server, next);
+  snapshots.set(server.id, next);
+  notify(events).catch(() => {});
+}
+
+export function forget(id, { agent = false } = {}) {
+  if (agent) forgetServer(id);
   snapshots.delete(id);
   for (const [k, v] of activeIssues) if (v.serverId === id) activeIssues.delete(k);
 }
