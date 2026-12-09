@@ -1,0 +1,24 @@
+{
+	admin off
+}
+
+{$DOMAIN} {
+	encode zstd gzip
+
+	# i report compressi degli agent sono piccoli: 10 MB è un limite largo
+	request_body {
+		max_size 10MB
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+
+	reverse_proxy proxpulse:8080
+
+	log {
+		output stdout
+		format console
+	}
+}

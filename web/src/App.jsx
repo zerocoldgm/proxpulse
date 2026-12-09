@@ -13,7 +13,11 @@ import Settings from './pages/Settings.jsx';
 export default function App() {
   const [auth, setAuth] = useState(null);
 
-  const check = () => api.get('/me').then(setAuth).catch(() => setAuth({ authenticated: false }));
+  const check = () =>
+    api
+      .get('/me')
+      .then(setAuth)
+      .catch(() => setAuth({ authenticated: false }));
   useEffect(() => {
     check();
     const onUnauth = () => setAuth((a) => ({ ...a, authenticated: false }));

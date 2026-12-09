@@ -23,6 +23,8 @@ export function DataProvider({ children }) {
   }, []);
 
   useEffect(() => {
+    // sincronizzazione con il server: primo caricamento e poi a intervalli
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     refresh();
     timer.current = setInterval(refresh, REFRESH_MS);
     const onVis = () => document.visibilityState === 'visible' && refresh();

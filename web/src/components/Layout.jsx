@@ -1,6 +1,16 @@
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
-import { useEffect, useState } from 'react';
-import { LayoutDashboard, HardDrive, BellRing, Server, LogOut, RefreshCw, Menu, X, FlaskConical } from 'lucide-react';
+import { useState } from 'react';
+import {
+  LayoutDashboard,
+  HardDrive,
+  BellRing,
+  Server,
+  LogOut,
+  RefreshCw,
+  Menu,
+  X,
+  FlaskConical,
+} from 'lucide-react';
 import Logo from './Logo.jsx';
 import { StatusDot, TypeBadge } from './ui.jsx';
 import { useData } from '../data.jsx';
@@ -13,22 +23,28 @@ function NavItem({ to, icon: Icon, label, badge, end }) {
       end={end}
       className={({ isActive }) =>
         `group flex items-center gap-3 rounded-lg px-3 py-2 text-sm transition ${
-          isActive ? 'bg-surface-3 text-fg shadow-[inset_2px_0_0_0_var(--color-accent)]' : 'text-muted hover:bg-surface-2 hover:text-fg'
+          isActive
+            ? 'bg-surface-3 text-fg shadow-[inset_2px_0_0_0_var(--color-accent)]'
+            : 'text-muted hover:bg-surface-2 hover:text-fg'
         }`
       }
     >
       <Icon className="h-4 w-4" />
       <span className="flex-1">{label}</span>
-      {badge ? <span className="rounded-full bg-crit/15 px-1.5 text-[11px] font-semibold text-crit">{badge}</span> : null}
+      {badge ? (
+        <span className="rounded-full bg-crit/15 px-1.5 text-[11px] font-semibold text-crit">{badge}</span>
+      ) : null}
     </NavLink>
   );
 }
 
 export default function Layout({ onLogout, demo }) {
   const { overview, loading, refresh } = useData();
-  const [open, setOpen] = useState(false);
   const loc = useLocation();
-  useEffect(() => setOpen(false), [loc.pathname]);
+  // il menu mobile resta aperto solo sulla pagina in cui è stato aperto
+  const [openOn, setOpenOn] = useState(null);
+  const open = openOn === loc.pathname;
+  const setOpen = (v) => setOpenOn(v ? loc.pathname : null);
 
   const alerts = overview?.issues?.filter((i) => i.severity !== 'info').length || 0;
   const servers = overview?.servers || [];
@@ -46,9 +62,9 @@ export default function Layout({ onLogout, demo }) {
         <NavItem to="/" end icon={LayoutDashboard} label="Panoramica" />
         <NavItem to="/disks" icon={HardDrive} label="Dischi e RAID" />
         <NavItem to="/alerts" icon={BellRing} label="Avvisi" badge={alerts} />
-        <NavItem to="/settings" icon={Server} label="Gestione server" />
+        <NavItem to="/settings" icon={Server} label="Sedi e server" />
       </nav>
-      <div className="mt-6 px-5 text-[11px] font-medium uppercase tracking-wider text-faint">Server</div>
+      <div className="mt-6 px-5 text-[11px] font-medium uppercase tracking-wider text-faint">Sedi</div>
       <div className="mt-2 flex-1 space-y-0.5 overflow-y-auto px-3 pb-3">
         {servers.map((s) => (
           <NavLink
@@ -63,7 +79,7 @@ export default function Layout({ onLogout, demo }) {
             <TypeBadge type={s.type} />
           </NavLink>
         ))}
-        {!servers.length && <p className="px-3 py-1 text-xs text-faint">Nessun server configurato</p>}
+        {!servers.length && <p className="px-3 py-1 text-xs text-faint">Nessuna sede configurata</p>}
       </div>
       <div className="border-t border-line p-3">
         {demo && (
@@ -71,7 +87,10 @@ export default function Layout({ onLogout, demo }) {
             <FlaskConical className="h-3.5 w-3.5" /> Modalità demo: dati simulati
           </div>
         )}
-        <button onClick={onLogout} className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm text-muted transition hover:bg-surface-2 hover:text-fg">
+        <button
+          onClick={onLogout}
+          className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm text-muted transition hover:bg-surface-2 hover:text-fg"
+        >
           <LogOut className="h-4 w-4" /> Esci
         </button>
       </div>
@@ -80,7 +99,9 @@ export default function Layout({ onLogout, demo }) {
 
   return (
     <div className="flex h-full">
-      <aside className="hidden w-64 shrink-0 border-r border-line bg-surface/60 backdrop-blur lg:block">{sidebar}</aside>
+      <aside className="hidden w-64 shrink-0 border-r border-line bg-surface/60 backdrop-blur lg:block">
+        {sidebar}
+      </aside>
       {open && (
         <div className="fixed inset-0 z-40 lg:hidden">
           <div className="absolute inset-0 bg-black/60" onClick={() => setOpen(false)} />

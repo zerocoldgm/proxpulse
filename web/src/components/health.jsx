@@ -1,4 +1,13 @@
-import { AlertTriangle, CircleAlert, CircleCheck, Info, PowerOff, Database, ChevronRight, HardDrive } from 'lucide-react';
+import {
+  AlertTriangle,
+  CircleAlert,
+  CircleCheck,
+  Info,
+  PowerOff,
+  Database,
+  ChevronRight,
+  HardDrive,
+} from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { StatusBadge, StatusDot, Bar, tone } from './ui.jsx';
 import { bytes, pct, CATEGORY_LABEL, ago } from '../format.js';
@@ -22,13 +31,17 @@ export function poolStatus(p) {
 }
 
 function hasDeviceErrors(devs) {
-  return (devs || []).some((d) => (d.leaf && (nonZero(d.read) || nonZero(d.write) || nonZero(d.cksum))) || hasDeviceErrors(d.children));
+  return (devs || []).some(
+    (d) =>
+      (d.leaf && (nonZero(d.read) || nonZero(d.write) || nonZero(d.cksum))) || hasDeviceErrors(d.children),
+  );
 }
 
 const TYPE_LABEL = { nvme: 'NVMe', ssd: 'SSD', hdd: 'HDD', usb: 'USB', unknown: '—' };
 
 export function DiskTable({ disks, thresholds, showServer }) {
-  if (!disks.length) return <p className="px-5 py-8 text-center text-sm text-muted">Nessun disco rilevato.</p>;
+  if (!disks.length)
+    return <p className="px-5 py-8 text-center text-sm text-muted">Nessun disco rilevato.</p>;
   return (
     <div className="overflow-x-auto">
       <table className="w-full text-sm">
@@ -51,17 +64,26 @@ export function DiskTable({ disks, thresholds, showServer }) {
             const st = diskStatus(d, thresholds);
             const worn = d.wearout !== null ? 100 - d.wearout : null;
             return (
-              <tr key={`${d.serverId || ''}${d.node}${d.devpath}${i}`} className={`transition hover:bg-surface-2/60 ${st === 'critical' ? 'bg-crit/[0.04]' : ''}`}>
-                <td className="px-5 py-2.5"><StatusDot status={st} /></td>
+              <tr
+                key={`${d.serverId || ''}${d.node}${d.devpath}${i}`}
+                className={`transition hover:bg-surface-2/60 ${st === 'critical' ? 'bg-crit/[0.04]' : ''}`}
+              >
+                <td className="px-5 py-2.5">
+                  <StatusDot status={st} />
+                </td>
                 {showServer && (
                   <td className="px-3 py-2.5">
-                    <Link to={`/servers/${d.serverId}`} className="text-fg hover:text-accent">{d.serverName}</Link>
+                    <Link to={`/servers/${d.serverId}`} className="text-fg hover:text-accent">
+                      {d.serverName}
+                    </Link>
                   </td>
                 )}
                 <td className="px-3 py-2.5 text-muted">{d.node}</td>
                 <td className="px-3 py-2.5 font-mono text-xs">{d.devpath}</td>
                 <td className="px-3 py-2.5">
-                  <div className="max-w-[260px] truncate">{[d.vendor, d.model].filter(Boolean).join(' ') || '—'}</div>
+                  <div className="max-w-[260px] truncate">
+                    {[d.vendor, d.model].filter(Boolean).join(' ') || '—'}
+                  </div>
                   <div className="font-mono text-[11px] text-faint">{d.serial || '—'}</div>
                 </td>
                 <td className="px-3 py-2.5 text-muted">{TYPE_LABEL[d.type] || d.type}</td>
@@ -80,7 +102,11 @@ export function DiskTable({ disks, thresholds, showServer }) {
                     <span className="text-faint">—</span>
                   ) : (
                     <div className="flex w-28 items-center gap-2">
-                      <Bar value={worn} warn={100 - (thresholds?.wearoutWarn ?? 20)} crit={100 - (thresholds?.wearoutCrit ?? 5)} />
+                      <Bar
+                        value={worn}
+                        warn={100 - (thresholds?.wearoutWarn ?? 20)}
+                        crit={100 - (thresholds?.wearoutCrit ?? 5)}
+                      />
                       <span className="w-9 text-right text-xs tabular-nums text-muted">{worn}%</span>
                     </div>
                   )}
@@ -98,20 +124,49 @@ export function DiskTable({ disks, thresholds, showServer }) {
 function VdevRow({ dev, depth }) {
   const state = String(dev.state || '').toUpperCase();
   const errs = nonZero(dev.read) || nonZero(dev.write) || nonZero(dev.cksum);
-  const st = !DEVICE_OK.has(state) ? (dev.leaf ? 'critical' : 'warning') : errs ? 'warning' : state ? 'ok' : 'pending';
+  const st = !DEVICE_OK.has(state)
+    ? dev.leaf
+      ? 'critical'
+      : 'warning'
+    : errs
+      ? 'warning'
+      : state
+        ? 'ok'
+        : 'pending';
   return (
     <>
       <tr className={st === 'critical' ? 'bg-crit/[0.06]' : ''}>
         <td className="py-1.5 pl-4 pr-2">
           <div className="flex items-center gap-2" style={{ paddingLeft: depth * 18 }}>
-            {dev.leaf ? <HardDrive className="h-3.5 w-3.5 shrink-0 text-faint" /> : <ChevronRight className="h-3.5 w-3.5 shrink-0 rotate-90 text-faint" />}
-            <span className={`min-w-0 truncate font-mono text-xs ${dev.leaf ? '' : 'font-semibold'}`} title={dev.name}>{dev.name}</span>
+            {dev.leaf ? (
+              <HardDrive className="h-3.5 w-3.5 shrink-0 text-faint" />
+            ) : (
+              <ChevronRight className="h-3.5 w-3.5 shrink-0 rotate-90 text-faint" />
+            )}
+            <span
+              className={`min-w-0 truncate font-mono text-xs ${dev.leaf ? '' : 'font-semibold'}`}
+              title={dev.name}
+            >
+              {dev.name}
+            </span>
           </div>
         </td>
         <td className="px-2 py-1.5">{state ? <StatusBadge status={st} label={state} /> : null}</td>
-        <td className={`px-2 py-1.5 text-right font-mono text-xs tabular-nums ${nonZero(dev.read) ? 'text-warn' : 'text-faint'}`}>{dev.read}</td>
-        <td className={`px-2 py-1.5 text-right font-mono text-xs tabular-nums ${nonZero(dev.write) ? 'text-warn' : 'text-faint'}`}>{dev.write}</td>
-        <td className={`px-2 py-1.5 pr-4 text-right font-mono text-xs tabular-nums ${nonZero(dev.cksum) ? 'text-warn' : 'text-faint'}`}>{dev.cksum}</td>
+        <td
+          className={`px-2 py-1.5 text-right font-mono text-xs tabular-nums ${nonZero(dev.read) ? 'text-warn' : 'text-faint'}`}
+        >
+          {dev.read}
+        </td>
+        <td
+          className={`px-2 py-1.5 text-right font-mono text-xs tabular-nums ${nonZero(dev.write) ? 'text-warn' : 'text-faint'}`}
+        >
+          {dev.write}
+        </td>
+        <td
+          className={`px-2 py-1.5 pr-4 text-right font-mono text-xs tabular-nums ${nonZero(dev.cksum) ? 'text-warn' : 'text-faint'}`}
+        >
+          {dev.cksum}
+        </td>
       </tr>
       {dev.msg && (
         <tr>
@@ -120,7 +175,9 @@ function VdevRow({ dev, depth }) {
           </td>
         </tr>
       )}
-      {dev.children?.map((c, i) => <VdevRow key={c.name + i} dev={c} depth={depth + 1} />)}
+      {dev.children?.map((c, i) => (
+        <VdevRow key={c.name + i} dev={c} depth={depth + 1} />
+      ))}
     </>
   );
 }
@@ -129,7 +186,9 @@ export function PoolCard({ pool, serverName, serverId }) {
   const st = poolStatus(pool);
   const used = pct(pool.alloc, pool.size);
   return (
-    <div className={`overflow-hidden rounded-xl border bg-surface-2/40 ${st === 'critical' ? 'border-crit/40' : st === 'warning' ? 'border-warn/30' : 'border-line'}`}>
+    <div
+      className={`overflow-hidden rounded-xl border bg-surface-2/40 ${st === 'critical' ? 'border-crit/40' : st === 'warning' ? 'border-warn/30' : 'border-line'}`}
+    >
       <div className="flex flex-wrap items-center gap-3 px-4 py-3">
         <Database className={`h-4 w-4 ${tone(st).text}`} />
         <div className="min-w-0 flex-1">
@@ -140,7 +199,10 @@ export function PoolCard({ pool, serverName, serverId }) {
           <div className="text-xs text-muted">
             {serverName && (
               <>
-                <Link to={`/servers/${serverId}`} className="hover:text-accent">{serverName}</Link> ·{' '}
+                <Link to={`/servers/${serverId}`} className="hover:text-accent">
+                  {serverName}
+                </Link>{' '}
+                ·{' '}
               </>
             )}
             nodo {pool.node}
@@ -149,7 +211,9 @@ export function PoolCard({ pool, serverName, serverId }) {
         </div>
         <div className="w-full sm:w-56">
           <div className="mb-1 flex justify-between text-xs text-muted">
-            <span>{bytes(pool.alloc)} / {bytes(pool.size)}</span>
+            <span>
+              {bytes(pool.alloc)} / {bytes(pool.size)}
+            </span>
             <span className="tabular-nums">{used.toFixed(0)}%</span>
           </div>
           <Bar value={used} />
@@ -157,8 +221,18 @@ export function PoolCard({ pool, serverName, serverId }) {
       </div>
       {(pool.status || pool.action) && st !== 'ok' && (
         <div className="mx-4 mb-3 space-y-1 rounded-lg border border-crit/25 bg-crit/[0.07] px-3 py-2 text-xs">
-          {pool.status && <p className="text-fg/90"><span className="font-semibold text-crit">Stato: </span>{pool.status}</p>}
-          {pool.action && <p className="text-fg/90"><span className="font-semibold text-crit">Azione: </span>{pool.action}</p>}
+          {pool.status && (
+            <p className="text-fg/90">
+              <span className="font-semibold text-crit">Stato: </span>
+              {pool.status}
+            </p>
+          )}
+          {pool.action && (
+            <p className="text-fg/90">
+              <span className="font-semibold text-crit">Azione: </span>
+              {pool.action}
+            </p>
+          )}
         </div>
       )}
       {pool.devices?.length > 0 && (
@@ -174,7 +248,9 @@ export function PoolCard({ pool, serverName, serverId }) {
               </tr>
             </thead>
             <tbody>
-              {pool.devices.map((d, i) => <VdevRow key={d.name + i} dev={d} depth={0} />)}
+              {pool.devices.map((d, i) => (
+                <VdevRow key={d.name + i} dev={d} depth={0} />
+              ))}
             </tbody>
           </table>
         </div>
@@ -189,9 +265,19 @@ export function PoolCard({ pool, serverName, serverId }) {
   );
 }
 
-const SEV_ICON = { critical: CircleAlert, warning: AlertTriangle, offline: PowerOff, info: Info, ok: CircleCheck };
+const SEV_ICON = {
+  critical: CircleAlert,
+  warning: AlertTriangle,
+  offline: PowerOff,
+  info: Info,
+  ok: CircleCheck,
+};
 
-export function IssueList({ issues, showServer = true, empty = 'Nessun problema rilevato. Tutto funziona correttamente.' }) {
+export function IssueList({
+  issues,
+  showServer = true,
+  empty = 'Nessun problema rilevato. Tutto funziona correttamente.',
+}) {
   if (!issues.length)
     return (
       <div className="flex items-center gap-3 px-5 py-6 text-sm text-muted">
@@ -210,7 +296,10 @@ export function IssueList({ issues, showServer = true, empty = 'Nessun problema 
               <p className="mt-0.5 text-xs text-muted">
                 {showServer && i.server && (
                   <>
-                    <Link to={`/servers/${i.serverId}`} className="hover:text-accent">{i.server}</Link> ·{' '}
+                    <Link to={`/servers/${i.serverId}`} className="hover:text-accent">
+                      {i.server}
+                    </Link>{' '}
+                    ·{' '}
                   </>
                 )}
                 {CATEGORY_LABEL[i.category] || i.category}

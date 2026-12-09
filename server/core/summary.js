@@ -1,0 +1,52 @@
+import { config } from '../config.js';
+
+/** Totali per la panoramica: server, nodi, dischi (Proxmox + RAID hardware), RAID (ZFS + hardware), guest. */
+export function summarize(snaps) {
+  const s = {
+    servers: { total: snaps.length, online: 0, offline: 0, warning: 0, critical: 0 },
+    nodes: { total: 0, online: 0 },
+    disks: { total: 0, ok: 0, failed: 0, unknown: 0, worn: 0 },
+    pools: { total: 0, ok: 0, degraded: 0 },
+    raid: { total: 0, ok: 0, problems: 0, hw: 0 },
+    guests: { vmRunning: 0, vmTotal: 0, ctRunning: 0, ctTotal: 0 },
+  };
+  for (const x of snaps) {
+    if (x.reachable) s.servers.online++;
+    else if (x.status === 'offline') s.servers.offline++;
+    if (x.status === 'warning') s.servers.warning++;
+    if (x.status === 'critical') s.servers.critical++;
+
+    s.nodes.total += x.nodes.length;
+    s.nodes.online += x.nodes.filter((n) => n.online).length;
+
+    for (const d of x.disks) {
+      s.disks.total++;
+      if (d.health === 'FAILED') s.disks.failed++;
+      else if (d.health === 'PASSED') s.disks.ok++;
+      else s.disks.unknown++;
+      if (d.wearout !== null && d.wearout <= config.thresholds.wearoutWarn) s.disks.worn++;
+    }
+    for (const p of x.pools) {
+      s.pools.total++;
+      if (p.health === 'ONLINE') s.pools.ok++;
+      else s.pools.degraded++;
+    }
+    for (const h of x.hwraid || []) {
+      for (const d of h.drives) {
+        s.disks.total++;
+        if (d.health === 'critical') s.disks.failed++;
+        else s.disks.ok++;
+      }
+      for (const a of h.arrays) {
+        s.raid.hw++;
+        if (a.health === 'ok') s.raid.ok++;
+        else s.raid.problems++;
+      }
+    }
+    if (x.guests) for (const k of Object.keys(s.guests)) s.guests[k] += x.guests[k];
+  }
+  s.raid.total = s.pools.total + s.raid.hw;
+  s.raid.ok += s.pools.ok;
+  s.raid.problems += s.pools.degraded;
+  return s;
+}

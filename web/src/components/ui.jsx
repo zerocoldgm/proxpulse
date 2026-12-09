@@ -16,14 +16,18 @@ export function StatusDot({ status, size = 'h-2.5 w-2.5', pulse }) {
   const t = tone(status);
   const animate = pulse ?? (status === 'critical' || status === 'offline');
   return (
-    <span className={`relative inline-flex shrink-0 ${size} rounded-full ${t.bg} ${t.text} ${animate ? 'pulse-ring' : ''}`} />
+    <span
+      className={`relative inline-flex shrink-0 ${size} rounded-full ${t.bg} ${t.text} ${animate ? 'pulse-ring' : ''}`}
+    />
   );
 }
 
 export function StatusBadge({ status, label, className = '' }) {
   const t = tone(status);
   return (
-    <span className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium ${t.soft} ${className}`}>
+    <span
+      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium ${t.soft} ${className}`}
+    >
       <StatusDot status={status} size="h-1.5 w-1.5" pulse={false} />
       {label || STATUS_LABEL[status] || status}
     </span>
@@ -58,7 +62,10 @@ export function Bar({ value, warn = 85, crit = 95, className = '' }) {
   const color = v >= crit ? 'bg-crit' : v >= warn ? 'bg-warn' : 'bg-gradient-to-r from-accent to-accent-2';
   return (
     <div className={`h-1.5 w-full overflow-hidden rounded-full bg-surface-3 ${className}`}>
-      <div className={`h-full rounded-full ${color} transition-[width] duration-700`} style={{ width: `${v}%` }} />
+      <div
+        className={`h-full rounded-full ${color} transition-[width] duration-700`}
+        style={{ width: `${v}%` }}
+      />
     </div>
   );
 }
@@ -74,7 +81,9 @@ export function Stat({ icon: Icon, label, value, sub, status, onClick }) {
       <div className="flex items-start justify-between">
         <span className="text-xs font-medium uppercase tracking-wider text-muted">{label}</span>
         {Icon && (
-          <span className={`grid h-8 w-8 place-items-center rounded-lg border border-line bg-surface-2 ${t ? t.text : 'text-muted'}`}>
+          <span
+            className={`grid h-8 w-8 place-items-center rounded-lg border border-line bg-surface-2 ${t ? t.text : 'text-muted'}`}
+          >
             <Icon className="h-4 w-4" />
           </span>
         )}
@@ -101,9 +110,13 @@ export function Empty({ icon: Icon, title, children }) {
 
 export function TypeBadge({ type }) {
   return type === 'pbs' ? (
-    <span className="rounded-md border border-info/30 bg-info/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold tracking-wider text-info">PBS</span>
+    <span className="rounded-md border border-info/30 bg-info/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold tracking-wider text-info">
+      PBS
+    </span>
   ) : (
-    <span className="rounded-md border border-accent/30 bg-accent/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold tracking-wider text-accent">PVE</span>
+    <span className="rounded-md border border-accent/30 bg-accent/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold tracking-wider text-accent">
+      PVE
+    </span>
   );
 }
 

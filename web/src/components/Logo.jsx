@@ -8,7 +8,14 @@ export default function Logo({ className = 'h-8 w-8' }) {
         </linearGradient>
       </defs>
       <rect width="32" height="32" rx="8" fill="url(#pp-g)" />
-      <path d="M5 17h6l3-7 4 13 3-6h6" fill="none" stroke="#fff" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
+      <path
+        d="M5 17h6l3-7 4 13 3-6h6"
+        fill="none"
+        stroke="#fff"
+        strokeWidth="2.6"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
     </svg>
   );
 }

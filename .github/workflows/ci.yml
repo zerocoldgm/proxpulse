@@ -3,6 +3,8 @@ on:
   push:
     branches: [main]
   pull_request:
+permissions:
+  contents: read
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -13,5 +15,8 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - run: npm run lint
+      - run: shellcheck -S warning server/agent/scripts/*.sh deploy/*.sh
       - run: npm test
       - run: npm run build
+      - run: npm audit --omit=dev --audit-level=high

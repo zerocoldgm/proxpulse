@@ -1,0 +1,6 @@
+web/dist/
+data/
+data-demo/
+package-lock.json
+docs/
+*.md

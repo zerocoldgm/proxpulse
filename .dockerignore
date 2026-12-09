@@ -5,3 +5,9 @@ data-demo
 .git
 .env
 docs
+**/*.test.js
+.github
+deploy
+docker-compose*.yml
+eslint.config.js
+.prettier*

@@ -1,0 +1,17 @@
+# Uso in rete locale, senza dominio né HTTPS (es. una VM in LAN):
+#   docker compose -f docker-compose.dev.yml up -d   →  http://IP:8080
+services:
+  proxpulse:
+    build: .
+    image: proxpulse:local
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      - '8080:8080'
+    volumes:
+      - ./data:/data
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true

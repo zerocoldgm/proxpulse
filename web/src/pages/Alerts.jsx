@@ -10,7 +10,10 @@ export default function Alerts() {
   const { overview } = useData();
   const [data, setData] = useState(null);
   useEffect(() => {
-    api.get('/alerts').then(setData).catch(() => {});
+    api
+      .get('/alerts')
+      .then(setData)
+      .catch(() => {});
   }, [overview]);
 
   if (!data) return <p className="text-sm text-muted">Caricamento…</p>;
@@ -28,8 +31,13 @@ export default function Alerts() {
             {data.history.map((e, i) => (
               <li key={i} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-5 py-2.5 text-sm">
                 <span className="w-28 shrink-0 text-xs tabular-nums text-faint">{dateTime(e.at)}</span>
-                <StatusBadge status={e.kind === 'resolved' ? 'ok' : e.severity} label={e.kind === 'resolved' ? 'Risolto' : 'Aperto'} />
-                <span className="text-xs text-muted">{e.server} · {CATEGORY_LABEL[e.category] || e.category}</span>
+                <StatusBadge
+                  status={e.kind === 'resolved' ? 'ok' : e.severity}
+                  label={e.kind === 'resolved' ? 'Risolto' : 'Aperto'}
+                />
+                <span className="text-xs text-muted">
+                  {e.server} · {CATEGORY_LABEL[e.category] || e.category}
+                </span>
                 <span className="min-w-0 flex-1 truncate">{e.message}</span>
               </li>
             ))}

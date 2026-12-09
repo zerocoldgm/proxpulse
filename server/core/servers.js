@@ -1,0 +1,198 @@
+import crypto from 'node:crypto';
+import path from 'node:path';
+import { config } from '../config.js';
+import { encrypt, decrypt } from '../security/crypto.js';
+import { readJson, writeJsonAtomic } from '../lib/files.js';
+
+/**
+ * Archivio dei server monitorati (data/servers.json, permessi 600).
+ * Segreti (secret del token Proxmox, token agent) salvati cifrati AES-256-GCM.
+ *
+ * mode "agent": la sede invia i dati a ProxPulse (consigliato, nessuna porta da aprire)
+ * mode "api":   ProxPulse interroga direttamente le API Proxmox (stessa rete o VPN)
+ */
+export const MODES = ['agent', 'api'];
+export const TYPES = ['pve', 'pbs'];
+const AGENT_TOKEN_RE = /^ppa_[a-f0-9]{40}$/;
+
+const file = () => path.join(config.dataDir, 'servers.json');
+let servers = null;
+
+function load() {
+  if (!servers) servers = readJson(file(), []).map((s) => ({ mode: 'api', ...s }));
+  return servers;
+}
+const save = () => writeJsonAtomic(file(), servers);
+const find = (id) => load().find((s) => s.id === id);
+const sha256 = (v) => crypto.createHash('sha256').update(v).digest('hex');
+
+function toPublic(s) {
+  const { tokenSecretEnc, agentTokenEnc, agentTokenHash, ...rest } = s;
+  return { ...rest, hasSecret: Boolean(tokenSecretEnc) };
+}
+
+/* ---------------- Validazione ---------------- */
+
+const str = (v) => (typeof v === 'string' ? v.trim() : '');
+
+/**
+ * Valida i dati inviati dal form. Con `existing` (modifica) i campi assenti restano invariati.
+ * Restituisce { errors, value } con solo i campi ammessi.
+ */
+export function validateServer(input, existing = null) {
+  const src = input && typeof input === 'object' ? input : {};
+  const has = (k) => Object.prototype.hasOwnProperty.call(src, k);
+  const errors = [];
+  const value = {};
+  const mode = has('mode') ? str(src.mode) : existing?.mode || 'agent';
+  const type = has('type') ? str(src.type) : existing?.type || 'pve';
+
+  if (!MODES.includes(mode)) errors.push('Modalità di collegamento non valida');
+  if (!TYPES.includes(type)) errors.push('Tipo deve essere "pve" o "pbs"');
+  value.mode = mode;
+  value.type = type;
+
+  if (!existing || has('name')) {
+    value.name = str(src.name).slice(0, 80);
+    if (!value.name) errors.push('Nome obbligatorio');
+  }
+  if (has('enabled') || !existing) value.enabled = has('enabled') ? Boolean(src.enabled) : true;
+
+  if (mode === 'api') {
+    const needAll = !existing || existing.mode !== 'api';
+    if (needAll || has('host')) {
+      value.host = str(src.host)
+        .replace(/^https?:\/\//, '')
+        .replace(/\/.*$/, '');
+      if (!/^[a-zA-Z0-9.\-:[\]]{1,253}$/.test(value.host)) errors.push('Host non valido');
+    }
+    if (needAll || has('port')) {
+      value.port = Number(src.port || (type === 'pbs' ? 8007 : 8006));
+      if (!Number.isInteger(value.port) || value.port < 1 || value.port > 65535)
+        errors.push('Porta non valida');
+    }
+    if (needAll || has('tokenId')) {
+      value.tokenId = str(src.tokenId);
+      if (!/^[^@\s]+@[^!\s]+![^\s]+$/.test(value.tokenId))
+        errors.push('Token ID nel formato utente@realm!nometoken');
+    }
+    const secret = str(src.tokenSecret);
+    if (secret) value.tokenSecret = secret.slice(0, 200);
+    else if (needAll || !existing?.hasSecret) errors.push('Secret del token obbligatorio');
+    if (has('verifyTls')) value.verifyTls = Boolean(src.verifyTls);
+    if (has('fingerprint')) {
+      value.fingerprint = str(src.fingerprint).toUpperCase();
+      if (value.fingerprint && !/^([0-9A-F]{2}:){31}[0-9A-F]{2}$/.test(value.fingerprint)) {
+        errors.push('Fingerprint SHA-256 non valido (formato AA:BB:...)');
+      }
+    }
+  }
+  return { errors, value };
+}
+
+/* ---------------- Lettura ---------------- */
+
+export const listServers = () => load().map(toPublic);
+export const getServer = (id) => (find(id) ? toPublic(find(id)) : null);
+
+/** Include il secret Proxmox in chiaro: solo per uso interno (collector in modalità api). */
+export function listServersWithSecrets() {
+  return load().map((s) => ({
+    ...toPublic(s),
+    tokenSecret: s.tokenSecretEnc ? decrypt(s.tokenSecretEnc) : '',
+  }));
+}
+
+export function getServerWithSecret(id) {
+  const s = find(id);
+  return s ? { ...toPublic(s), tokenSecret: s.tokenSecretEnc ? decrypt(s.tokenSecretEnc) : '' } : null;
+}
+
+/* ---------------- Scrittura ---------------- */
+
+function applySecrets(target, value) {
+  const { tokenSecret, ...rest } = value;
+  Object.assign(target, rest);
+  if (tokenSecret) target.tokenSecretEnc = encrypt(tokenSecret);
+  if (target.mode === 'agent') {
+    for (const k of ['host', 'port', 'tokenId', 'tokenSecretEnc', 'verifyTls', 'fingerprint'])
+      delete target[k];
+  }
+}
+
+export function createServer(value) {
+  const s = { id: crypto.randomUUID(), createdAt: new Date().toISOString() };
+  applySecrets(s, value);
+  issueAgentToken(s);
+  load().push(s);
+  save();
+  return toPublic(s);
+}
+
+export function updateServer(id, value) {
+  const s = find(id);
+  if (!s) return null;
+  applySecrets(s, value);
+  s.updatedAt = new Date().toISOString();
+  save();
+  return toPublic(s);
+}
+
+export function deleteServer(id) {
+  const list = load();
+  const i = list.findIndex((s) => s.id === id);
+  if (i < 0) return false;
+  list.splice(i, 1);
+  save();
+  return true;
+}
+
+/** Aggiorna il tipo (PVE/PBS) quando l'agent rileva un prodotto diverso da quello scelto. */
+export function setServerType(id, type) {
+  const s = find(id);
+  if (!s || !TYPES.includes(type) || s.type === type) return;
+  s.type = type;
+  save();
+}
+
+/* ---------------- Token dell'agent ---------------- */
+
+function issueAgentToken(s) {
+  const token = `ppa_${crypto.randomBytes(20).toString('hex')}`;
+  s.agentTokenEnc = encrypt(token);
+  s.agentTokenHash = sha256(token);
+  return token;
+}
+
+/** Token dell'agent (creato al volo per i server registrati con versioni precedenti). */
+export function getAgentToken(id) {
+  const s = find(id);
+  if (!s) return null;
+  if (!s.agentTokenEnc) {
+    const token = issueAgentToken(s);
+    save();
+    return token;
+  }
+  return decrypt(s.agentTokenEnc);
+}
+
+export function regenerateAgentToken(id) {
+  const s = find(id);
+  if (!s) return null;
+  const token = issueAgentToken(s);
+  save();
+  return token;
+}
+
+/** Il token viene confrontato tramite il suo hash SHA-256, in tempo costante. */
+export function findServerByAgentToken(token) {
+  if (!AGENT_TOKEN_RE.test(token || '')) return null;
+  const h = Buffer.from(sha256(token));
+  const s = load().find((x) => x.agentTokenHash && crypto.timingSafeEqual(Buffer.from(x.agentTokenHash), h));
+  return s ? toPublic(s) : null;
+}
+
+/** Solo per i test: azzera la cache in memoria. */
+export function _resetForTests() {
+  servers = null;
+}

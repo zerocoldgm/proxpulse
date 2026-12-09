@@ -1,0 +1,122 @@
+import { setTimeout as sleep } from 'node:timers/promises';
+import { createSessionStore } from './sessions.js';
+import { createFailureLimiter } from './rate-limit.js';
+import { hashPassword, isPasswordHash, verifyPassword, passwordProblems } from './password.js';
+import { log } from '../lib/log.js';
+
+const MINUTE = 60 * 1000;
+
+function parseCookies(header = '') {
+  const out = new Map();
+  for (const part of header.split(';')) {
+    const i = part.indexOf('=');
+    if (i < 0) continue;
+    try {
+      out.set(part.slice(0, i).trim(), decodeURIComponent(part.slice(i + 1).trim()));
+    } catch {
+      /* cookie malformato: ignorato */
+    }
+  }
+  return out;
+}
+
+/**
+ * Autenticazione a password singola (amministratore) con sessioni lato server.
+ * - password verificata contro un hash scrypt (mai confrontata in chiaro)
+ * - 5 tentativi falliti per IP in 15 minuti => blocco di 15 minuti
+ * - ogni errore costa almeno ~1 secondo, per rallentare gli attacchi distribuiti
+ */
+export async function createAuth(opts) {
+  const {
+    passwordHash,
+    password,
+    minPasswordLength,
+    sessionHours,
+    sessionIdleMinutes,
+    secureCookies,
+    production,
+    disabled,
+  } = opts;
+  const cookieName = secureCookies ? '__Host-pp_session' : 'pp_session';
+  const sessions = createSessionStore({
+    absoluteMs: sessionHours * 60 * MINUTE,
+    idleMs: sessionIdleMinutes * MINUTE,
+  });
+  const perIp = createFailureLimiter({ max: 5, windowMs: 15 * MINUTE, blockMs: 15 * MINUTE });
+
+  let hash = null;
+  if (!disabled) {
+    if (passwordHash) {
+      if (!isPasswordHash(passwordHash))
+        throw new Error('ADMIN_PASSWORD_HASH non valido: generalo con "npm run hash-password"');
+      hash = passwordHash;
+    } else if (password) {
+      const problems = passwordProblems(password, minPasswordLength);
+      if (problems.length && production)
+        throw new Error(`ADMIN_PASSWORD troppo debole: servono ${problems.join(', ')}`);
+      if (problems.length)
+        log.warn(`Password debole (${problems.join(', ')}): accettata solo fuori produzione`);
+      hash = await hashPassword(password);
+    } else {
+      throw new Error('Imposta ADMIN_PASSWORD_HASH (consigliato) oppure ADMIN_PASSWORD');
+    }
+  }
+
+  const cookie = (value, maxAgeSec) =>
+    [
+      `${cookieName}=${value}`,
+      'HttpOnly',
+      'SameSite=Strict',
+      'Path=/',
+      `Max-Age=${maxAgeSec}`,
+      secureCookies && 'Secure',
+    ]
+      .filter(Boolean)
+      .join('; ');
+
+  const sessionOf = (req) => sessions.touch(parseCookies(req.headers.cookie).get(cookieName));
+
+  return {
+    sessions,
+    isAuthenticated: (req) => disabled || Boolean(sessionOf(req)),
+
+    requireAuth(req, res, next) {
+      if (disabled || sessionOf(req)) return next();
+      res.status(401).json({ error: 'Non autenticato' });
+    },
+
+    async login(req, res) {
+      const ip = req.ip;
+      const blocked = perIp.blockedFor(ip);
+      if (blocked) {
+        log.security('login_blocked', ip);
+        return res
+          .status(429)
+          .json({ error: `Troppi tentativi falliti. Riprova tra ${Math.ceil(blocked / MINUTE)} minuti.` });
+      }
+      const candidate = req.body?.password;
+      const ok =
+        !disabled &&
+        typeof candidate === 'string' &&
+        candidate.length <= 1024 &&
+        (await verifyPassword(candidate, hash));
+      if (!ok) {
+        perIp.fail(ip);
+        log.security('login_failed', ip);
+        await sleep(800 + Math.random() * 400);
+        return res.status(401).json({ error: 'Password errata' });
+      }
+      perIp.reset(ip);
+      const id = sessions.create({ ip });
+      log.security('login_ok', ip);
+      res.setHeader('Set-Cookie', cookie(id, sessionHours * 3600));
+      res.json({ ok: true });
+    },
+
+    logout(req, res) {
+      sessions.destroy(parseCookies(req.headers.cookie).get(cookieName));
+      res.setHeader('Set-Cookie', cookie('', 0));
+      res.json({ ok: true });
+    },
+  };
+}

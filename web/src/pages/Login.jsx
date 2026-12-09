@@ -35,10 +35,18 @@ export default function Login({ onLogin }) {
             <span className="mb-1.5 block text-xs font-medium text-muted">Password amministratore</span>
             <div className="relative">
               <Lock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-faint" />
-              <input type="password" autoFocus className="input pl-9" value={password} onChange={(e) => setPassword(e.target.value)} />
+              <input
+                type="password"
+                autoFocus
+                className="input pl-9"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+              />
             </div>
           </label>
-          {error && <p className="rounded-lg border border-crit/30 bg-crit/10 px-3 py-2 text-sm text-crit">{error}</p>}
+          {error && (
+            <p className="rounded-lg border border-crit/30 bg-crit/10 px-3 py-2 text-sm text-crit">{error}</p>
+          )}
           <button className="btn-primary w-full" disabled={busy || !password}>
             Accedi <ArrowRight className="h-4 w-4" />
           </button>

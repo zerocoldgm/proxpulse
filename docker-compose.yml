@@ -1,10 +1,55 @@
+# ProxPulse in produzione: app + Caddy (HTTPS automatico con Let's Encrypt).
+# Installazione guidata su una VPS: sudo bash deploy/install-vps.sh
+# Le impostazioni stanno in .env (creato dallo script, vedi .env.example).
+
+x-hardening: &hardening
+  restart: unless-stopped
+  security_opt:
+    - no-new-privileges:true
+  logging:
+    driver: json-file
+    options: { max-size: 10m, max-file: '3' }
+
 services:
   proxpulse:
+    <<: *hardening
     build: .
-    container_name: proxpulse
-    restart: unless-stopped
-    ports:
-      - "8080:8080"
+    image: proxpulse:local
     env_file: .env
+    environment:
+      NODE_ENV: production
+      SECURE_COOKIES: '1'
+      TRUST_PROXY: '1' # solo Caddy davanti all'app
+      PUBLIC_URL: https://${DOMAIN:?imposta DOMAIN in .env}
     volumes:
       - ./data:/data
+    # nessuna porta pubblicata: l'app è raggiungibile solo tramite Caddy
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    mem_limit: 512m
+    pids_limit: 200
+
+  caddy:
+    <<: *hardening
+    image: caddy:2-alpine
+    depends_on: [proxpulse]
+    environment:
+      DOMAIN: ${DOMAIN}
+    ports:
+      - '80:80'
+      - '443:443'
+      - '443:443/udp'
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    mem_limit: 256m
+
+volumes:
+  caddy_data:
+  caddy_config:

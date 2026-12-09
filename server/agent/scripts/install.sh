@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Installa (o aggiorna) l'agent ProxPulse su un nodo Proxmox VE / Proxmox Backup Server.
-# Copia il comando completo dal pannello ProxPulse: Gestione server → Agent RAID.
+# Installa (o aggiorna) l'agent ProxPulse su un server Proxmox VE / Proxmox Backup Server.
+# Copia il comando completo dal pannello ProxPulse (pulsante "Collega" del server).
 set -euo pipefail
 
 URL=""; TOKEN=""; INSECURE=0
@@ -37,7 +37,7 @@ echo "→ Salvo la configurazione in /etc/proxpulse-agent.conf"
 echo "→ Attivo il timer systemd (un controllo al minuto)"
 cat > /etc/systemd/system/proxpulse-agent.service <<'UNIT'
 [Unit]
-Description=ProxPulse agent - stato RAID hardware
+Description=ProxPulse agent - invio stato del server
 After=network-online.target
 Wants=network-online.target
 
@@ -60,17 +60,19 @@ AccuracySec=10s
 WantedBy=timers.target
 UNIT
 systemctl daemon-reload
-systemctl enable --now proxpulse-agent.timer >/dev/null 2>&1
 
 echo "→ Primo invio di prova"
 echo
 if /usr/local/bin/proxpulse-agent test; then
+  systemctl enable --now proxpulse-agent.timer >/dev/null 2>&1
   echo
-  green "✓ Agent installato. Il nodo comparirà in ProxPulse entro pochi secondi."
-  echo "  Per rimuoverlo: proxpulse-agent uninstall"
+  green "✓ Agent installato: invierà i dati ogni minuto."
+  echo "  Comandi utili:  proxpulse-agent test  |  proxpulse-agent uninstall"
 else
+  systemctl enable --now proxpulse-agent.timer >/dev/null 2>&1
   echo
   red "✗ L'agent è installato ma non riesce a contattare ProxPulse."
-  echo "  Verifica che questo nodo raggiunga $URL (firewall/porta) e riprova con: proxpulse-agent test"
+  echo "  Verifica che questo server raggiunga $URL (connessione internet, DNS, firewall in uscita)"
+  echo "  e riprova con: proxpulse-agent test"
   exit 1
 fi
