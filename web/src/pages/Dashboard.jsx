@@ -1,0 +1,228 @@
+import { Link, useNavigate } from 'react-router-dom';
+import { Server, Cpu, HardDrive, Database, Boxes, ArrowUpRight, Plus, ShieldAlert, Activity, CircleAlert } from 'lucide-react';
+import { useData } from '../data.jsx';
+import { Card, CardHeader, Stat, StatusBadge, StatusDot, Bar, TypeBadge, Empty, PageHeader, tone } from '../components/ui.jsx';
+import { IssueList, diskStatus, poolStatus } from '../components/health.jsx';
+import { bytes, pct, ago, STATUS_LABEL } from '../format.js';
+
+function ServerCard({ s, thresholds }) {
+  const st = s.status;
+  const onlineNodes = s.nodes.filter((n) => n.online).length;
+  const failed = s.disks.filter((d) => diskStatus(d, thresholds) === 'critical').length;
+  const critPools = s.pools.filter((p) => poolStatus(p) === 'critical').length;
+  const warnPools = s.pools.filter((p) => poolStatus(p) === 'warning').length;
+  const cpu = s.nodes.filter((n) => n.online && n.cpu !== null);
+  const avgCpu = cpu.length ? (cpu.reduce((a, n) => a + n.cpu, 0) / cpu.length) * 100 : null;
+  const mem = s.nodes.filter((n) => n.online && n.maxmem);
+  const memPct = mem.length ? pct(mem.reduce((a, n) => a + (n.mem || 0), 0), mem.reduce((a, n) => a + n.maxmem, 0)) : null;
+  const topStorages = [...(s.storages || [])].sort((a, b) => pct(b.used, b.total) - pct(a.used, a.total)).slice(0, 2);
+  const mainIssue = s.issues?.find((i) => i.severity === 'critical' || i.severity === 'offline') || s.issues?.find((i) => i.severity === 'warning');
+
+  return (
+    <Link to={`/servers/${s.id}`} className="card group relative flex flex-col overflow-hidden transition hover:-translate-y-0.5 hover:border-line-strong">
+      <div className={`absolute inset-x-0 top-0 h-0.5 ${tone(st).bg} ${st === 'ok' ? 'opacity-50' : ''}`} />
+      <div className="flex items-start gap-3 p-5 pb-4">
+        <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-line bg-surface-2 ${tone(st).text}`}>
+          {s.type === 'pbs' ? <Database className="h-5 w-5" /> : <Server className="h-5 w-5" />}
+        </span>
+        <div className="min-w-0 flex-1">
+          <h3 className="truncate font-semibold" title={s.name}>{s.name}</h3>
+          <div className="mt-0.5 flex items-center gap-2">
+            <TypeBadge type={s.type} />
+            <p className="truncate font-mono text-xs text-muted">
+              {s.host}:{s.port}
+              {s.version ? ` · ${s.version}` : ''}
+            </p>
+          </div>
+        </div>
+        <StatusBadge status={st} />
+      </div>
+
+      {s.reachable ? (
+        <div className="flex flex-1 flex-col gap-4 px-5 pb-5">
+          <div className="grid grid-cols-3 gap-2 text-center">
+            <Mini label="Nodi" value={`${onlineNodes}/${s.nodes.length}`} status={onlineNodes < s.nodes.length ? 'critical' : 'ok'} />
+            <Mini label="Dischi" value={failed ? plural(failed, 'guasto', 'guasti') : `${s.disks.length} OK`} status={failed ? 'critical' : 'ok'} />
+            <Mini
+              label="Pool ZFS"
+              value={!s.pools.length ? '—' : critPools ? plural(critPools, 'degradato', 'degradati') : warnPools ? plural(warnPools, 'con errori', 'con errori') : `${s.pools.length} OK`}
+              status={critPools ? 'critical' : warnPools ? 'warning' : 'ok'}
+            />
+          </div>
+          <div className="space-y-2.5">
+            {avgCpu !== null && <Meter label="CPU" value={avgCpu} />}
+            {memPct !== null && <Meter label="RAM" value={memPct} />}
+            {topStorages.map((x) => (
+              <Meter key={x.node + x.name} label={x.name} value={pct(x.used, x.total)} hint={`${bytes(x.used)} / ${bytes(x.total)}`} />
+            ))}
+          </div>
+          {mainIssue && (
+            <p className={`mt-auto flex items-start gap-2 rounded-lg border px-3 py-2 text-xs ${tone(mainIssue.severity).soft}`}>
+              <CircleAlert className="mt-px h-3.5 w-3.5 shrink-0" />
+              <span className="line-clamp-2">{mainIssue.message}</span>
+            </p>
+          )}
+        </div>
+      ) : (
+        <div className="flex flex-1 flex-col justify-end gap-2 px-5 pb-5">
+          <p className={`rounded-lg border px-3 py-2 text-xs ${s.pending ? tone('pending').soft : tone('offline').soft}`}>
+            {s.pending ? 'Verifica in corso…' : s.error || 'Server non raggiungibile'}
+          </p>
+        </div>
+      )}
+      <div className="flex items-center justify-between border-t border-line px-5 py-2.5 text-[11px] text-faint">
+        <span>
+          {s.latencyMs !== null && s.latencyMs !== undefined ? `${s.latencyMs} ms · ` : ''}controllato {ago(s.lastCheck)}
+        </span>
+        <ArrowUpRight className="h-3.5 w-3.5 transition group-hover:text-accent" />
+      </div>
+    </Link>
+  );
+}
+
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+
+function Mini({ label, value, status }) {
+  const bad = status && status !== 'ok';
+  return (
+    <div className={`rounded-lg border px-2 py-2 ${bad ? tone(status).soft : 'border-line bg-surface-2/60'}`}>
+      <div className={`truncate text-sm font-semibold tabular-nums ${bad ? tone(status).text : ''}`}>{value}</div>
+      <div className="text-[10px] uppercase tracking-wider text-faint">{label}</div>
+    </div>
+  );
+}
+
+function Meter({ label, value, hint }) {
+  return (
+    <div>
+      <div className="mb-1 flex justify-between text-xs">
+        <span className="truncate text-muted">{label}</span>
+        <span className="tabular-nums text-muted">{hint ? <span className="mr-2 text-faint">{hint}</span> : null}{value.toFixed(0)}%</span>
+      </div>
+      <Bar value={value} />
+    </div>
+  );
+}
+
+export default function Dashboard() {
+  const { overview, error } = useData();
+  const nav = useNavigate();
+  if (!overview) return <p className="text-sm text-muted">{error || 'Caricamento…'}</p>;
+  const { summary, servers, issues, thresholds } = overview;
+  const active = issues.filter((i) => i.severity !== 'info');
+  const critical = active.filter((i) => i.severity === 'critical' || i.severity === 'offline');
+
+  const overall = summary.servers.offline || summary.servers.critical ? 'critical' : summary.servers.warning ? 'warning' : 'ok';
+
+  if (!servers.length)
+    return (
+      <>
+        <PageHeader title="Panoramica" subtitle="Stato complessivo dell'infrastruttura" />
+        <Card>
+          <Empty icon={Server} title="Nessun server collegato">
+            Aggiungi il tuo primo server Proxmox VE o Proxmox Backup Server per iniziare il monitoraggio.
+            <div className="mt-5">
+              <Link to="/settings" className="btn-primary">
+                <Plus className="h-4 w-4" /> Aggiungi server
+              </Link>
+            </div>
+          </Empty>
+        </Card>
+      </>
+    );
+
+  return (
+    <>
+      <PageHeader
+        title="Panoramica"
+        subtitle="Stato complessivo dell'infrastruttura Proxmox"
+        right={
+          <div className="flex items-center gap-2 rounded-full border border-line bg-surface px-3 py-1.5 text-sm">
+            <StatusDot status={overall} />
+            <span className="text-muted">Infrastruttura:</span>
+            <span className={`font-medium ${tone(overall).text}`}>{STATUS_LABEL[overall]}</span>
+          </div>
+        }
+      />
+
+      {critical.length > 0 && (
+        <button onClick={() => nav('/alerts')} className="mb-6 flex w-full items-center gap-3 rounded-2xl border border-crit/35 bg-gradient-to-r from-crit/15 to-crit/[0.03] px-5 py-3.5 text-left transition hover:border-crit/60">
+          <ShieldAlert className="h-5 w-5 shrink-0 text-crit" />
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-semibold text-crit">
+              {critical.length} {critical.length === 1 ? 'problema critico richiede' : 'problemi critici richiedono'} attenzione
+            </p>
+            <p className="truncate text-xs text-fg/80">{critical[0].server}: {critical[0].message}</p>
+          </div>
+          <ArrowUpRight className="h-4 w-4 text-crit" />
+        </button>
+      )}
+
+      <div className="mb-6 grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-5">
+        <Stat
+          icon={Server}
+          label="Server online"
+          value={`${summary.servers.online}/${summary.servers.total}`}
+          sub={summary.servers.offline ? `${summary.servers.offline} offline` : 'Tutti raggiungibili'}
+          status={summary.servers.offline ? 'critical' : 'ok'}
+        />
+        <Stat
+          icon={Cpu}
+          label="Nodi attivi"
+          value={`${summary.nodes.online}/${summary.nodes.total}`}
+          sub={summary.nodes.total - summary.nodes.online ? plural(summary.nodes.total - summary.nodes.online, "nodo offline", "nodi offline") : 'Tutti online'}
+          status={summary.nodes.online < summary.nodes.total ? 'critical' : 'ok'}
+        />
+        <Stat
+          icon={HardDrive}
+          label="Dischi"
+          value={summary.disks.failed ? plural(summary.disks.failed, 'guasto', 'guasti') : `${summary.disks.ok}/${summary.disks.total}`}
+          sub={summary.disks.failed ? `su ${summary.disks.total} dischi totali` : summary.disks.worn ? `${summary.disks.worn} SSD usurati` : 'SMART OK'}
+          status={summary.disks.failed ? 'critical' : summary.disks.worn ? 'warning' : 'ok'}
+          onClick={() => nav('/disks')}
+        />
+        <Stat
+          icon={Database}
+          label="RAID / ZFS"
+          value={summary.pools.degraded ? plural(summary.pools.degraded, 'degradato', 'degradati') : `${summary.pools.ok}/${summary.pools.total}`}
+          sub={summary.pools.degraded ? `su ${summary.pools.total} pool` : summary.pools.total ? 'Tutti i pool ONLINE' : 'Nessun pool ZFS'}
+          status={summary.pools.degraded ? 'critical' : 'ok'}
+          onClick={() => nav('/disks')}
+        />
+        <Stat
+          icon={Boxes}
+          label="VM / Container"
+          value={`${summary.guests.vmRunning + summary.guests.ctRunning}`}
+          sub={`${summary.guests.vmRunning}/${summary.guests.vmTotal} VM · ${summary.guests.ctRunning}/${summary.guests.ctTotal} CT attivi`}
+        />
+      </div>
+
+      <div className="grid gap-6 xl:grid-cols-3">
+        <div className="xl:col-span-2">
+          <div className="mb-3 flex items-center justify-between">
+            <h2 className="text-sm font-semibold">Server</h2>
+            <Link to="/settings" className="text-xs text-muted hover:text-accent">Gestisci →</Link>
+          </div>
+          <div className="grid gap-4 md:grid-cols-2">
+            {servers.map((s) => (
+              <ServerCard key={s.id} s={s} thresholds={thresholds} />
+            ))}
+          </div>
+        </div>
+        <div>
+          <Card className="xl:sticky xl:top-20">
+            <CardHeader
+              icon={Activity}
+              title="Problemi attivi"
+              subtitle={active.length ? `${active.length} segnalazioni` : 'Nessuna segnalazione'}
+              right={<Link to="/alerts" className="text-xs text-muted hover:text-accent">Tutti →</Link>}
+            />
+            <div className="max-h-[560px] overflow-y-auto">
+              <IssueList issues={active.slice(0, 12)} />
+            </div>
+          </Card>
+        </div>
+      </div>
+    </>
+  );
+}

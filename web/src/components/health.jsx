@@ -1,0 +1,226 @@
+import { AlertTriangle, CircleAlert, CircleCheck, Info, PowerOff, Database, ChevronRight, HardDrive } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { StatusBadge, StatusDot, Bar, tone } from './ui.jsx';
+import { bytes, pct, CATEGORY_LABEL, ago } from '../format.js';
+
+const DEVICE_OK = new Set(['ONLINE', 'AVAIL', 'INUSE', '']);
+const nonZero = (v) => String(v ?? '0').trim() !== '0' && String(v ?? '').trim() !== '';
+
+export function diskStatus(d, t = { wearoutWarn: 20, wearoutCrit: 5 }) {
+  if (d.health === 'FAILED') return 'critical';
+  if (d.wearout !== null && d.wearout <= t.wearoutCrit) return 'critical';
+  if (d.wearout !== null && d.wearout <= t.wearoutWarn) return 'warning';
+  if (d.health === 'UNKNOWN') return 'pending';
+  return 'ok';
+}
+
+export function poolStatus(p) {
+  if (p.health === 'ONLINE') {
+    return hasDeviceErrors(p.devices) ? 'warning' : 'ok';
+  }
+  return 'critical';
+}
+
+function hasDeviceErrors(devs) {
+  return (devs || []).some((d) => (d.leaf && (nonZero(d.read) || nonZero(d.write) || nonZero(d.cksum))) || hasDeviceErrors(d.children));
+}
+
+const TYPE_LABEL = { nvme: 'NVMe', ssd: 'SSD', hdd: 'HDD', usb: 'USB', unknown: '—' };
+
+export function DiskTable({ disks, thresholds, showServer }) {
+  if (!disks.length) return <p className="px-5 py-8 text-center text-sm text-muted">Nessun disco rilevato.</p>;
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full text-sm">
+        <thead>
+          <tr className="border-b border-line text-left text-[11px] uppercase tracking-wider text-faint">
+            <th className="px-5 py-2.5 font-medium">Stato</th>
+            {showServer && <th className="px-3 py-2.5 font-medium">Server</th>}
+            <th className="px-3 py-2.5 font-medium">Nodo</th>
+            <th className="px-3 py-2.5 font-medium">Dispositivo</th>
+            <th className="px-3 py-2.5 font-medium">Modello / Seriale</th>
+            <th className="px-3 py-2.5 font-medium">Tipo</th>
+            <th className="px-3 py-2.5 text-right font-medium">Capacità</th>
+            <th className="px-3 py-2.5 font-medium">SMART</th>
+            <th className="px-3 py-2.5 font-medium">Usura</th>
+            <th className="px-5 py-2.5 font-medium">Utilizzo</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-line/70">
+          {disks.map((d, i) => {
+            const st = diskStatus(d, thresholds);
+            const worn = d.wearout !== null ? 100 - d.wearout : null;
+            return (
+              <tr key={`${d.serverId || ''}${d.node}${d.devpath}${i}`} className={`transition hover:bg-surface-2/60 ${st === 'critical' ? 'bg-crit/[0.04]' : ''}`}>
+                <td className="px-5 py-2.5"><StatusDot status={st} /></td>
+                {showServer && (
+                  <td className="px-3 py-2.5">
+                    <Link to={`/servers/${d.serverId}`} className="text-fg hover:text-accent">{d.serverName}</Link>
+                  </td>
+                )}
+                <td className="px-3 py-2.5 text-muted">{d.node}</td>
+                <td className="px-3 py-2.5 font-mono text-xs">{d.devpath}</td>
+                <td className="px-3 py-2.5">
+                  <div className="max-w-[260px] truncate">{[d.vendor, d.model].filter(Boolean).join(' ') || '—'}</div>
+                  <div className="font-mono text-[11px] text-faint">{d.serial || '—'}</div>
+                </td>
+                <td className="px-3 py-2.5 text-muted">{TYPE_LABEL[d.type] || d.type}</td>
+                <td className="px-3 py-2.5 text-right tabular-nums">{bytes(d.size)}</td>
+                <td className="px-3 py-2.5">
+                  {d.health === 'FAILED' ? (
+                    <StatusBadge status="critical" label="GUASTO" />
+                  ) : d.health === 'PASSED' ? (
+                    <StatusBadge status="ok" label="OK" />
+                  ) : (
+                    <StatusBadge status="pending" label={d.rawHealth || 'N/D'} />
+                  )}
+                </td>
+                <td className="px-3 py-2.5">
+                  {worn === null ? (
+                    <span className="text-faint">—</span>
+                  ) : (
+                    <div className="flex w-28 items-center gap-2">
+                      <Bar value={worn} warn={100 - (thresholds?.wearoutWarn ?? 20)} crit={100 - (thresholds?.wearoutCrit ?? 5)} />
+                      <span className="w-9 text-right text-xs tabular-nums text-muted">{worn}%</span>
+                    </div>
+                  )}
+                </td>
+                <td className="px-5 py-2.5 text-xs text-muted">{d.used || '—'}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function VdevRow({ dev, depth }) {
+  const state = String(dev.state || '').toUpperCase();
+  const errs = nonZero(dev.read) || nonZero(dev.write) || nonZero(dev.cksum);
+  const st = !DEVICE_OK.has(state) ? (dev.leaf ? 'critical' : 'warning') : errs ? 'warning' : state ? 'ok' : 'pending';
+  return (
+    <>
+      <tr className={st === 'critical' ? 'bg-crit/[0.06]' : ''}>
+        <td className="py-1.5 pl-4 pr-2">
+          <div className="flex items-center gap-2" style={{ paddingLeft: depth * 18 }}>
+            {dev.leaf ? <HardDrive className="h-3.5 w-3.5 shrink-0 text-faint" /> : <ChevronRight className="h-3.5 w-3.5 shrink-0 rotate-90 text-faint" />}
+            <span className={`min-w-0 truncate font-mono text-xs ${dev.leaf ? '' : 'font-semibold'}`} title={dev.name}>{dev.name}</span>
+          </div>
+        </td>
+        <td className="px-2 py-1.5">{state ? <StatusBadge status={st} label={state} /> : null}</td>
+        <td className={`px-2 py-1.5 text-right font-mono text-xs tabular-nums ${nonZero(dev.read) ? 'text-warn' : 'text-faint'}`}>{dev.read}</td>
+        <td className={`px-2 py-1.5 text-right font-mono text-xs tabular-nums ${nonZero(dev.write) ? 'text-warn' : 'text-faint'}`}>{dev.write}</td>
+        <td className={`px-2 py-1.5 pr-4 text-right font-mono text-xs tabular-nums ${nonZero(dev.cksum) ? 'text-warn' : 'text-faint'}`}>{dev.cksum}</td>
+      </tr>
+      {dev.msg && (
+        <tr>
+          <td colSpan={5} className="pb-1.5 pl-4 text-xs text-crit" style={{ paddingLeft: depth * 18 + 38 }}>
+            {dev.msg}
+          </td>
+        </tr>
+      )}
+      {dev.children?.map((c, i) => <VdevRow key={c.name + i} dev={c} depth={depth + 1} />)}
+    </>
+  );
+}
+
+export function PoolCard({ pool, serverName, serverId }) {
+  const st = poolStatus(pool);
+  const used = pct(pool.alloc, pool.size);
+  return (
+    <div className={`overflow-hidden rounded-xl border bg-surface-2/40 ${st === 'critical' ? 'border-crit/40' : st === 'warning' ? 'border-warn/30' : 'border-line'}`}>
+      <div className="flex flex-wrap items-center gap-3 px-4 py-3">
+        <Database className={`h-4 w-4 ${tone(st).text}`} />
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-2">
+            <span className="font-semibold">{pool.name}</span>
+            <StatusBadge status={st} label={pool.health} />
+          </div>
+          <div className="text-xs text-muted">
+            {serverName && (
+              <>
+                <Link to={`/servers/${serverId}`} className="hover:text-accent">{serverName}</Link> ·{' '}
+              </>
+            )}
+            nodo {pool.node}
+            {pool.frag !== null && <> · frammentazione {pool.frag}%</>}
+          </div>
+        </div>
+        <div className="w-full sm:w-56">
+          <div className="mb-1 flex justify-between text-xs text-muted">
+            <span>{bytes(pool.alloc)} / {bytes(pool.size)}</span>
+            <span className="tabular-nums">{used.toFixed(0)}%</span>
+          </div>
+          <Bar value={used} />
+        </div>
+      </div>
+      {(pool.status || pool.action) && st !== 'ok' && (
+        <div className="mx-4 mb-3 space-y-1 rounded-lg border border-crit/25 bg-crit/[0.07] px-3 py-2 text-xs">
+          {pool.status && <p className="text-fg/90"><span className="font-semibold text-crit">Stato: </span>{pool.status}</p>}
+          {pool.action && <p className="text-fg/90"><span className="font-semibold text-crit">Azione: </span>{pool.action}</p>}
+        </div>
+      )}
+      {pool.devices?.length > 0 && (
+        <div className="overflow-x-auto border-t border-line">
+          <table className="w-full min-w-[560px] table-fixed">
+            <thead>
+              <tr className="text-left text-[10px] uppercase tracking-wider text-faint">
+                <th className="w-[55%] py-2 pl-4 pr-2 font-medium">Dispositivo</th>
+                <th className="w-[15%] px-2 py-2 font-medium">Stato</th>
+                <th className="px-2 py-2 text-right font-medium">Read</th>
+                <th className="px-2 py-2 text-right font-medium">Write</th>
+                <th className="px-2 py-2 pr-4 text-right font-medium">Cksum</th>
+              </tr>
+            </thead>
+            <tbody>
+              {pool.devices.map((d, i) => <VdevRow key={d.name + i} dev={d} depth={0} />)}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {(pool.scan || pool.errors) && (
+        <div className="space-y-0.5 border-t border-line px-4 py-2 text-[11px] text-muted">
+          {pool.scan && <p>Scan: {pool.scan}</p>}
+          {pool.errors && <p>Errori: {pool.errors}</p>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+const SEV_ICON = { critical: CircleAlert, warning: AlertTriangle, offline: PowerOff, info: Info, ok: CircleCheck };
+
+export function IssueList({ issues, showServer = true, empty = 'Nessun problema rilevato. Tutto funziona correttamente.' }) {
+  if (!issues.length)
+    return (
+      <div className="flex items-center gap-3 px-5 py-6 text-sm text-muted">
+        <CircleCheck className="h-5 w-5 text-ok" /> {empty}
+      </div>
+    );
+  return (
+    <ul className="divide-y divide-line/70">
+      {issues.map((i, idx) => {
+        const Icon = SEV_ICON[i.severity] || Info;
+        return (
+          <li key={(i.key || i.message) + idx} className="flex items-start gap-3 px-5 py-3">
+            <Icon className={`mt-0.5 h-4 w-4 shrink-0 ${tone(i.severity).text}`} />
+            <div className="min-w-0 flex-1">
+              <p className="text-sm">{i.message}</p>
+              <p className="mt-0.5 text-xs text-muted">
+                {showServer && i.server && (
+                  <>
+                    <Link to={`/servers/${i.serverId}`} className="hover:text-accent">{i.server}</Link> ·{' '}
+                  </>
+                )}
+                {CATEGORY_LABEL[i.category] || i.category}
+                {i.node && <> · nodo {i.node}</>}
+                {i.firstSeen && <> · da {ago(i.firstSeen)}</>}
+              </p>
+            </div>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}

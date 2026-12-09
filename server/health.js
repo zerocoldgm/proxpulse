@@ -1,0 +1,115 @@
+import { config } from './config.js';
+
+/** Severità in ordine crescente. */
+export const SEVERITY = { ok: 0, info: 1, warning: 2, critical: 3, offline: 4 };
+
+const POOL_OK = new Set(['ONLINE']);
+const POOL_CRIT = new Set(['FAULTED', 'UNAVAIL', 'SUSPENDED', 'REMOVED']);
+const DEVICE_OK = new Set(['ONLINE', 'AVAIL', 'INUSE', '']);
+
+function nonZero(v) {
+  const s = String(v ?? '0').trim();
+  return s !== '' && s !== '0';
+}
+
+/** Cerca i dispositivi problematici nell'albero vdev di un pool. */
+export function findBadDevices(devices, path = []) {
+  const bad = [];
+  for (const d of devices || []) {
+    const errs = nonZero(d.read) || nonZero(d.write) || nonZero(d.cksum);
+    const state = String(d.state || '').toUpperCase();
+    if (!DEVICE_OK.has(state) || (d.leaf && errs)) {
+      bad.push({
+        name: d.name,
+        state,
+        read: d.read,
+        write: d.write,
+        cksum: d.cksum,
+        msg: d.msg,
+        leaf: d.leaf,
+        path: [...path, d.name],
+      });
+    }
+    bad.push(...findBadDevices(d.children, [...path, d.name]));
+  }
+  return bad;
+}
+
+const pct = (used, total) => (total ? (used / total) * 100 : 0);
+
+/** Calcola problemi e stato complessivo di uno snapshot. */
+export function evaluate(snapshot) {
+  const issues = [];
+  const add = (severity, category, message, extra = {}) => issues.push({ severity, category, message, ...extra });
+  const t = config.thresholds;
+
+  if (!snapshot.reachable) {
+    add('offline', 'server', `Server non raggiungibile: ${snapshot.error}`);
+    return { status: 'offline', issues };
+  }
+
+  for (const n of snapshot.nodes) {
+    if (!n.online) add('critical', 'node', `Nodo ${n.name} offline`, { node: n.name });
+  }
+  if (snapshot.cluster && snapshot.cluster.quorate === false) {
+    add('critical', 'cluster', `Il cluster ${snapshot.cluster.name} ha perso il quorum`);
+  }
+
+  for (const d of snapshot.disks) {
+    const label = `${d.devpath} (${[d.vendor, d.model].filter(Boolean).join(' ') || 'disco'}${d.serial ? `, S/N ${d.serial}` : ''})`;
+    if (d.health === 'FAILED') {
+      add('critical', 'disk', `Disco guasto (SMART FAILED): ${label}`, { node: d.node, target: d.devpath });
+    }
+    if (d.wearout !== null && d.wearout <= t.wearoutCrit) {
+      add('critical', 'disk', `SSD a fine vita (${d.wearout}% residuo): ${label}`, { node: d.node, target: d.devpath });
+    } else if (d.wearout !== null && d.wearout <= t.wearoutWarn) {
+      add('warning', 'disk', `SSD molto usurato (${d.wearout}% residuo): ${label}`, { node: d.node, target: d.devpath });
+    }
+  }
+
+  for (const p of snapshot.pools) {
+    const where = { node: p.node, target: p.name };
+    if (POOL_CRIT.has(p.health)) add('critical', 'raid', `Pool ZFS ${p.name} in stato ${p.health}`, where);
+    else if (!POOL_OK.has(p.health)) add('critical', 'raid', `Pool ZFS ${p.name} ${p.health === 'DEGRADED' ? 'DEGRADATO: ridondanza persa' : `in stato ${p.health}`}`, where);
+
+    for (const b of findBadDevices(p.devices)) {
+      if (b.state && !DEVICE_OK.has(b.state)) {
+        if (b.leaf) add('critical', 'raid', `Disco ${b.name} nel pool ${p.name}: ${b.state}${b.msg ? ` (${b.msg})` : ''}`, where);
+      } else {
+        add('warning', 'raid', `Errori I/O sul disco ${b.name} nel pool ${p.name} (read ${b.read}, write ${b.write}, cksum ${b.cksum})`, where);
+      }
+    }
+    if (p.errors && !/no known data errors/i.test(p.errors)) {
+      add('warning', 'raid', `Pool ${p.name}: ${p.errors}`, where);
+    }
+    const cap = pct(p.alloc, p.size);
+    if (cap >= t.storageCrit) add('critical', 'storage', `Pool ${p.name} pieno al ${cap.toFixed(0)}%`, where);
+    else if (cap >= t.storageWarn) add('warning', 'storage', `Pool ${p.name} pieno al ${cap.toFixed(0)}%`, where);
+  }
+
+  if (snapshot.ceph && snapshot.ceph.health !== 'HEALTH_OK') {
+    add(snapshot.ceph.health === 'HEALTH_ERR' ? 'critical' : 'warning', 'raid', `Ceph: ${snapshot.ceph.health}${snapshot.ceph.checks.length ? ` (${snapshot.ceph.checks.join(', ')})` : ''}`);
+  }
+
+  for (const s of snapshot.storages) {
+    const where = { node: s.node, target: s.name };
+    if (s.error) add('critical', 'storage', `Datastore ${s.name}: ${s.error}`, where);
+    else if (!s.active) add('warning', 'storage', `Storage ${s.name} non attivo su ${s.node}`, where);
+    const used = pct(s.used, s.total);
+    if (used >= t.storageCrit) add('critical', 'storage', `Storage ${s.name} pieno al ${used.toFixed(0)}%`, where);
+    else if (used >= t.storageWarn) add('warning', 'storage', `Storage ${s.name} pieno al ${used.toFixed(0)}%`, where);
+  }
+
+  const since = Date.now() / 1000 - t.failedTaskHours * 3600;
+  for (const task of snapshot.failedTasks || []) {
+    if (task.starttime < since) continue;
+    const isBackup = /vzdump|backup|verif|sync|garbage|prune/i.test(task.type);
+    add(isBackup ? 'warning' : 'info', 'task', `Task ${task.type}${task.id ? ` ${task.id}` : ''} fallito su ${task.node}: ${task.status}`, { node: task.node });
+  }
+
+  for (const w of snapshot.warnings || []) add('info', 'collector', w);
+
+  const worst = issues.reduce((m, i) => Math.max(m, SEVERITY[i.severity]), 0);
+  const status = worst >= SEVERITY.critical ? 'critical' : worst >= SEVERITY.warning ? 'warning' : 'ok';
+  return { status, issues };
+}

@@ -1,0 +1,110 @@
+import { NavLink, Outlet, useLocation } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { LayoutDashboard, HardDrive, BellRing, Server, LogOut, RefreshCw, Menu, X, FlaskConical } from 'lucide-react';
+import Logo from './Logo.jsx';
+import { StatusDot, TypeBadge } from './ui.jsx';
+import { useData } from '../data.jsx';
+import { ago } from '../format.js';
+
+function NavItem({ to, icon: Icon, label, badge, end }) {
+  return (
+    <NavLink
+      to={to}
+      end={end}
+      className={({ isActive }) =>
+        `group flex items-center gap-3 rounded-lg px-3 py-2 text-sm transition ${
+          isActive ? 'bg-surface-3 text-fg shadow-[inset_2px_0_0_0_var(--color-accent)]' : 'text-muted hover:bg-surface-2 hover:text-fg'
+        }`
+      }
+    >
+      <Icon className="h-4 w-4" />
+      <span className="flex-1">{label}</span>
+      {badge ? <span className="rounded-full bg-crit/15 px-1.5 text-[11px] font-semibold text-crit">{badge}</span> : null}
+    </NavLink>
+  );
+}
+
+export default function Layout({ onLogout, demo }) {
+  const { overview, loading, refresh } = useData();
+  const [open, setOpen] = useState(false);
+  const loc = useLocation();
+  useEffect(() => setOpen(false), [loc.pathname]);
+
+  const alerts = overview?.issues?.filter((i) => i.severity !== 'info').length || 0;
+  const servers = overview?.servers || [];
+
+  const sidebar = (
+    <div className="flex h-full flex-col">
+      <div className="flex items-center gap-2.5 px-5 py-5">
+        <Logo />
+        <div>
+          <div className="text-[15px] font-semibold leading-tight tracking-tight">ProxPulse</div>
+          <div className="text-[11px] text-muted">Proxmox VE · Backup Server</div>
+        </div>
+      </div>
+      <nav className="space-y-1 px-3">
+        <NavItem to="/" end icon={LayoutDashboard} label="Panoramica" />
+        <NavItem to="/disks" icon={HardDrive} label="Dischi e RAID" />
+        <NavItem to="/alerts" icon={BellRing} label="Avvisi" badge={alerts} />
+        <NavItem to="/settings" icon={Server} label="Gestione server" />
+      </nav>
+      <div className="mt-6 px-5 text-[11px] font-medium uppercase tracking-wider text-faint">Server</div>
+      <div className="mt-2 flex-1 space-y-0.5 overflow-y-auto px-3 pb-3">
+        {servers.map((s) => (
+          <NavLink
+            key={s.id}
+            to={`/servers/${s.id}`}
+            className={({ isActive }) =>
+              `flex items-center gap-2.5 rounded-lg px-3 py-1.5 text-sm transition ${isActive ? 'bg-surface-3 text-fg' : 'text-muted hover:bg-surface-2 hover:text-fg'}`
+            }
+          >
+            <StatusDot status={s.status} size="h-2 w-2" />
+            <span className="flex-1 truncate">{s.name}</span>
+            <TypeBadge type={s.type} />
+          </NavLink>
+        ))}
+        {!servers.length && <p className="px-3 py-1 text-xs text-faint">Nessun server configurato</p>}
+      </div>
+      <div className="border-t border-line p-3">
+        {demo && (
+          <div className="mb-2 flex items-center gap-2 rounded-lg border border-info/25 bg-info/10 px-3 py-2 text-xs text-info">
+            <FlaskConical className="h-3.5 w-3.5" /> Modalità demo: dati simulati
+          </div>
+        )}
+        <button onClick={onLogout} className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm text-muted transition hover:bg-surface-2 hover:text-fg">
+          <LogOut className="h-4 w-4" /> Esci
+        </button>
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="flex h-full">
+      <aside className="hidden w-64 shrink-0 border-r border-line bg-surface/60 backdrop-blur lg:block">{sidebar}</aside>
+      {open && (
+        <div className="fixed inset-0 z-40 lg:hidden">
+          <div className="absolute inset-0 bg-black/60" onClick={() => setOpen(false)} />
+          <aside className="absolute inset-y-0 left-0 w-72 border-r border-line bg-surface">{sidebar}</aside>
+        </div>
+      )}
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-line bg-bg/75 px-4 backdrop-blur lg:px-8">
+          <button className="btn-ghost px-2 lg:hidden" onClick={() => setOpen(!open)} aria-label="Menu">
+            {open ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
+          </button>
+          <div className="flex-1" />
+          <span className="hidden text-xs text-muted sm:inline">Aggiornato {ago(overview?.generatedAt)}</span>
+          <button className="btn-ghost py-1.5" onClick={refresh} disabled={loading}>
+            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+            <span className="hidden sm:inline">Aggiorna</span>
+          </button>
+        </header>
+        <main className="flex-1 overflow-y-auto px-4 py-6 lg:px-8">
+          <div className="mx-auto max-w-7xl">
+            <Outlet />
+          </div>
+        </main>
+      </div>
+    </div>
+  );
+}

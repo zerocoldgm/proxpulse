@@ -1,0 +1,10 @@
+services:
+  proxpulse:
+    build: .
+    container_name: proxpulse
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    env_file: .env
+    volumes:
+      - ./data:/data
