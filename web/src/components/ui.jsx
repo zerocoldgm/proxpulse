@@ -131,3 +131,12 @@ export function PageHeader({ title, subtitle, right }) {
     </div>
   );
 }
+export function Field({ label, hint, children }) {
+  return (
+    <label className="block">
+      <span className="mb-1.5 block text-xs font-medium text-muted">{label}</span>
+      {children}
+      {hint && <span className="mt-1 block text-[11px] text-faint">{hint}</span>}
+    </label>
+  );
+}

@@ -9,6 +9,7 @@ import ServerDetail from './pages/ServerDetail.jsx';
 import Disks from './pages/Disks.jsx';
 import Alerts from './pages/Alerts.jsx';
 import Settings from './pages/Settings.jsx';
+import Backup from './pages/Backup.jsx';
 
 export default function App() {
   const [auth, setAuth] = useState(null);
@@ -43,6 +44,7 @@ export default function App() {
             <Route path="disks" element={<Disks />} />
             <Route path="alerts" element={<Alerts />} />
             <Route path="settings" element={<Settings />} />
+            <Route path="backup" element={<Backup />} />
             <Route path="*" element={<Dashboard />} />
           </Route>
         </Routes>

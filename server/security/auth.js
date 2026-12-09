@@ -76,6 +76,32 @@ export async function createAuth(opts) {
 
   const sessionOf = (req) => sessions.touch(parseCookies(req.headers.cookie).get(cookieName));
 
+  /**
+   * Verifica la password con lo stesso limite di tentativi del login.
+   * Restituisce null se è corretta, altrimenti { status, error } da inviare al client.
+   */
+  async function checkPassword(req, candidate, event) {
+    const ip = req.ip;
+    const blocked = perIp.blockedFor(ip);
+    if (blocked) {
+      log.security(`${event}_blocked`, ip);
+      return {
+        status: 429,
+        error: `Troppi tentativi falliti. Riprova tra ${Math.ceil(blocked / MINUTE)} minuti.`,
+      };
+    }
+    const ok =
+      typeof candidate === 'string' && candidate.length <= 1024 && (await verifyPassword(candidate, hash));
+    if (!ok) {
+      perIp.fail(ip);
+      log.security(`${event}_failed`, ip);
+      await sleep(800 + Math.random() * 400);
+      return { status: 401, error: 'Password errata' };
+    }
+    perIp.reset(ip);
+    return null;
+  }
+
   return {
     sessions,
     isAuthenticated: (req) => disabled || Boolean(sessionOf(req)),
@@ -86,31 +112,26 @@ export async function createAuth(opts) {
     },
 
     async login(req, res) {
-      const ip = req.ip;
-      const blocked = perIp.blockedFor(ip);
-      if (blocked) {
-        log.security('login_blocked', ip);
-        return res
-          .status(429)
-          .json({ error: `Troppi tentativi falliti. Riprova tra ${Math.ceil(blocked / MINUTE)} minuti.` });
-      }
-      const candidate = req.body?.password;
-      const ok =
-        !disabled &&
-        typeof candidate === 'string' &&
-        candidate.length <= 1024 &&
-        (await verifyPassword(candidate, hash));
-      if (!ok) {
-        perIp.fail(ip);
-        log.security('login_failed', ip);
-        await sleep(800 + Math.random() * 400);
-        return res.status(401).json({ error: 'Password errata' });
-      }
-      perIp.reset(ip);
-      const id = sessions.create({ ip });
-      log.security('login_ok', ip);
+      const failure = disabled
+        ? { status: 401, error: 'Password errata' }
+        : await checkPassword(req, req.body?.password, 'login');
+      if (failure) return res.status(failure.status).json({ error: failure.error });
+      const id = sessions.create({ ip: req.ip });
+      log.security('login_ok', req.ip);
       res.setHeader('Set-Cookie', cookie(id, sessionHours * 3600));
       res.json({ ok: true });
+    },
+
+    /**
+     * Middleware per le operazioni delicate (backup, ripristino, spostamento agent):
+     * oltre alla sessione chiede di nuovo la password nel campo "password" del corpo.
+     */
+    async requirePassword(req, res, next) {
+      if (disabled) return next();
+      const failure = await checkPassword(req, req.body?.password, 'confirm');
+      if (failure)
+        return res.status(failure.status === 401 ? 403 : failure.status).json({ error: failure.error });
+      next();
     },
 
     logout(req, res) {

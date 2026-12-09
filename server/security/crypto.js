@@ -39,3 +39,8 @@ export function decrypt(payload) {
   decipher.setAuthTag(Buffer.from(tag, 'base64'));
   return Buffer.concat([decipher.update(Buffer.from(data, 'base64')), decipher.final()]).toString('utf8');
 }
+
+/** Solo per i test: dimentica la chiave (per simulare un altro server). */
+export function _resetKeyForTests() {
+  key = undefined;
+}

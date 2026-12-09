@@ -192,6 +192,54 @@ export function findServerByAgentToken(token) {
   return s ? toPublic(s) : null;
 }
 
+/* ---------------- Backup ---------------- */
+
+const BACKUP_FIELDS = ['id', 'name', 'type', 'mode', 'enabled', 'createdAt', 'updatedAt'];
+const API_FIELDS = ['host', 'port', 'tokenId', 'verifyTls', 'fingerprint'];
+
+/**
+ * Elenco completo per il backup, con i segreti IN CHIARO (token agent e secret Proxmox):
+ * il file di backup viene poi cifrato con la passphrase. Così il ripristino funziona anche
+ * su un server con una chiave di cifratura diversa, e gli agent restano collegati.
+ */
+export function exportServers() {
+  return load().map((s) => {
+    const out = {};
+    for (const k of [...BACKUP_FIELDS, ...(s.mode === 'api' ? API_FIELDS : [])]) if (k in s) out[k] = s[k];
+    if (s.agentTokenEnc) out.agentToken = decrypt(s.agentTokenEnc);
+    if (s.tokenSecretEnc) out.tokenSecret = decrypt(s.tokenSecretEnc);
+    return out;
+  });
+}
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/** Sostituisce tutti i server con quelli del backup, cifrando i segreti con la chiave locale. */
+export function replaceServers(list) {
+  if (!Array.isArray(list)) throw new Error('Backup senza elenco dei server');
+  const seen = new Set();
+  const next = list.map((item, i) => {
+    const label = `server ${i + 1}`;
+    if (!UUID_RE.test(item?.id || '') || seen.has(item.id)) throw new Error(`${label}: id non valido`);
+    seen.add(item.id);
+    const { errors, value } = validateServer(item);
+    if (errors.length) throw new Error(`${label} (${item.name || 'senza nome'}): ${errors.join(', ')}`);
+    if (item.agentToken !== undefined && !AGENT_TOKEN_RE.test(item.agentToken))
+      throw new Error(`${label}: token agent non valido`);
+    const s = { id: item.id, createdAt: item.createdAt || new Date().toISOString() };
+    if (item.updatedAt) s.updatedAt = item.updatedAt;
+    applySecrets(s, value);
+    if (item.agentToken) {
+      s.agentTokenEnc = encrypt(item.agentToken);
+      s.agentTokenHash = sha256(item.agentToken);
+    } else issueAgentToken(s);
+    return s;
+  });
+  servers = next;
+  save();
+  return next.length;
+}
+
 /** Solo per i test: azzera la cache in memoria. */
 export function _resetForTests() {
   servers = null;

@@ -7,12 +7,7 @@
 import readline from 'node:readline';
 import { hashPassword, passwordProblems } from '../security/password.js';
 import { config } from '../config.js';
-
-async function readStdin() {
-  let data = '';
-  for await (const chunk of process.stdin) data += chunk;
-  return data.replace(/\r?\n$/, '');
-}
+import { readStdinLine } from './stdin.js';
 
 function askHidden(question) {
   return new Promise((resolve) => {
@@ -30,7 +25,7 @@ function askHidden(question) {
 
 let password;
 if (process.argv.includes('--stdin')) {
-  password = await readStdin();
+  password = await readStdinLine();
 } else {
   password = await askHidden('Nuova password: ');
   if ((await askHidden('Ripeti la password: ')) !== password) {

@@ -4,7 +4,7 @@
  * Nessuna connessione verso l'esterno.
  */
 import { listServers, createServer } from '../core/servers.js';
-import { parseAgentReport } from '../agent/report.js';
+import { parseAgentReport, AGENT_VERSION } from '../agent/report.js';
 import { storeReport } from '../agent/reports.js';
 import { pollOne } from '../core/poller.js';
 import * as hw from '../fixtures/hwraid.js';
@@ -249,7 +249,7 @@ const pbsMilano = () => ({
 /* ---------------- Costruzione dei report testuali (come li invia l'agent) ---------------- */
 
 function reportText({ host, product, api, extra = {} }) {
-  let out = `===PP:meta===\nagent_version=2\nhostname=${host}\nproduct=${product}\n${product}=${product === 'pve' ? 'pve-manager/8.3.2' : 'proxmox-backup-server 3.3.2'}\n`;
+  let out = `===PP:meta===\nagent_version=${AGENT_VERSION}\nhostname=${host}\nproduct=${product}\n${product}=${product === 'pve' ? 'pve-manager/8.3.2' : 'proxmox-backup-server 3.3.2'}\n`;
   for (const [p, data] of Object.entries(api)) out += `===PP:api ${p}===\n${JSON.stringify(data)}\n`;
   for (const [k, v] of Object.entries(extra)) out += `===PP:${k}===\n${v}\n`;
   return out;

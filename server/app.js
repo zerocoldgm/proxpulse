@@ -8,6 +8,7 @@ import { authRoutes } from './routes/auth.js';
 import { agentScriptRoutes, agentReportRoutes } from './routes/agent.js';
 import { serverRoutes } from './routes/servers.js';
 import { overviewRoutes } from './routes/overview.js';
+import { backupRoutes } from './routes/backup.js';
 import { pollOne } from './core/poller.js';
 import { log } from './lib/log.js';
 
@@ -36,6 +37,7 @@ export function createApp({ auth }) {
   api.use(auth.requireAuth);
   api.use(serverRoutes());
   api.use(overviewRoutes());
+  api.use(backupRoutes({ auth }));
   api.use((_req, res) => res.status(404).json({ error: 'Endpoint inesistente' }));
   app.use('/api', api);
 

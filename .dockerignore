@@ -11,3 +11,5 @@ deploy
 docker-compose*.yml
 eslint.config.js
 .prettier*
+backups
+*.ppbak

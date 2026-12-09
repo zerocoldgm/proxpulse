@@ -5,3 +5,5 @@ data-demo/
 .env
 *.log
 .DS_Store
+backups/
+*.ppbak

@@ -7,6 +7,8 @@ import { storeReport } from '../agent/reports.js';
 import { describeReport } from '../agent/describe.js';
 import { createFailureLimiter, createThrottle } from '../security/rate-limit.js';
 import { log } from '../lib/log.js';
+import { getSetting } from '../core/settings.js';
+import { AGENT_MOVE_KEY } from './backup.js';
 
 const scriptsDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../agent/scripts');
 const MINUTE = 60 * 1000;
@@ -61,6 +63,9 @@ export function agentReportRoutes({ onReport }) {
     }
     const entry = storeReport(server.id, report);
     onReport(server.id);
+    // migrazione: l'agent prova il nuovo indirizzo e, se lo accetta, lo salva al posto di questo
+    const moveTo = getSetting(AGENT_MOVE_KEY);
+    if (moveTo) res.set('X-ProxPulse-Move-To', moveTo);
     res.send(describeReport(server, entry));
   });
   return r;

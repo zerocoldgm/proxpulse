@@ -48,6 +48,12 @@ export const config = {
     agentStaleMin: num(env.AGENT_STALE_MIN, 3), // minuti senza report prima di considerare offline
   },
 
+  backup: {
+    /** Passphrase dei backup automatici giornalieri (vuota = disattivati). */
+    passphrase: env.BACKUP_PASSPHRASE || '',
+    keep: Math.max(1, num(env.BACKUP_KEEP, 14)),
+  },
+
   notify: {
     webhookUrl: env.NOTIFY_WEBHOOK_URL || '',
     telegramToken: env.TELEGRAM_BOT_TOKEN || '',

@@ -9,6 +9,7 @@ Monitoraggio centralizzato di **Proxmox VE** e **Proxmox Backup Server** install
 - 📦 Storage e datastore PBS con soglie di riempimento, VM/CT attivi, Ceph, quorum del cluster
 - ⚠️ Backup, verify, sync e GC falliti nelle ultime 24 ore
 - 🔔 Avvisi con storico e notifiche opzionali (Telegram o webhook) quando un problema compare o si risolve
+- 💾 **Backup cifrati e cambio server** senza ricollegare le sedi: ripristini il backup sul nuovo server e gli agent continuano a funzionare
 
 ![Panoramica](docs/dashboard.png)
 ![Dischi e RAID](docs/dischi-raid.png)
@@ -56,7 +57,8 @@ In [Hetzner Cloud Console](https://console.hetzner.cloud): *Add Server*
 ### 2. Dominio
 
 Crea un record DNS **A** (es. `proxpulse.tuodominio.it`) che punta all'IP della VPS.
-Senza dominio lo script propone un indirizzo provvisorio `IP.sslip.io` (funziona, ma conviene un dominio tuo appena possibile).
+Senza dominio lo script propone un indirizzo provvisorio `IP.sslip.io`. Funziona, ma contiene l'IP della VPS: se un giorno
+cambi server cambia anche l'indirizzo. Con un dominio tuo invece basta aggiornare il DNS (vedi [Backup e cambio server](#backup-e-cambio-server)).
 
 ### 3. Installa
 
@@ -70,12 +72,13 @@ git clone https://github.com/zerocoldgm/proxpulse.git /opt/proxpulse
 cd /opt/proxpulse && bash deploy/install-vps.sh
 ```
 
-Lo script chiede il dominio e la password di accesso (minimo 16 caratteri; premendo Invio ne genera una casuale), poi:
+Lo script chiede il dominio, la password di accesso e la passphrase dei backup (minimo 16 caratteri; premendo Invio le genera lui), poi:
 
 - aggiorna il sistema e attiva gli **aggiornamenti di sicurezza automatici**
 - attiva il **firewall** (aperte solo SSH, 80 e 443) e **fail2ban** contro gli attacchi SSH
 - se trova una chiave SSH, disattiva l'accesso SSH con password (chiede conferma)
 - installa Docker e avvia ProxPulse dietro **Caddy**, che ottiene e rinnova da solo il certificato **Let's Encrypt**
+- attiva i **backup automatici** giornalieri cifrati
 
 Alla fine apri `https://tuodominio` e accedi.
 
@@ -83,8 +86,9 @@ Alla fine apri `https://tuodominio` e accedi.
 |---|---|
 | Aggiornare ProxPulse | `bash deploy/update.sh` |
 | Cambiare password | `bash deploy/install-vps.sh --reset-password` |
+| Backup adesso | `bash deploy/backup.sh` (oppure dal pannello: **Backup**) |
+| Nuovo server da un backup | `bash deploy/install-vps.sh --restore FILE.ppbak` |
 | Vedere i log | `docker compose logs -f` |
-| Backup | copia la cartella `data/` e il file `.env` |
 
 ## Aggiungere una sede
 
@@ -135,10 +139,51 @@ apt update && apt install ssacli
 - **Critico**: nodo offline, disco SMART FAILED, pool ZFS o array RAID degradato/guasto, disco mancante, mdadm con disco `(F)`, storage oltre il 95%
 - **Attenzione**: disco in ricostruzione, *predictive failure*, errori media, SSD quasi consumato, batteria/cache del controller non ottimale, backup fallito, storage oltre l'85%, strumento RAID mancante
 
+## Backup e cambio server
+
+Il backup contiene **le sedi con i loro token**, la password di accesso (come hash) e le impostazioni (dominio, notifiche, soglie).
+Ripristinandolo su un altro server gli agent delle sedi continuano a funzionare: **sui nodi non si tocca nulla**.
+Il file è cifrato (AES-256-GCM, chiave derivata dalla passphrase con scrypt): senza passphrase non si apre.
+
+- **Automatici**: uno al giorno in `data/backups/` (ultimi 14, `BACKUP_KEEP`), cifrati con `BACKUP_PASSPHRASE`.
+  Si scaricano anche dal pannello, pagina **Backup**.
+- **Manuali**: dal pannello (**Backup → Scarica backup**, con una passphrase a scelta) oppure con `bash deploy/backup.sh`.
+- Tieni sempre una copia **fuori dalla VPS** (sul tuo PC o in un cloud) insieme alla passphrase. In più puoi attivare i
+  *Backups* di Hetzner sulla VPS.
+
+### Passare a un nuovo server
+
+1. Scarica un backup dal pannello (o prendi l'ultimo automatico) e copialo sulla nuova VPS:
+   ```bash
+   scp proxpulse-2026-12-10-0300.ppbak root@NUOVO-IP:
+   ```
+2. Sulla nuova VPS:
+   ```bash
+   git clone https://github.com/zerocoldgm/proxpulse.git /opt/proxpulse
+   ```
+   ```bash
+   cd /opt/proxpulse && bash deploy/install-vps.sh --restore /root/proxpulse-2026-12-10-0300.ppbak
+   ```
+   Lo script chiede solo la passphrase del backup: dominio, password e impostazioni arrivano dal backup.
+3. Ricollega gli agent al nuovo server:
+   - **stesso dominio**: aggiorna il record DNS A con l'IP della nuova VPS. Gli agent si ricollegano da soli entro pochi minuti;
+   - **dominio diverso** (es. passi da `sslip.io` a un dominio tuo): installa con `--restore FILE --domain nuovo.dominio.it`,
+     poi nel pannello del **vecchio** server apri **Backup → Sposta gli agent** e indica il nuovo indirizzo. Al prossimo invio
+     ogni agent prova il nuovo server e, se risponde, lo usa da lì in poi.
+4. Quando nel nuovo pannello tutte le sedi sono online, spegni il vecchio server.
+
+> Se il vecchio server non è più raggiungibile **e** il dominio cambia, gli agent non possono sapere il nuovo indirizzo:
+> in quel caso va rieseguito il comando di installazione sui nodi. Con un dominio tuo questo non succede mai:
+> per questo conviene usare un dominio fin dall'inizio.
+
+Il backup si può ripristinare anche dal pannello (**Backup → Ripristina**): sostituisce le sedi, mentre password e
+impostazioni del server restano quelle attuali.
+
 ## Sicurezza
 
 - **Password** salvata solo come hash scrypt (`ADMIN_PASSWORD_HASH`), minimo 16 caratteri con almeno 3 tipi di carattere
 - **Blocco dei tentativi**: dopo 5 password errate l'IP è bloccato per 15 minuti; ogni errore viene ritardato
+- **Operazioni delicate** (backup, ripristino, spostamento degli agent) richiedono di nuovo la password
 - **Sessioni** lato server con cookie `__Host-` `HttpOnly`, `Secure`, `SameSite=Strict`, scadenza per inattività (2 ore) e assoluta (12 ore)
 - **Protezione CSRF** (controllo dell'origine + solo JSON) e intestazioni di sicurezza (CSP restrittiva, HSTS, `X-Frame-Options`, …)
 - **Token degli agent** diversi per ogni sede, salvati cifrati e confrontati in tempo costante; token sbagliati ripetuti bloccano l'IP
@@ -191,7 +236,7 @@ Stack: Node.js 22 + Express 5, React 19 + Vite + Tailwind CSS 4, agent in bash. 
 server/
   agent/        ricezione e lettura dei dati inviati dagli agent, parser RAID, script dell'agent
   collectors/   lettura dei dati Proxmox (dalle API o dai report degli agent)
-  core/         elenco sedi, ciclo di controllo, valutazione della salute, notifiche
+  core/         elenco sedi, ciclo di controllo, valutazione della salute, notifiche, backup
   security/     password, sessioni, limiti tentativi, intestazioni HTTP, cifratura
   routes/       API HTTP
 web/src/        interfaccia React
@@ -204,6 +249,7 @@ Variabili d'ambiente: vedi [`.env.example`](.env.example).
 
 - [x] Agent per sedi remote, senza porte aperte
 - [x] RAID hardware (MegaRAID/PERC/HPE/Adaptec) e mdadm
+- [x] Backup cifrati e migrazione senza ricollegare le sedi
 - [ ] Storico metriche e grafici
 - [ ] Notifiche email
 - [ ] Multi-utente

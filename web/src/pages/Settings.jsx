@@ -16,7 +16,7 @@ import AgentModal from '../components/AgentModal.jsx';
 import { api } from '../api.js';
 import { useData } from '../data.jsx';
 import { ago } from '../format.js';
-import { Card, CardHeader, PageHeader, TypeBadge, StatusBadge, Empty } from '../components/ui.jsx';
+import { Card, CardHeader, PageHeader, TypeBadge, StatusBadge, Empty, Field } from '../components/ui.jsx';
 
 const EMPTY = {
   mode: 'agent',
@@ -62,16 +62,6 @@ const HELP = {
     '# Token ID: monitor@pbs!proxpulse   Secret: il valore "value" mostrato',
   ],
 };
-
-function Field({ label, hint, children }) {
-  return (
-    <label className="block">
-      <span className="mb-1.5 block text-xs font-medium text-muted">{label}</span>
-      {children}
-      {hint && <span className="mt-1 block text-[11px] text-faint">{hint}</span>}
-    </label>
-  );
-}
 
 function ServerForm({ initial, onClose, onSaved }) {
   const editing = Boolean(initial?.id);

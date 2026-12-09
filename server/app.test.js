@@ -127,6 +127,64 @@ test('sede in modalità agent: report compresso, dati visibili, tipo rilevato', 
   assert.equal(list.find((s) => s.id === pbs.id).type, 'pbs');
 });
 
+test('backup: esportazione e ripristino con conferma password, agent ancora accettati', async () => {
+  const site = await (await req('/api/servers', { method: 'POST', body: { name: 'Sede Backup' } })).json();
+  const { token } = await (await req(`/api/servers/${site.id}/agent`)).json();
+  const passphrase = 'Passphrase-Backup-Robusta-99';
+
+  const wrong = await req('/api/backup/export', {
+    method: 'POST',
+    body: { password: 'sbagliata', passphrase },
+  });
+  assert.equal(wrong.status, 403, 'senza la password giusta niente backup');
+  const weak = await req('/api/backup/export', {
+    method: 'POST',
+    body: { password: PASSWORD, passphrase: 'x' },
+  });
+  assert.equal(weak.status, 400);
+
+  const res = await req('/api/backup/export', { method: 'POST', body: { password: PASSWORD, passphrase } });
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get('content-disposition'), /attachment; filename="?proxpulse-.+\.ppbak/);
+  const file = await res.text();
+  assert.ok(!file.includes(token));
+  const total = (await (await req('/api/servers')).json()).length;
+
+  await req(`/api/servers/${site.id}`, { method: 'DELETE' });
+  const restored = await req('/api/backup/restore', {
+    method: 'POST',
+    body: { password: PASSWORD, passphrase, backup: file },
+  });
+  assert.equal(restored.status, 200);
+  assert.equal((await restored.json()).servers, total);
+  assert.ok((await (await req('/api/servers')).json()).some((s) => s.id === site.id));
+
+  const report = (node) =>
+    fetch(`${base}/api/agent/report`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+      body: agentReport(node, 'pve', PVE_API),
+    });
+  const sent = await report('pve-b1');
+  assert.equal(sent.status, 200, 'il token della sede funziona ancora dopo il ripristino');
+  assert.equal(sent.headers.get('x-proxpulse-move-to'), null);
+
+  // spostamento degli agent su un nuovo indirizzo
+  const http = await req('/api/backup/agent-move', {
+    method: 'PUT',
+    body: { password: PASSWORD, url: 'http://nuovo.example.it' },
+  });
+  assert.equal(http.status, 400);
+  const move = await req('/api/backup/agent-move', {
+    method: 'PUT',
+    body: { password: PASSWORD, url: 'https://nuovo.example.it/' },
+  });
+  assert.equal(move.status, 200);
+  assert.equal((await report('pve-b2')).headers.get('x-proxpulse-move-to'), 'https://nuovo.example.it');
+  await req('/api/backup/agent-move', { method: 'DELETE' });
+  assert.equal((await report('pve-b3')).headers.get('x-proxpulse-move-to'), null);
+});
+
 test('token agent errato: rifiutato e, se ripetuto, IP bloccato', async () => {
   const send = () =>
     fetch(`${base}/api/agent/report`, {

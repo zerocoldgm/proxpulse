@@ -13,7 +13,7 @@
 #       proxpulse-agent uninstall  rimuove l'agent
 set -uo pipefail
 
-AGENT_VERSION=2
+AGENT_VERSION=3
 CONF="${PROXPULSE_CONF:-/etc/proxpulse-agent.conf}"
 WORKDIR="${PROXPULSE_WORKDIR:-/var/lib/proxpulse-agent}"
 VERBOSE=0
@@ -37,7 +37,7 @@ esac
 
 mkdir -p "$WORKDIR" && cd "$WORKDIR" || exit 1   # storcli/perccli scrivono il loro log nella cartella corrente
 OUT=$(mktemp)
-trap 'rm -f "$OUT" "$OUT.gz"' EXIT
+trap 'rm -f "$OUT" "$OUT.gz" "$OUT.hdr"' EXIT
 
 log() { if [ "$VERBOSE" = 1 ]; then echo "$@"; fi; }
 section() { printf '===PP:%s===\n' "$1" >> "$OUT"; }
@@ -135,19 +135,48 @@ section tools
 echo "$TOOLS" >> "$OUT"
 
 # ---------------- Invio ----------------
-CURL_OPTS=(-sS --max-time 60 -X POST -H "Authorization: Bearer $PROXPULSE_TOKEN" -H "Content-Type: text/plain" -w '\n%{http_code}')
+URL_RE='^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?$'
+BODY_OPTS=(-H "Content-Type: text/plain")
 if command -v gzip >/dev/null && gzip -c "$OUT" > "$OUT.gz"; then
-  CURL_OPTS+=(-H "Content-Encoding: gzip" --data-binary "@$OUT.gz")
+  BODY_OPTS+=(-H "Content-Encoding: gzip" --data-binary "@$OUT.gz")
 else
-  CURL_OPTS+=(--data-binary "@$OUT")
+  BODY_OPTS+=(--data-binary "@$OUT")
 fi
-if [ "${PROXPULSE_INSECURE:-0}" = 1 ]; then CURL_OPTS+=(-k); fi
 
-RESP=$(curl "${CURL_OPTS[@]}" "$PROXPULSE_URL/api/agent/report" 2>&1)
-CODE=$(printf '%s' "$RESP" | tail -n1)
-BODY=$(printf '%s' "$RESP" | sed '$d')
+# send URL INSECURE: invia il report; imposta CODE, BODY e MOVE_TO (nuovo indirizzo indicato dal server)
+send() {
+  local opts=(-sS --max-time 60 -X POST -H "Authorization: Bearer $PROXPULSE_TOKEN" "${BODY_OPTS[@]}"
+    -D "$OUT.hdr" -w '\n%{http_code}')
+  [ "$2" = 1 ] && opts+=(-k)
+  : > "$OUT.hdr"
+  local resp
+  resp=$(curl "${opts[@]}" "$1/api/agent/report" 2>&1)
+  CODE=$(printf '%s' "$resp" | tail -n1)
+  BODY=$(printf '%s' "$resp" | sed '$d')
+  MOVE_TO=$(tr -d '\r' < "$OUT.hdr" | sed -n 's/^[Xx]-[Pp]rox[Pp]ulse-[Mm]ove-[Tt]o: *//p' | tail -n1)
+}
+
+# ProxPulse è stato spostato su un nuovo indirizzo: l'agent lo prova e, se il nuovo server
+# accetta il suo token, lo salva nella configurazione. Mai da HTTPS verso HTTP.
+move_to() {
+  local new=${1%/}
+  [[ "$new" =~ $URL_RE ]] && [ "$new" != "$PROXPULSE_URL" ] || return 0
+  if [[ "$PROXPULSE_URL" == https://* && "$new" != https://* ]]; then return 0; fi
+  send "$new" 0
+  if [ "$CODE" != 200 ]; then
+    echo "ProxPulse indica il nuovo indirizzo $new, ma non risponde ancora (HTTP ${CODE:-?}): riprovo al prossimo invio." >&2
+    return 0
+  fi
+  local tmp
+  tmp=$(mktemp "$CONF.XXXX") || return 0
+  sed -e "s#^PROXPULSE_URL=.*#PROXPULSE_URL=\"$new\"#" -e 's#^PROXPULSE_INSECURE=.*#PROXPULSE_INSECURE=0#' "$CONF" > "$tmp" &&
+    chmod 600 "$tmp" && mv "$tmp" "$CONF"
+  echo "Agent spostato sul nuovo indirizzo di ProxPulse: $new"
+}
+
+send "$PROXPULSE_URL" "${PROXPULSE_INSECURE:-0}"
 case "$CODE" in
-  200) log "$BODY"; exit 0 ;;
+  200) log "$BODY"; [ -n "$MOVE_TO" ] && move_to "$MOVE_TO"; exit 0 ;;
   429) log "Report ignorato: troppo ravvicinato al precedente."; exit 0 ;;
   *) echo "✗ Invio a $PROXPULSE_URL fallito (HTTP ${CODE:-?}): $BODY" >&2; exit 1 ;;
 esac

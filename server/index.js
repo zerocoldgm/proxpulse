@@ -3,6 +3,7 @@ import { config } from './config.js';
 import { createAuth } from './security/auth.js';
 import { createApp } from './app.js';
 import { startPoller } from './core/poller.js';
+import { startAutoBackup } from './core/backup.js';
 import { log } from './lib/log.js';
 
 async function main() {
@@ -26,10 +27,12 @@ async function main() {
     );
   });
   const stopPoller = startPoller();
+  const stopBackups = startAutoBackup();
 
   const shutdown = (signal) => {
     log.info(`${signal} ricevuto, arresto…`);
     stopPoller();
+    stopBackups();
     server.close(() => process.exit(0));
     setTimeout(() => process.exit(0), 5000).unref();
   };
