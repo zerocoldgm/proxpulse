@@ -23,3 +23,35 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: npm run e2e
       - run: npm audit --omit=dev --audit-level=high
+
+  # L'immagine di produzione si costruisce e parte davvero, con le stesse protezioni di docker-compose.yml
+  docker:
+    runs-on: ubuntu-latest
+    env:
+      # valori di sola prova, usati solo dentro questa esecuzione
+      PROVA_PASSWORD: Prova-Docker-CI-2026!
+      PROVA_URL: https://proxpulse.example.it
+    steps:
+      - uses: actions/checkout@v4
+      - name: Immagine
+        run: docker build -t proxpulse:ci .
+      - name: File di configurazione di Docker Compose e Caddy
+        run: |
+          printf 'DOMAIN=proxpulse.example.it\n' > .env
+          docker compose config --quiet
+          docker run --rm -e DOMAIN=proxpulse.example.it \
+            -v "$PWD/deploy/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2-alpine \
+            caddy validate --config /etc/caddy/Caddyfile
+      - name: Avvio senza privilegi e con il disco in sola lettura
+        run: |
+          mkdir data && sudo chown 1000:1000 data
+          docker run -d --name proxpulse \
+            --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges:true \
+            --memory 512m --pids-limit 200 \
+            -e ADMIN_PASSWORD="$PROVA_PASSWORD" -e SECURE_COOKIES=1 -e TRUST_PROXY=1 -e PUBLIC_URL="$PROVA_URL" \
+            -v "$PWD/data:/data" -p 127.0.0.1:8080:8080 proxpulse:ci
+      - name: L'app risponde, accetta l'accesso e salva i dati
+        run: bash deploy/smoke-test.sh http://127.0.0.1:8080 proxpulse
+      - name: Log del container
+        if: always()
+        run: docker logs proxpulse || true
