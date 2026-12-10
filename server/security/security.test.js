@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { hashPassword, verifyPassword, isPasswordHash, passwordProblems } from './password.js';
-import { createFailureLimiter, createThrottle } from './rate-limit.js';
+import { clientKey, createFailureLimiter, createThrottle } from './rate-limit.js';
 import { createSessionStore } from './sessions.js';
 
 test('hash scrypt: verifica corretta/errata e formato senza "$"', async () => {
@@ -48,4 +49,24 @@ test('sessioni: scadenza per inattività e logout', async () => {
   s.destroy(id2);
   assert.equal(s.touch(id2), null);
   assert.equal(s.touch('x'.repeat(500)), null);
+});
+
+test('tentativi contati per indirizzo IPv4 e per rete /64 con IPv6', () => {
+  assert.equal(clientKey('203.0.113.7'), '203.0.113.7');
+  assert.equal(clientKey('::ffff:203.0.113.7'), '203.0.113.7');
+  assert.equal(clientKey('2001:db8:1:2:aaaa:bbbb:cccc:dddd'), clientKey('2001:0db8:0001:0002::1'));
+  assert.notEqual(clientKey('2001:db8:1:2::1'), clientKey('2001:db8:1:3::1'));
+});
+
+test('impostazione numerica non valida: ProxPulse non parte e dice quale', () => {
+  const run = (env) =>
+    spawnSync(process.execPath, ['-e', "import('./server/config.js')"], {
+      env: { PATH: process.env.PATH, ...env },
+      encoding: 'utf8',
+    });
+  assert.equal(run({ STORAGE_WARN_PCT: '85' }).status, 0);
+  const bad = run({ STORAGE_WARN_PCT: 'ottanta' });
+  assert.notEqual(bad.status, 0);
+  assert.match(bad.stderr, /STORAGE_WARN_PCT="ottanta" non valido/);
+  assert.match(run({ POLL_INTERVAL: '-5' }).stderr, /POLL_INTERVAL/);
 });

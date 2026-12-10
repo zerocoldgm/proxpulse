@@ -5,6 +5,7 @@
  */
 import { parseAgentReport, AGENT_VERSION } from '../agent/report.js';
 import { samplesFrom } from '../core/metrics.js';
+import { log } from '../lib/log.js';
 import * as hw from '../fixtures/hwraid.js';
 
 const GB = 1024 ** 3;
@@ -466,7 +467,10 @@ function sendAll({ servers, reports, poller, metrics }, first) {
       const at = d.offlineSinceMin ? new Date(Date.now() - d.offlineSinceMin * 60 * 1000) : new Date();
       reports.storeReport(server.id, parseAgentReport(reportText(r)), at);
     }
-    poller.pollOne(server.id).then((snap) => first && seedHistory(metrics, server.id, snap));
+    poller
+      .pollOne(server.id)
+      .then((snap) => first && seedHistory(metrics, server.id, snap))
+      .catch((err) => log.error('[demo]', err.stack || err));
   }
 }
 

@@ -36,11 +36,5 @@ export function createSessionStore({ absoluteMs, idleMs }) {
     destroy(id) {
       sessions.delete(id);
     },
-    destroyAll() {
-      sessions.clear();
-    },
-    get size() {
-      return sessions.size;
-    },
   };
 }

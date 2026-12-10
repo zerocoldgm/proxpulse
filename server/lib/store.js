@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { writeJsonAtomic } from './files.js';
+import { log } from './log.js';
 
 /**
  * Documenti JSON salvati nella cartella dei dati (servers.json, alerts.json, …), tutti gestiti allo
@@ -127,8 +128,16 @@ export function createStore({ dir }) {
         dirty = true;
         if (!delayMs) return doc.flush();
         clearTimeout(timer);
-        timer = setTimeout(doc.flush, delayMs);
+        timer = setTimeout(doc.flushLater, delayMs);
         timer.unref();
+      },
+      /** Salvataggio rimandato: se fallisce (es. disco pieno) lo segnala e riprova al prossimo cambiamento. */
+      flushLater() {
+        try {
+          doc.flush();
+        } catch (err) {
+          log.error(`Salvataggio di ${file} non riuscito: ${/** @type {Error} */ (err).message}`);
+        }
       },
       flush() {
         clearTimeout(timer);

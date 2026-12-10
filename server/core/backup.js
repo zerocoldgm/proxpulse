@@ -22,7 +22,7 @@ const FORMAT = 'proxpulse-backup';
 const VERSION = 1;
 const AAD = Buffer.from(`${FORMAT}:${VERSION}`);
 const KDF = { name: 'scrypt', N: 2 ** 17, r: 8, p: 1 };
-const MAX_FILE_BYTES = 5 * 1024 * 1024;
+export const MAX_FILE_BYTES = 2 * 1024 * 1024;
 
 /** Variabili di .env salvate nel backup (mai APP_SECRET: i segreti vengono ricifrati). */
 export const ENV_KEYS = [
@@ -96,12 +96,15 @@ export async function openBackup(text, passphrase) {
   if (file?.format !== FORMAT) throw new BackupError('Il file non è un backup di ProxPulse');
   if (file.version !== VERSION) throw new BackupError(`Versione del backup non supportata (${file.version})`);
   const { kdf } = file;
+  // parametri entro limiti noti: un file costruito apposta non può chiedere gigabyte di memoria
   if (
     kdf?.name !== 'scrypt' ||
-    ![kdf.N, kdf.r, kdf.p].every(Number.isInteger) ||
-    kdf.N > 2 ** 20 ||
-    kdf.r > 16 ||
-    kdf.p > 4
+    !Number.isInteger(Math.log2(kdf.N)) ||
+    kdf.N < 2 ** 14 ||
+    kdf.N > 2 ** 18 ||
+    kdf.r !== 8 ||
+    kdf.p !== 1 ||
+    typeof kdf.salt !== 'string'
   )
     throw new BackupError('Parametri di cifratura del backup non validi');
   if (typeof passphrase !== 'string' || !passphrase)

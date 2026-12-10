@@ -1,7 +1,17 @@
 import path from 'node:path';
 
 const env = process.env;
-const num = (v, def) => (v === undefined || v === '' ? def : Number(v));
+
+/** Variabile numerica: un valore non numerico ferma l'avvio invece di disattivare in silenzio un controllo. */
+function num(name, def, { min = 0, max = Number.MAX_SAFE_INTEGER } = {}) {
+  const raw = env[name];
+  if (raw === undefined || raw.trim() === '') return def;
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n < min || n > max)
+    throw new Error(`${name}="${raw}" non valido: serve un numero tra ${min} e ${max}`);
+  return n;
+}
+const pct = { max: 100 };
 
 function parseTrustProxy(v) {
   if (v === undefined || v === '') return 'loopback';
@@ -13,10 +23,11 @@ function parseTrustProxy(v) {
 
 export const config = {
   production: env.NODE_ENV === 'production',
-  port: num(env.PORT, 8080),
+  port: num('PORT', 8080, { min: 1, max: 65535 }),
   host: env.HOST || '0.0.0.0',
-  dataDir: path.resolve(env.DATA_DIR || './data'),
   demoMode: env.DEMO_MODE === '1',
+  /** La demo usa una cartella sua, per non mescolare dati simulati e reali. */
+  dataDir: path.resolve(env.DATA_DIR || (env.DEMO_MODE === '1' ? './data-demo' : './data')),
 
   auth: {
     /** Hash scrypt generato con `npm run hash-password` (consigliato in produzione). */
@@ -24,8 +35,8 @@ export const config = {
     /** Password in chiaro: solo per sviluppo/LAN. */
     password: env.ADMIN_PASSWORD || '',
     minPasswordLength: 16,
-    sessionHours: num(env.SESSION_HOURS, 12),
-    sessionIdleMinutes: num(env.SESSION_IDLE_MINUTES, 120),
+    sessionHours: num('SESSION_HOURS', 12, { min: 0.25, max: 24 * 30 }),
+    sessionIdleMinutes: num('SESSION_IDLE_MINUTES', 120, { min: 1, max: 24 * 60 * 30 }),
     secureCookies: env.SECURE_COOKIES === '1',
   },
 
@@ -36,24 +47,24 @@ export const config = {
   /** URL pubblico (es. https://proxpulse.miodominio.it): usato per verificare l'origine delle richieste. */
   publicUrl: (env.PUBLIC_URL || '').replace(/\/+$/, ''),
 
-  pollIntervalSec: Math.max(10, num(env.POLL_INTERVAL, 30)),
-  requestTimeoutMs: num(env.REQUEST_TIMEOUT_MS, 10000),
+  pollIntervalSec: Math.max(10, num('POLL_INTERVAL', 30, { max: 3600 })),
+  requestTimeoutMs: num('REQUEST_TIMEOUT_MS', 10000, { min: 1000, max: 120000 }),
 
   thresholds: {
-    storageWarn: num(env.STORAGE_WARN_PCT, 85),
-    storageCrit: num(env.STORAGE_CRIT_PCT, 95),
-    wearoutWarn: num(env.WEAROUT_WARN_PCT, 20), // vita residua SSD %
-    wearoutCrit: num(env.WEAROUT_CRIT_PCT, 5),
-    failedTaskHours: num(env.FAILED_TASK_HOURS, 24),
-    agentStaleMin: num(env.AGENT_STALE_MIN, 3), // minuti senza report prima di considerare offline
-    guestBackupWarnHours: num(env.GUEST_BACKUP_WARN_HOURS, 48), // VM/CT senza backup da più di…
-    guestBackupCritHours: num(env.GUEST_BACKUP_CRIT_HOURS, 168),
-    forecastDays: num(env.FORECAST_DAYS, 14), // avviso se uno storage si riempirà entro N giorni
+    storageWarn: num('STORAGE_WARN_PCT', 85, pct),
+    storageCrit: num('STORAGE_CRIT_PCT', 95, pct),
+    wearoutWarn: num('WEAROUT_WARN_PCT', 20, pct), // vita residua SSD %
+    wearoutCrit: num('WEAROUT_CRIT_PCT', 5, pct),
+    failedTaskHours: num('FAILED_TASK_HOURS', 24),
+    agentStaleMin: num('AGENT_STALE_MIN', 3, { min: 2, max: 24 * 60 }), // minuti senza report prima di considerare offline
+    guestBackupWarnHours: num('GUEST_BACKUP_WARN_HOURS', 48, { min: 1 }), // VM/CT senza backup da più di…
+    guestBackupCritHours: num('GUEST_BACKUP_CRIT_HOURS', 168, { min: 1 }),
+    forecastDays: num('FORECAST_DAYS', 14, { max: 365 }), // avviso se uno storage si riempirà entro N giorni
   },
 
   backup: {
     /** Passphrase dei backup automatici giornalieri (vuota = disattivati). */
     passphrase: env.BACKUP_PASSPHRASE || '',
-    keep: Math.max(1, num(env.BACKUP_KEEP, 14)),
+    keep: Math.max(1, Math.floor(num('BACKUP_KEEP', 14, { max: 3650 }))),
   },
 };

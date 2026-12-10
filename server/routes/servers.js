@@ -31,7 +31,7 @@ export function serverRoutes({ config, servers, poller, reports, maintenance, me
     getAgentToken,
     regenerateAgentToken,
   } = servers;
-  const { checkServer, getSnapshot, pollOne, forget } = poller;
+  const { checkServer, getSnapshot, pollOne, recheck, forget } = poller;
   const { startMaintenance, endMaintenance, getMaintenance } = maintenance;
 
   r.get('/servers', (_req, res) => {
@@ -53,7 +53,7 @@ export function serverRoutes({ config, servers, poller, reports, maintenance, me
     const { errors, value } = validateServer(req.body);
     if (errors.length) return res.status(400).json({ error: errors.join('. ') });
     const server = createServer(value);
-    pollOne(server.id);
+    recheck(server.id);
     res.status(201).json(server);
   });
 
@@ -64,7 +64,7 @@ export function serverRoutes({ config, servers, poller, reports, maintenance, me
     if (errors.length) return res.status(400).json({ error: errors.join('. ') });
     const server = updateServer(existing.id, value);
     forget(server.id);
-    pollOne(server.id);
+    recheck(server.id);
     res.json(server);
   });
 
@@ -78,7 +78,7 @@ export function serverRoutes({ config, servers, poller, reports, maintenance, me
     const moved = renameSite(req.body?.from, req.body?.to);
     if (moved === null) return res.status(400).json({ error: 'Nome della sede obbligatorio' });
     if (!moved) return res.status(404).json({ error: 'Sede non trovata' });
-    for (const s of listServers()) if (s.enabled !== false) pollOne(s.id);
+    for (const s of listServers()) if (s.enabled !== false) recheck(s.id);
     res.json({ moved });
   });
 
@@ -99,7 +99,7 @@ export function serverRoutes({ config, servers, poller, reports, maintenance, me
   r.put('/servers/:id/backup-ignore', (req, res) => {
     const list = setBackupIgnore(req.params.id, req.body?.vmid, req.body?.ignore !== false);
     if (!list) return res.status(400).json({ error: 'Server o VM non valida' });
-    pollOne(req.params.id);
+    recheck(req.params.id);
     res.json({ backupIgnore: list });
   });
 
@@ -116,7 +116,7 @@ export function serverRoutes({ config, servers, poller, reports, maintenance, me
   r.delete('/servers/:id/maintenance', (req, res) => {
     if (!getServer(req.params.id)) return notFound(res);
     endMaintenance(req.params.id);
-    pollOne(req.params.id);
+    recheck(req.params.id);
     res.json({ maintenance: null });
   });
 
@@ -159,7 +159,7 @@ export function serverRoutes({ config, servers, poller, reports, maintenance, me
   r.delete('/servers/:id/agent/nodes/:node', (req, res) => {
     if (!getServer(req.params.id)) return notFound(res);
     reports.removeNodeReport(req.params.id, req.params.node);
-    pollOne(req.params.id);
+    recheck(req.params.id);
     res.status(204).end();
   });
 

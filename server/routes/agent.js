@@ -3,9 +3,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseAgentReport } from '../agent/report.js';
 import { describeReport } from '../agent/describe.js';
-import { createFailureLimiter, createThrottle } from '../security/rate-limit.js';
+import { clientKey, createFailureLimiter, createThrottle } from '../security/rate-limit.js';
 import { log } from '../lib/log.js';
-import { AGENT_MOVE_KEY } from './backup.js';
+import { AGENT_MOVE_KEY } from '../core/settings.js';
 
 const scriptsDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../agent/scripts');
 const MINUTE = 60 * 1000;
@@ -23,29 +23,39 @@ export function agentScriptRoutes() {
 }
 
 /**
- * Endpoint su cui gli agent inviano i report. Autenticato con il token dell'agent (uno per server).
- * Token errati ripetuti bloccano l'IP; ogni nodo può inviare al massimo un report ogni 5 secondi.
+ * Endpoint su cui gli agent inviano i report. Autenticato con il token dell'agent (uno per server),
+ * controllato prima di leggere il corpo della richiesta: chi non ha un token non fa lavorare il server.
+ * Ogni nodo può inviare al massimo un report ogni 5 secondi.
+ *
+ * Token errati ripetuti dallo stesso IP vengono rifiutati senza altri controlli per 30 minuti.
+ * Un token valido passa sempre: gli altri server della stessa sede (stesso IP pubblico) non
+ * restano fuori perché uno di loro usa un token vecchio.
  */
 export function agentReportRoutes({ servers, reports, settings, onReport }) {
   const r = Router();
   const badTokens = createFailureLimiter({ max: 10, windowMs: 15 * MINUTE, blockMs: 30 * MINUTE });
   const throttle = createThrottle(5000);
 
-  r.post('/agent/report', express.text({ type: () => true, limit: '8mb' }), (req, res) => {
+  function authenticate(req, res, next) {
     res.type('text/plain; charset=utf-8');
-    const ip = req.ip;
-    if (badTokens.blockedFor(ip))
-      return res.status(429).send('Troppi tentativi con token errati: riprova più tardi.\n');
-
     const token = String(req.get('authorization') || '').replace(/^Bearer\s+/i, '');
     const server = servers.findServerByAgentToken(token);
-    if (!server) {
-      badTokens.fail(ip);
-      log.security('agent_token_rejected', ip);
-      return res
-        .status(401)
-        .send('Token non valido o rigenerato: copia di nuovo il comando dal pannello ProxPulse.\n');
+    if (server) {
+      req.agentServer = server;
+      return next();
     }
+    const key = clientKey(req.ip);
+    if (badTokens.blockedFor(key))
+      return res.status(429).send('Troppi tentativi con token errati: riprova più tardi.\n');
+    badTokens.fail(key);
+    log.security('agent_token_rejected', req.ip);
+    res
+      .status(401)
+      .send('Token non valido o rigenerato: copia di nuovo il comando dal pannello ProxPulse.\n');
+  }
+
+  r.post('/agent/report', authenticate, express.text({ type: () => true, limit: '8mb' }), (req, res) => {
+    const server = req.agentServer;
     if (typeof req.body !== 'string' || !req.body.startsWith('===PP:meta===')) {
       return res.status(400).send('Report non valido.\n');
     }
@@ -56,9 +66,7 @@ export function agentReportRoutes({ servers, reports, settings, onReport }) {
 
     const conflict = reports.reportConflict(server.id, report);
     if (conflict) {
-      log.warn(
-        `[agent] report rifiutato da ${report.node} per "${server.name}": comando del server sbagliato`,
-      );
+      log.warn(`[agent] report del nodo ${report.node} rifiutato per "${server.name}"`);
       return res.status(409).send(`✗ ${conflict}\n`);
     }
     if (server.mode === 'agent' && report.product && report.product !== server.type) {

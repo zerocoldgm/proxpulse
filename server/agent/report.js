@@ -1,8 +1,9 @@
 import { splitSections, parseKeyValues } from './sections.js';
 import { parseHwRaid } from './hwraid.js';
+import { text } from '../lib/clean.js';
 
 /** Versione dell'agent distribuita da questo ProxPulse: se un nodo ne usa una precedente, suggeriamo l'aggiornamento. */
-export const AGENT_VERSION = 4;
+export const AGENT_VERSION = 5;
 
 /** Interpreta l'output JSON di pvesh / proxmox-backup-debug; gli errori restano come messaggio. */
 function parseApiSection(txt) {
@@ -24,15 +25,9 @@ function parseApiSection(txt) {
       /* non JSON: è un messaggio di errore */
     }
   }
-  if (/^\s*(null)?\s*$/.test(txt)) return { data: null };
-  return {
-    error:
-      txt
-        .split('\n')
-        .find((l) => l.trim())
-        ?.trim()
-        .slice(0, 300) || 'errore sconosciuto',
-  };
+  const trimmed = txt.trim();
+  if (trimmed === '' || trimmed === 'null') return { data: null };
+  return { error: text(trimmed.split('\n')[0]) || 'errore sconosciuto' };
 }
 
 /** Converte il testo inviato dall'agent nella struttura usata da ProxPulse. */
@@ -45,8 +40,8 @@ export function parseAgentReport(text) {
   }
   const product = ['pve', 'pbs'].includes(meta.get('product')) ? meta.get('product') : null;
   return {
-    node: (meta.get('hostname') || 'sconosciuto').slice(0, 100),
-    agentVersion: Number(meta.get('agent_version')) || 1,
+    node: (meta.get('hostname') || '').replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 63) || 'sconosciuto',
+    agentVersion: Math.min(Math.trunc(Number(meta.get('agent_version'))) || 1, 9999),
     product,
     system: meta.get('pve') || meta.get('pbs') || '',
     api: product ? api : null,

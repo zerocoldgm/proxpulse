@@ -107,3 +107,19 @@ test('due archivi sulla stessa cartella non condividono nulla in memoria', () =>
   a.set({ n: 2 });
   assert.deepEqual(b.get(), { n: 1 }, 'ma non vede la memoria di a');
 });
+
+test('salvataggio rimandato non riuscito (es. disco pieno): segnalato, senza fermare ProxPulse', async (t) => {
+  const { dir, onDisk } = setup();
+  // la "cartella" dei dati è un file: ogni scrittura fallisce
+  const blocked = path.join(dir, 'non-una-cartella');
+  fs.writeFileSync(blocked, '');
+  const errors = t.mock.method(console, 'error', () => {});
+  const doc = createStore({ dir: blocked }).document({ file: 'd.json', initial: () => ({}), delayMs: 5 });
+  doc.set({ a: 1 });
+  await new Promise((r) => setTimeout(r, 40));
+  assert.equal(errors.mock.callCount(), 1);
+  assert.match(errors.mock.calls[0].arguments[0], /Salvataggio di d\.json non riuscito/);
+  assert.throws(() => doc.flush(), 'il dato resta da salvare: il prossimo tentativo ci riprova');
+  assert.deepEqual(fs.readdirSync(dir), ['non-una-cartella'], 'nessun file temporaneo lasciato');
+  assert.throws(() => onDisk('d.json'));
+});

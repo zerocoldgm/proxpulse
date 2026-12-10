@@ -1,10 +1,12 @@
 import { Router } from 'express';
-import { BackupError, backupFileName, openBackup } from '../core/backup.js';
+import { BackupError, MAX_FILE_BYTES, backupFileName, openBackup } from '../core/backup.js';
 import { testWebdav } from '../core/offsite.js';
+import { AGENT_MOVE_KEY } from '../core/settings.js';
 import { log } from '../lib/log.js';
 
-export const AGENT_MOVE_KEY = 'agentMoveTo';
 const URL_RE = /^https?:\/\/[A-Za-z0-9.-]{1,253}(:\d{1,5})?$/;
+/** Corpo della richiesta di ripristino: il file di backup (vedi MAX_FILE_BYTES) più il resto del JSON. */
+export const RESTORE_BODY_LIMIT = MAX_FILE_BYTES + 64 * 1024;
 
 const fail = (res, err) => {
   if (err instanceof BackupError) return res.status(400).json({ error: err.message });

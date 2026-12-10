@@ -2,6 +2,7 @@ import { fullName } from '../../shared/servers.js';
 import { evaluate } from './health.js';
 import { collectPve } from '../collectors/pve.js';
 import { collectPbs } from '../collectors/pbs.js';
+import { createClient } from '../collectors/api-client.js';
 import { createReportApi } from '../agent/transport.js';
 import { AGENT_VERSION } from '../agent/report.js';
 import { log } from '../lib/log.js';
@@ -107,17 +108,21 @@ export function createPoller({
     return collectors[server.type](server, { api, nodeName: fresh[0].node });
   }
 
-  /**
-   * Controlla un server e ne valuta lo stato. Con `history` (le sedi vere, non le prove del form)
-   * registra anche lo storico di spazio e usura e calcola le previsioni di riempimento.
-   */
-  async function checkServer(server, { history = false } = {}) {
+  /** Modalità api: ProxPulse interroga direttamente le API Proxmox del server. */
+  async function collectFromApi(server) {
+    const api = createClient(server, { timeoutMs: config.requestTimeoutMs });
+    try {
+      return await collectors[server.type](server, { api });
+    } finally {
+      api.close();
+    }
+  }
+
+  async function inspect(server, { history }) {
     const snap = emptySnapshot(server);
     try {
       const data =
-        server.mode === 'agent'
-          ? await collectFromAgents(server, snap)
-          : await collectors[server.type](server);
+        server.mode === 'agent' ? await collectFromAgents(server, snap) : await collectFromApi(server);
       Object.assign(snap, data, { reachable: true });
       if (server.mode === 'agent') snap.latencyMs = null;
     } catch (err) {
@@ -134,6 +139,24 @@ export function createPoller({
     snap.status = status;
     snap.issues = issues;
     return snap;
+  }
+
+  /**
+   * Controlla un server e ne valuta lo stato. Con `history` (le sedi vere, non le prove del form)
+   * registra anche lo storico di spazio e usura e calcola le previsioni di riempimento.
+   * Non lancia errori: se il controllo fallisce per un imprevisto (dati mai visti, un difetto di
+   * ProxPulse) il server risulta non verificabile e lo si vede tra gli avvisi, gli altri proseguono.
+   */
+  async function checkServer(server, { history = false } = {}) {
+    try {
+      return await inspect(server, { history });
+    } catch (err) {
+      log.error(`[poller] controllo di "${server.name}" non riuscito:`, err.stack || err);
+      const snap = emptySnapshot(server);
+      snap.error = `errore interno di ProxPulse durante il controllo (${err.message})`;
+      snap.lastCheck = new Date().toISOString();
+      return Object.assign(snap, evaluate(snap, config.thresholds));
+    }
   }
 
   async function update(server) {
@@ -153,7 +176,16 @@ export function createPoller({
       const enabled = servers.listServersWithSecrets().filter((s) => s.enabled !== false);
       const ids = new Set(enabled.map((s) => s.id));
       for (const id of snapshots.keys()) if (!ids.has(id)) forget(id);
-      const events = (await Promise.all(enabled.map(update))).flat();
+      // un server alla volta non deve fermare gli altri né le notifiche del ciclo
+      const checked = await Promise.all(
+        enabled.map((s) =>
+          update(s).catch((err) => {
+            log.error(`[poller] "${s.name}":`, err.stack || err);
+            return [];
+          }),
+        ),
+      );
+      const events = checked.flat();
       events.push(
         ...systemIssues.trackSystemIssues(),
         ...alerts.releaseMaintenance(maintenance.inMaintenance),
@@ -168,13 +200,18 @@ export function createPoller({
     }
   }
 
-  /** Ricontrolla subito un server (dopo una modifica o un report dell'agent). */
+  /** Ricontrolla subito un server e ne restituisce lo stato (null se non esiste o è disattivato). */
   async function pollOne(id) {
     const server = servers.getServerWithSecret(id);
     if (!server || server.enabled === false) return null;
     const events = await update(server);
     notifier.notify(events).catch((err) => log.error('[notify]', err.message));
     return snapshots.get(id);
+  }
+
+  /** Fa ripartire il controllo di un server senza attenderne l'esito (dopo una modifica o un report). */
+  function recheck(id) {
+    pollOne(id).catch((err) => log.error('[poller]', err.stack || err));
   }
 
   function forget(id) {
@@ -194,6 +231,7 @@ export function createPoller({
     checkServer,
     pollAll,
     pollOne,
+    recheck,
     forget,
     getSnapshot,
     start,

@@ -1,5 +1,4 @@
 // @ts-check
-import { config } from '../config.js';
 import { isWorse } from '../../shared/severity.js';
 
 const POOL_OK = new Set(['ONLINE']);
@@ -38,8 +37,8 @@ const fmtTime = (iso) =>
   new Date(iso).toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Europe/Rome' });
 const pct = (used, total) => (total ? (used / total) * 100 : 0);
 
-/** Calcola problemi e stato complessivo di uno snapshot. */
-export function evaluate(snapshot, thresholds = config.thresholds) {
+/** Calcola problemi e stato complessivo di uno snapshot, con le soglie di `thresholds` (vedi config). */
+export function evaluate(snapshot, thresholds) {
   const issues = [];
   const add = (severity, category, message, extra = {}) =>
     issues.push({ severity, category, message, ...extra });

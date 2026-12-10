@@ -1,6 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { evaluate, findBadDevices } from './health.js';
+import { config } from '../config.js';
+import { evaluate as evaluateWith, findBadDevices } from './health.js';
+
+const evaluate = (snapshot) => evaluateWith(snapshot, config.thresholds);
 
 const base = () => ({
   reachable: true,

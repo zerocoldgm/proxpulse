@@ -1,3 +1,4 @@
+import { list, num, text } from '../lib/clean.js';
 import { settle, isErr } from './normalize.js';
 
 /**
@@ -17,14 +18,14 @@ const holdsBackups = (s) =>
     .includes('backup');
 
 export async function collectPveBackups(api, { resources, storages }) {
-  const guests = (Array.isArray(resources) ? resources : [])
-    .filter((r) => (r.type === 'qemu' || r.type === 'lxc') && !r.template && r.vmid !== undefined)
+  const guests = list(resources)
+    .filter((r) => (r.type === 'qemu' || r.type === 'lxc') && !r.template && text(r.vmid, 12))
     .map((r) => ({
-      vmid: String(r.vmid),
-      name: r.name || '',
+      vmid: text(r.vmid, 12),
+      name: text(r.name),
       type: r.type === 'qemu' ? 'VM' : 'CT',
-      node: r.node || '',
-      status: r.status || '',
+      node: text(r.node),
+      status: text(r.status),
     }));
   if (!guests.length) return null;
 
@@ -41,28 +42,29 @@ export async function collectPveBackups(api, { resources, storages }) {
   const errors = [];
   const read = async ({ name, nodes }) => {
     for (const node of nodes) {
-      const list = await settle(
+      const content = await settle(
         api.get(`/nodes/${encodeURIComponent(node)}/storage/${encodeURIComponent(name)}/content`, {
           content: 'backup',
         }),
       );
-      if (!isErr(list) && Array.isArray(list)) return list;
+      if (Array.isArray(content)) return list(content);
     }
     return null;
   };
   await Promise.all(
     [...targets.values()].map(async (t) => {
-      const list = await read(t);
-      if (!list) return errors.push(t.name);
-      for (const b of list) {
-        const id = String(b.vmid ?? '');
-        if (id && b.ctime && b.ctime > (last.get(id) || 0)) last.set(id, b.ctime);
+      const content = await read(t);
+      if (!content) return errors.push(t.name);
+      for (const b of content) {
+        const id = text(b.vmid, 12);
+        const ctime = num(b.ctime);
+        if (id && ctime && ctime > (last.get(id) || 0)) last.set(id, ctime);
       }
     }),
   );
 
   const notCovered = await settle(api.get('/cluster/backup-info/not-backed-up'));
-  const uncovered = isErr(notCovered) ? null : new Set((notCovered || []).map((g) => String(g.vmid)));
+  const uncovered = isErr(notCovered) ? null : new Set(list(notCovered).map((g) => text(g.vmid, 12)));
 
   return {
     storages: [...targets.values()].map((t) => t.name),
@@ -87,20 +89,22 @@ export async function collectPbsBackups(api, stores) {
   const errors = [];
   await Promise.all(
     stores.map(async (store) => {
-      const list = await settle(api.get(`/admin/datastore/${encodeURIComponent(store)}/groups`));
-      if (isErr(list) || !Array.isArray(list)) {
+      const found = await settle(api.get(`/admin/datastore/${encodeURIComponent(store)}/groups`));
+      if (!Array.isArray(found)) {
         errors.push(store);
         return;
       }
-      for (const g of list)
+      for (const g of list(found)) {
+        const type = text(g['backup-type'], 20);
         groups.push({
           store,
-          type: TYPE_LABEL[g['backup-type']] || g['backup-type'] || '',
-          id: String(g['backup-id'] ?? ''),
-          last: g['last-backup'] || null,
-          count: g['backup-count'] ?? null,
-          comment: g.comment || '',
+          type: Object.hasOwn(TYPE_LABEL, type) ? TYPE_LABEL[type] : type,
+          id: text(g['backup-id']),
+          last: num(g['last-backup']) || null,
+          count: num(g['backup-count']),
+          comment: text(g.comment),
         });
+      }
     }),
   );
   return {

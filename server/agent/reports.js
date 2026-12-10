@@ -1,6 +1,8 @@
 import { hasHwRaid } from './hwraid.js';
 
 const PRODUCT = { pve: 'Proxmox VE', pbs: 'Proxmox Backup Server' };
+/** Nodi diversi accettati per un server (un cluster Proxmox VE ne ha al massimo qualche decina). */
+const MAX_NODES = 64;
 /** Nodi del cluster visti da un report (null se il dato manca o non è coerente). */
 const nodeNames = (r) => {
   const list = r.api?.['/nodes']?.data;
@@ -60,8 +62,12 @@ export function createReports({ store, staleMin }) {
    * di un Proxmox VE (o viceversa), due Backup Server, o un nodo fuori dal cluster degli altri.
    * Restituisce il motivo del rifiuto o null. Contano solo i nodi che stanno inviando dati adesso,
    * così un server sostituito o rinominato viene accettato dopo pochi minuti.
+   * Rifiuta anche un nodo nuovo quando il server ne ha già MAX_NODES.
    */
   function reportConflict(serverId, report) {
+    const known = load().get(serverId);
+    if (known && known.size >= MAX_NODES && !known.has(report.node))
+      return `Questo comando è già usato da ${MAX_NODES} nodi: elimina dal pannello ProxPulse quelli non più in uso.`;
     if (!report.product) return null;
     const others = getNodeReports(serverId).filter((r) => !r.stale && r.product && r.node !== report.node);
     if (!others.length) return null;

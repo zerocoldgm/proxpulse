@@ -5,7 +5,9 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { config } from '../config.js';
-import { evaluate } from './health.js';
+import { evaluate as evaluateWith } from './health.js';
+
+const evaluate = (snapshot) => evaluateWith(snapshot, config.thresholds);
 import { createMetrics } from './metrics.js';
 import { testServices } from '../testing/services.js';
 import { collectPveBackups, collectPbsBackups } from '../collectors/backups.js';

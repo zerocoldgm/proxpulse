@@ -1,8 +1,30 @@
+import { list, num, record, text } from '../lib/clean.js';
+
 /**
  * Interpreta l'output dei tool RAID inviato dall'agent (storcli/perccli, ssacli, arcconf, /proc/mdstat).
  * Tutta la logica è lato server: aggiornare ProxPulse aggiorna anche l'interpretazione,
  * senza reinstallare gli agent.
+ *
+ * L'output arriva dall'esterno: ogni campo viene ripulito (text), le righe hanno una lunghezza
+ * massima e le espressioni regolari sono lineari, così un report anomalo non rallenta il server.
  */
+const MAX_TEXT = 256 * 1024;
+const MAX_LINE = 1000;
+
+/** Righe di una sezione di testo, entro i limiti e senza caratteri di controllo. */
+const lines = (txt) =>
+  String(txt || '')
+    .slice(0, MAX_TEXT)
+    .split('\n')
+    .map((l) => l.slice(0, MAX_LINE).replace(/\p{Cc}/gu, ' '));
+
+/** "chiave: valore" di una riga (null se non lo è). Con `spaced` serve uno spazio prima dei due punti. */
+function keyValue(line, { spaced = false } = {}) {
+  const i = line.indexOf(':');
+  if (i < 1 || (spaced && !/\s/.test(line[i - 1]))) return null;
+  const key = line.slice(0, i).trim();
+  return key ? [key, line.slice(i + 1).trim()] : null;
+}
 
 const worst = (...hs) =>
   hs.includes('critical')
@@ -34,6 +56,9 @@ const SC_VD = {
   Rec: ['In recupero', 'warning'],
   Cac: ['CacheCade', 'ok'],
 };
+/** Stato noto di una tabella (etichetta, gravità); uno sconosciuto vale "attenzione". */
+const known = (table, state) => (Object.hasOwn(table, state) ? table[state] : [state || '?', 'warning']);
+
 const SC_PD = {
   Onln: ['Online', 'ok'],
   UGood: ['Non configurato (buono)', 'ok'],
@@ -57,60 +82,63 @@ function parseStorcli(ctrlTxt, pdTxt, res) {
     if (ctrlTxt) res.errors.push('storcli: output non interpretabile');
     return;
   }
-  for (const c of ctrlJson.Controllers || []) {
-    const cs = c['Command Status'] || {};
-    const rd = c['Response Data'] || {};
+  for (const c of list(ctrlJson.Controllers)) {
+    const cs = record(c['Command Status']);
+    const rd = record(c['Response Data']);
+    const basics = record(rd.Basics);
     if (cs.Status !== 'Success' && !rd.Basics) {
-      if (!/no controller found/i.test(cs.Description || ''))
-        res.errors.push(`storcli: ${cs.Description || cs.Status}`);
+      const why = text(cs.Description) || text(cs.Status);
+      if (!/no controller found/i.test(why)) res.errors.push(`storcli: ${why}`);
       continue;
     }
-    const idx = rd.Basics?.Controller ?? cs.Controller ?? 0;
-    const id = `c${idx}`;
-    const state = rd.Status?.['Controller Status'] || 'Sconosciuto';
-    const bbuRaw = rd.BBU_Info?.[0] || rd.Cachevault_Info?.[0] || null;
+    const id = `c${text(basics.Controller ?? cs.Controller, 10) || 0}`;
+    const state = text(record(rd.Status)['Controller Status']) || 'Sconosciuto';
+    const bbuRaw = list(rd.BBU_Info)[0] || list(rd.Cachevault_Info)[0] || null;
+    const bbuState = text(bbuRaw?.State);
     const battery = bbuRaw
       ? {
-          model: bbuRaw.Model || 'BBU',
-          state: bbuRaw.State || '?',
-          health: /optimal|ok/i.test(bbuRaw.State || '') ? 'ok' : 'warning',
+          model: text(bbuRaw.Model) || 'BBU',
+          state: bbuState || '?',
+          health: /optimal|ok/i.test(bbuState) ? 'ok' : 'warning',
         }
       : null;
+    const model = text(basics.Model);
     res.controllers.push({
       id,
       tool: 'storcli',
-      vendor: /perc/i.test(rd.Basics?.Model || '') ? 'Dell' : 'Broadcom / LSI',
-      model: rd.Basics?.Model || 'MegaRAID',
-      serial: (rd.Basics?.['Serial Number'] || '').trim(),
-      firmware: rd.Version?.['Firmware Version'] || '',
+      vendor: /perc/i.test(model) ? 'Dell' : 'Broadcom / LSI',
+      model: model || 'MegaRAID',
+      serial: text(basics['Serial Number']),
+      firmware: text(record(rd.Version)['Firmware Version']),
       state,
       health: /optimal/i.test(state) ? 'ok' : 'warning',
       battery,
     });
 
-    const vdByDg = {};
-    for (const v of rd['VD LIST'] || []) {
-      const [dg, vd] = String(v['DG/VD'] || '').split('/');
-      const [label, health] = SC_VD[v.State] || [v.State, 'warning'];
+    const vdByDg = new Map();
+    for (const v of list(rd['VD LIST'])) {
+      const [dg, vd] = text(v['DG/VD']).split('/');
+      const rawState = text(v.State);
+      const [label, health] = known(SC_VD, rawState);
       const arr = {
         controller: id,
         key: `${id}/v${vd}`,
-        name: v.Name?.trim() || `VD ${vd}`,
-        level: v.TYPE || '',
-        size: v.Size || '',
+        name: text(v.Name) || `VD ${vd}`,
+        level: text(v.TYPE),
+        size: text(v.Size),
         state: label,
-        rawState: v.State,
+        rawState,
         health,
       };
-      vdByDg[dg] = arr.name;
+      vdByDg.set(dg, arr.name);
       res.arrays.push(arr);
     }
-    for (const p of rd['PD LIST'] || []) addStorcliPd(res, id, p, vdByDg);
+    for (const p of list(rd['PD LIST'])) addStorcliPd(res, id, p, vdByDg);
   }
 
   // Dettagli per disco: errori, predictive failure, allarme SMART, seriale
-  for (const c of pdJson?.Controllers || []) {
-    const rd = c['Response Data'] || {};
+  for (const c of list(pdJson?.Controllers)) {
+    const rd = record(c['Response Data']);
     for (const key of Object.keys(rd)) {
       const m = key.match(/^Drive \/c(\d+)(?:\/e(\d+))?\/s(\d+) - Detailed Information$/);
       if (!m) continue;
@@ -118,36 +146,39 @@ function parseStorcli(ctrlTxt, pdTxt, res) {
       const slot = `${m[2] ?? ''}:${m[3]}`;
       const base = `Drive /c${m[1]}${m[2] !== undefined ? `/e${m[2]}` : ''}/s${m[3]}`;
       let d = res.drives.find((x) => x.controller === id && x.slot === slot);
-      if (!d && Array.isArray(rd[base]) && rd[base][0]) d = addStorcliPd(res, id, rd[base][0], {});
+      if (!d && list(rd[base])[0]) d = addStorcliPd(res, id, list(rd[base])[0], new Map());
       if (!d) continue;
-      const st = rd[key][`${base} State`] || {};
-      const at = rd[key][`${base} Device attributes`] || {};
-      d.mediaErrors = Number(st['Media Error Count'] ?? 0);
-      d.otherErrors = Number(st['Other Error Count'] ?? 0);
-      d.predictiveFailures = Number(st['Predictive Failure Count'] ?? 0);
-      d.smartAlert = /yes/i.test(st['S.M.A.R.T alert flagged by drive'] || '');
-      d.temperature = (st['Drive Temperature'] || '').trim().split(' ')[0] || '';
-      d.serial = (at.SN || d.serial || '').trim();
-      d.model = (at['Model Number'] || d.model || '').trim();
-      d.vendor = (at['Manufacturer Id'] || '').trim();
+      const detail = record(rd[key]);
+      const st = record(detail[`${base} State`]);
+      const at = record(detail[`${base} Device attributes`]);
+      d.mediaErrors = num(st['Media Error Count']) ?? 0;
+      d.otherErrors = num(st['Other Error Count']) ?? 0;
+      d.predictiveFailures = num(st['Predictive Failure Count']) ?? 0;
+      d.smartAlert = /yes/i.test(text(st['S.M.A.R.T alert flagged by drive']));
+      d.temperature = text(st['Drive Temperature']).split(' ')[0];
+      d.serial = text(at.SN) || d.serial;
+      d.model = text(at['Model Number']) || d.model;
+      d.vendor = text(at['Manufacturer Id']);
       applyDriveCounters(d);
     }
   }
 }
 
 function addStorcliPd(res, id, p, vdByDg) {
-  const [label, health] = SC_PD[p.State] || [p.State, 'warning'];
+  const rawState = text(p.State);
+  const [label, health] = known(SC_PD, rawState);
+  const dg = text(p.DG, 10);
   const d = {
     controller: id,
-    slot: p['EID:Slt'] || '',
-    model: (p.Model || '').trim(),
+    slot: text(p['EID:Slt'], 20),
+    model: text(p.Model),
     serial: '',
-    size: p.Size || '',
-    type: [p.Intf, p.Med].filter(Boolean).join(' '),
+    size: text(p.Size),
+    type: [text(p.Intf), text(p.Med)].filter(Boolean).join(' '),
     state: label,
-    rawState: p.State,
+    rawState,
     health,
-    array: p.DG !== undefined && p.DG !== '-' ? vdByDg[String(p.DG)] || `DG ${p.DG}` : '',
+    array: dg && dg !== '-' ? vdByDg.get(dg) || `DG ${dg}` : '',
     mediaErrors: null,
     otherErrors: null,
     predictiveFailures: null,
@@ -182,11 +213,11 @@ function ssaHealthPd(s) {
   return 'warning';
 }
 
-function parseSsacli(statusTxt = '', configTxt = '', res) {
+function parseSsacli(statusTxt, configTxt, res) {
   const ctrls = new Map(); // slot -> controller
   const header = /^(\S.*?) in Slot (\w+)(?:\s*\([^)]*\))?(?:\s*\(sn: ([^)]+)\))?/;
   let cur = null;
-  for (const line of statusTxt.split('\n')) {
+  for (const line of lines(statusTxt)) {
     const h = line.match(header);
     if (h) {
       cur = {
@@ -204,9 +235,9 @@ function parseSsacli(statusTxt = '', configTxt = '', res) {
       continue;
     }
     if (!cur) continue;
-    const kv = line.match(/^\s+(.+?):\s*(.+)$/);
-    if (!kv) continue;
-    const [, k, v] = kv;
+    const kv = /^\s/.test(line) && keyValue(line);
+    if (!kv || !kv[1]) continue;
+    const [k, v] = kv;
     if (/^controller status$/i.test(k)) {
       cur.state = v;
       cur.health = /^ok$/i.test(v) ? 'ok' : 'warning';
@@ -219,7 +250,7 @@ function parseSsacli(statusTxt = '', configTxt = '', res) {
   }
   cur = null;
   let arrayName = '';
-  for (const line of configTxt.split('\n')) {
+  for (const line of lines(configTxt)) {
     const h = line.match(header);
     if (h) {
       cur = ctrls.get(h[2]);
@@ -286,13 +317,12 @@ function parseSsacli(statusTxt = '', configTxt = '', res) {
 
 /* ---------------- Adaptec / Microchip (arcconf) ---------------- */
 
-function blocks(txt, startRe) {
-  const lines = txt.split('\n');
+function blocks(rows, startRe) {
   const out = [];
   let cur = null;
-  for (const l of lines) {
+  for (const l of rows) {
     if (startRe.test(l)) {
-      cur = { title: l.trim(), kv: {} };
+      cur = { title: l.trim(), kv: Object.create(null) };
       out.push(cur);
       continue;
     }
@@ -300,8 +330,8 @@ function blocks(txt, startRe) {
       // le sezioni sono separate da righe di trattini: un blocco "Device #" finisce al titolo di sezione successivo
       continue;
     }
-    const m = l.match(/^\s*([^:]+?)\s+:\s*(.*)$/);
-    if (cur && m) cur.kv[m[1].trim().toLowerCase()] = m[2].trim();
+    const kv = cur && keyValue(l, { spaced: true });
+    if (kv) cur.kv[kv[0].toLowerCase()] = kv[1];
   }
   return out;
 }
@@ -317,15 +347,20 @@ function arcHealthPd(s) {
   return 'warning';
 }
 
+/** "Enclosure 0, Slot 1(Connector 0)" senza la nota finale tra parentesi. */
+const withoutNote = (s) => (s.endsWith(')') && s.includes('(') ? s.slice(0, s.indexOf('(')) : s);
+
 function parseArcconf(sections, res) {
   for (const [name, txt] of sections) {
     const n = name.match(/^arcconf_(\d+)$/)?.[1];
     if (!n || !txt) continue;
     const id = `arc${n}`;
-    const ctrlInfo = {};
-    for (const l of txt.split(/Logical (?:device|Device) information/)[0].split('\n')) {
-      const m = l.match(/^\s*([^:]+?)\s+:\s*(.*)$/);
-      if (m) ctrlInfo[m[1].trim().toLowerCase()] = m[2].trim();
+    const rows = lines(txt);
+    const ctrlInfo = Object.create(null);
+    for (const l of rows) {
+      if (/Logical device information/i.test(l)) break;
+      const kv = keyValue(l, { spaced: true });
+      if (kv) ctrlInfo[kv[0].toLowerCase()] = kv[1];
     }
     const state = ctrlInfo['controller status'] || '?';
     res.controllers.push({
@@ -339,7 +374,7 @@ function parseArcconf(sections, res) {
       health: /optimal|okay|^ok$/i.test(state) ? 'ok' : 'warning',
       battery: null,
     });
-    for (const b of blocks(txt, /^\s*Logical Device number \d+/i)) {
+    for (const b of blocks(rows, /^\s*Logical Device number \d+/i)) {
       const st = b.kv['status of logical device'];
       if (!st) continue;
       const num = b.title.match(/\d+/)[0];
@@ -354,14 +389,13 @@ function parseArcconf(sections, res) {
         health: arcHealthLd(st),
       });
     }
-    for (const b of blocks(txt, /^\s*Device #\d+/)) {
+    for (const b of blocks(rows, /^\s*Device #\d+/)) {
       const st = b.kv['state'];
       if (!st || !(b.kv['model'] || b.kv['serial number'])) continue;
       const smart = /yes/i.test(b.kv['s.m.a.r.t.'] || '') || Number(b.kv['s.m.a.r.t. warnings'] || 0) > 0;
       const d = {
         controller: id,
-        slot: (b.kv['reported location'] || b.title)
-          .replace(/\(.*\)$/, '')
+        slot: withoutNote(b.kv['reported location'] || b.title)
           .replace('Enclosure ', 'E')
           .replace(', Slot ', ':S'),
         model: [b.kv['vendor'], b.kv['model']].filter(Boolean).join(' ').trim(),
@@ -386,22 +420,21 @@ function parseArcconf(sections, res) {
 
 /* ---------------- Linux software RAID (mdadm, /proc/mdstat) ---------------- */
 
-function parseMdstat(txt = '', res) {
-  const lines = txt.split('\n');
+function parseMdstat(txt, res) {
+  const rows = lines(txt);
   let any = false;
-  for (let i = 0; i < lines.length; i++) {
-    const m = lines[i].match(
+  for (let i = 0; i < rows.length; i++) {
+    const m = rows[i].match(
       /^(md\S+)\s*:\s*(active|inactive)(?:\s*\(([^)]+)\))?\s*(raid\d+|linear|multipath)?\s*(.*)$/,
     );
     if (!m) continue;
     any = true;
     const [, name, activity, ro, level = '', devs] = m;
     const detail = [];
-    for (let j = i + 1; j < lines.length && lines[j].trim() && !/^md/.test(lines[j]); j++)
-      detail.push(lines[j]);
+    for (let j = i + 1; j < rows.length && rows[j].trim() && !/^md/.test(rows[j]); j++) detail.push(rows[j]);
     const d = detail.join('\n');
     const status = d.match(/\[(\d+)\/(\d+)\]\s*\[([U_]+)\]/);
-    const blocksM = d.match(/(\d+) blocks/);
+    const blocksM = d.match(/\b(\d+) blocks/);
     const prog = d.match(/(recovery|resync|reshape|check)\s*=\s*([\d.]+)%/);
     const degraded = status && status[3].includes('_');
     let health = 'ok';
@@ -474,9 +507,9 @@ export const TOOL_HINTS = {
 
 const TOOL_FAMILY = { storcli: /storcli|perccli/, ssacli: /ssacli|hpssacli/, arcconf: /arcconf/ };
 
-function detectControllers(lspci = '', tools = []) {
+function detectControllers(lspci, tools) {
   const detected = [];
-  for (const line of lspci.split('\n')) {
+  for (const line of lines(lspci)) {
     if (!/RAID bus controller/i.test(line)) continue;
     let tool, vendor;
     if (/megaraid|perc|lsi|broadcom|avago/i.test(line))
@@ -496,13 +529,22 @@ function detectControllers(lspci = '', tools = []) {
 /** Estrae lo stato RAID hardware/mdadm dalle sezioni del report (Map nome -> testo). */
 export function parseHwRaid(sections) {
   const get = (k) => sections.get(k);
-  const tools = (get('tools') || '').split(/\s+/).filter(Boolean);
+  const tools = text(get('tools'), 200).split(/\s+/).filter(Boolean);
   const res = { controllers: [], arrays: [], drives: [], errors: [] };
-  if (sections.has('storcli_ctrl')) parseStorcli(get('storcli_ctrl'), get('storcli_pd'), res);
+  // un tool con un output inatteso non deve far perdere il resto del report
+  const parse = (tool, fn) => {
+    try {
+      fn();
+    } catch {
+      res.errors.push(`${tool}: output non interpretabile`);
+    }
+  };
+  if (sections.has('storcli_ctrl'))
+    parse('storcli', () => parseStorcli(get('storcli_ctrl'), get('storcli_pd'), res));
   if (sections.has('ssacli_status') || sections.has('ssacli_config'))
-    parseSsacli(get('ssacli_status'), get('ssacli_config'), res);
-  parseArcconf(sections, res);
-  if (get('mdstat')) parseMdstat(get('mdstat'), res);
+    parse('ssacli', () => parseSsacli(get('ssacli_status'), get('ssacli_config'), res));
+  parse('arcconf', () => parseArcconf(sections, res));
+  if (get('mdstat')) parse('mdadm', () => parseMdstat(get('mdstat'), res));
   const detected = detectControllers(get('lspci'), tools);
   const missingTools = detected.filter((d) => !d.installed).map((d) => ({ ...d, hint: TOOL_HINTS[d.tool] }));
   return { tools, detected, missingTools, ...res };

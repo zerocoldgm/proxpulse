@@ -6,8 +6,9 @@ import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { collectPve } from './pve.js';
-import { collectPbs } from './pbs.js';
+import { collectPve as collectPveWith } from './pve.js';
+import { collectPbs as collectPbsWith } from './pbs.js';
+import { createClient } from './api-client.js';
 import { PVE_API as PVE, PBS_API as PBS } from '../fixtures/proxmox-api.js';
 
 // Server HTTPS finto che imita le API Proxmox con un certificato self-signed
@@ -61,6 +62,18 @@ before(async () => {
 
 after(() => server.close());
 
+// come fa il ciclo di controllo: un client per controllo, chiuso alla fine
+const withClient = (collect) => async (server) => {
+  const api = createClient(server, { timeoutMs: 5000 });
+  try {
+    return await collect(server, { api });
+  } finally {
+    api.close();
+  }
+};
+const collectPve = withClient(collectPveWith);
+const collectPbs = withClient(collectPbsWith);
+
 const pve = (extra = {}) => ({
   id: crypto.randomUUID(),
   type: 'pve',
@@ -99,10 +112,14 @@ test('PVE: token errato => errore di autenticazione', async () => {
 test('PVE: fingerprint corretto accettato, errato rifiutato', async () => {
   const ok = await collectPve(pve({ fingerprint }));
   assert.equal(ok.nodes.length, 2);
+  // con il certificato sbagliato la richiesta non parte: il token non arriva a un server non verificato
+  const sent = seenAuth.length;
   await assert.rejects(
     collectPve(pve({ fingerprint: fingerprint.replace(/^../, fingerprint.startsWith('00') ? '11' : '00') })),
     /Fingerprint/,
   );
+  await new Promise((r) => setTimeout(r, 50));
+  assert.equal(seenAuth.length, sent);
 });
 
 test('PVE: verifica TLS attiva con certificato self-signed => errore chiaro', async () => {
@@ -132,4 +149,64 @@ test('PBS: header PBSAPIToken e dati datastore/dischi', async () => {
 
 test('server spento => connessione rifiutata', async () => {
   await assert.rejects(collectPve(pve({ port: 1 })), /rifiutata|raggiungibile/);
+});
+
+test('risposte anomale: i campi hanno sempre il tipo previsto, niente errori', async () => {
+  const weird = {
+    '/version': { version: { a: 1 } },
+    '/cluster/status': 'non un elenco',
+    '/nodes': [null, 7, { node: 'pve1', status: 'online', cpu: 'x', mem: {} }, { node: ['a'] }],
+    '/cluster/resources': [
+      { type: 'qemu', vmid: { x: 1 } },
+      { type: 'qemu', vmid: 100, name: ['vm'] },
+    ],
+    '/cluster/tasks': { not: 'a list' },
+    '/cluster/ceph/status': { health: 'testo' },
+    '/nodes/pve1/disks/list': [{ devpath: {}, model: ['m'], size: '12x', health: 3, wearout: 'N/A' }, 'x'],
+    '/nodes/pve1/disks/zfs': [{ name: 'tank\u001b[31m', health: {}, size: [] }],
+    '/nodes/pve1/disks/zfs/tank%20%5B31m': { children: [{ name: 5, children: 'x' }] },
+    '/nodes/pve1/storage': [{ storage: {}, total: 'tanto', content: 7, active: 1 }],
+    '/cluster/backup-info/not-backed-up': 'no',
+  };
+  const api = {
+    get: async (p) => {
+      if (!(p in weird)) throw new Error(`HTTP 501 su ${p}`);
+      return weird[p];
+    },
+  };
+  const r = await collectPveWith({}, { api });
+  assert.equal(r.version, 'PVE ');
+  assert.equal(r.cluster, null);
+  assert.deepEqual(r.nodes, [
+    {
+      name: 'pve1',
+      online: true,
+      status: 'online',
+      cpu: null,
+      maxcpu: null,
+      mem: null,
+      maxmem: null,
+      uptime: null,
+    },
+  ]);
+  const flat = (v) => (v && typeof v === 'object' ? Object.values(v).flatMap(flat) : [v]);
+  const disk = r.disks[0];
+  assert.deepEqual(
+    [disk.devpath, disk.model, disk.size, disk.health, disk.wearout],
+    ['/dev/', '', null, 'UNKNOWN', null],
+  );
+  assert.equal(r.pools[0].name, 'tank [31m'); // caratteri di controllo tolti
+  assert.equal(r.storages[0].name, '');
+  assert.equal(r.guests.vmTotal, 2);
+  assert.deepEqual(
+    r.backups.guests.map((g) => [g.vmid, g.name]),
+    [['100', '']],
+  );
+  // nessun oggetto o array dove ci si aspetta testo o numeri
+  for (const item of [...r.nodes, ...r.disks, ...r.storages, ...r.failedTasks, ...r.backups.guests])
+    assert.ok(
+      Object.values(item).every((v) => v === null || typeof v !== 'object'),
+      JSON.stringify(item),
+    );
+  assert.ok(flat(r.pools).every((v) => v === null || typeof v !== 'object'));
 });

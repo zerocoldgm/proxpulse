@@ -292,11 +292,16 @@ impostazioni del server restano quelle attuali.
 ## Sicurezza
 
 - **Password** salvata solo come hash scrypt (`ADMIN_PASSWORD_HASH`), minimo 16 caratteri con almeno 3 tipi di carattere
-- **Blocco dei tentativi**: dopo 5 password errate l'IP è bloccato per 15 minuti; ogni errore viene ritardato
+- **Blocco dei tentativi**: dopo 5 password errate l'indirizzo è bloccato per 15 minuti (per IPv6 l'intera rete /64);
+  ogni tentativo viene contato prima di controllare la password, quindi molti tentativi insieme non aggirano il limite
 - **Operazioni delicate** (backup, ripristino, spostamento degli agent) richiedono di nuovo la password
 - **Sessioni** lato server con cookie `__Host-` `HttpOnly`, `Secure`, `SameSite=Strict`, scadenza per inattività (2 ore) e assoluta (12 ore)
-- **Protezione CSRF** (controllo dell'origine + solo JSON) e intestazioni di sicurezza (CSP restrittiva, HSTS, `X-Frame-Options`, …)
-- **Token degli agent** diversi per ogni server, salvati cifrati e confrontati in tempo costante; token sbagliati ripetuti bloccano l'IP
+- **Protezione CSRF** (controllo dell'origine e di `Sec-Fetch-Site` + solo JSON) e intestazioni di sicurezza (CSP restrittiva, HSTS, `X-Frame-Options`, …)
+- **Token degli agent** diversi per ogni server, salvati cifrati e confrontati in tempo costante. Il token viene controllato
+  prima di leggere i dati inviati; token sbagliati ripetuti bloccano l'indirizzo, mentre un agent con il token giusto non viene mai bloccato.
+  Sui nodi il token sta in un file leggibile solo da root e non compare nell'elenco dei processi
+- **Dati ricevuti dall'esterno** (report degli agent, risposte delle API Proxmox, file di backup) trattati come non affidabili:
+  dimensioni limitate, ogni campo controllato e ripulito prima dell'uso, un report malformato non può bloccare il server
 - Eventuali token API Proxmox (connessione diretta) cifrati con AES-256-GCM, mai inviati al browser
 - **Container** senza privilegi: utente non root, filesystem in sola lettura, nessuna capability, l'app non è esposta direttamente (solo tramite Caddy)
 - **VPS**: firewall, fail2ban, aggiornamenti automatici, SSH solo con chiave
@@ -354,7 +359,8 @@ server/
   collectors/   lettura dei dati Proxmox (dalle API o dai report degli agent)
   core/         sedi e server, ciclo di controllo, valutazione della salute, avvisi, backup;
                 lifecycle.js: cosa ripulire quando un server viene eliminato o sostituito
-  lib/          store.js: tutti i file di data/ (formato con versione, migrazioni, scrittura atomica)
+  lib/          store.js: tutti i file di data/ (formato con versione, migrazioni, scrittura atomica);
+                clean.js: pulizia dei valori che arrivano dall'esterno (agent, API Proxmox)
   notify/       notifiche: impostazioni, email, Telegram, webhook
   security/     password, sessioni, limiti tentativi, intestazioni HTTP, cifratura
   routes/       API HTTP

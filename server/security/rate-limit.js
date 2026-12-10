@@ -1,6 +1,25 @@
+import net from 'node:net';
+
+/**
+ * Chiave con cui contare i tentativi di un client. Un indirizzo IPv4 vale per sé; di un IPv6 conta
+ * la rete /64, perché chi ne ha una può cambiare indirizzo a ogni richiesta.
+ */
+export function clientKey(ip) {
+  const addr = String(ip || '').replace(/^::ffff:(?=\d+\.)/i, '');
+  if (!net.isIPv6(addr)) return addr;
+  const [head, tail = ''] = addr.split('%')[0].split('::');
+  const first = head ? head.split(':') : [];
+  const last = tail ? tail.split(':') : [];
+  const groups = [...first, ...Array(Math.max(0, 8 - first.length - last.length)).fill('0'), ...last];
+  return `${groups
+    .slice(0, 4)
+    .map((g) => parseInt(g, 16).toString(16))
+    .join(':')}::/64`;
+}
+
 /**
  * Limitatore di tentativi falliti: dopo `max` errori in `windowMs` la chiave è bloccata per `blockMs`.
- * Usato per login (per IP e globale) e per token agent errati.
+ * Usato per il login e per i token agent errati.
  */
 export function createFailureLimiter({ max, windowMs, blockMs }) {
   const entries = new Map();

@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseHwRaid } from './hwraid.js';
 import { splitSections } from './sections.js';
+import { parseAgentReport } from './report.js';
 import * as fx from '../fixtures/hwraid.js';
 
 const parseReport = (text) => ({ node: /hostname=(\S+)/.exec(text)[1], ...parseHwRaid(splitSections(text)) });
@@ -93,4 +94,62 @@ test('controller rilevato con lspci ma tool mancante => suggerimento', () => {
   assert.equal(r.missingTools[0].tool, 'storcli');
   const r2 = parseReport(fx.report({ host: 'h', sections: { lspci, tools: 'storcli64' } }));
   assert.equal(r2.missingTools.length, 0);
+});
+
+test('report costruiti per rallentare il server: interpretati comunque in un attimo', () => {
+  const n = 300_000;
+  const spaces = ' '.repeat(n);
+  const hostile = [
+    `===PP:meta===\nhostname=a\nproduct=pve\n===PP:api /version===\n${spaces}x\n===PP:tools===\n`,
+    `===PP:meta===\nhostname=a\n===PP:arcconf_1===\nx${spaces}y\n   Device #0${spaces}\n   State${spaces}: Online\n`,
+    `===PP:meta===\nhostname=a\n===PP:ssacli_status===\nSmart Array in Slot 1\n${spaces}x\n`,
+    `===PP:meta===\nhostname=a\n===PP:ssacli_config===\nSmart Array in Slot 1\n   physicaldrive 1 (${')'.repeat(n)}x\n`,
+    `===PP:meta===\nhostname=a\n===PP:mdstat===\nmd0 : active raid1 sda1[0]\n      ${'9'.repeat(n)}\n`,
+    `===PP:meta===\nhostname=a\n===PP:arcconf_1===\n   Device #0\n   State : Online\n   Model : x\n   Reported Location : ${'('.repeat(n)}\n`,
+  ];
+  const started = Date.now();
+  for (const text of hostile) parseAgentReport(text);
+  assert.ok(Date.now() - started < 1500, `troppo lento: ${Date.now() - started} ms`);
+});
+
+test('report anomali: nome del nodo ripulito, tool RAID illeggibile segnalato senza perdere il resto', () => {
+  const r = parseAgentReport(
+    [
+      '===PP:meta===',
+      'agent_version=99999999',
+      'hostname=pve\u001b[31m 01/../x',
+      'product=pve',
+      'pve=pve-manager\u0007/8.3',
+      '===PP:storcli_ctrl===',
+      JSON.stringify({
+        Controllers: [
+          null,
+          {
+            'Command Status': { Status: 'Success' },
+            'Response Data': {
+              Basics: { Controller: { x: 1 }, Model: ['PERC'], 'Serial Number': 12345 },
+              Status: 'ok',
+              'VD LIST': [{ 'DG/VD': 7, State: '__proto__', Name: {} }, 'x'],
+              'PD LIST': { not: 'a list' },
+            },
+          },
+        ],
+      }),
+      '===PP:mdstat===',
+      'md0 : active raid1 sdb1[1] sda1[0]',
+      '      1046528 blocks super 1.2 [2/2] [UU]',
+    ].join('\n'),
+  );
+  assert.equal(r.node, 'pve__31m_01_.._x');
+  assert.equal(r.agentVersion, 9999);
+  assert.equal(r.system, 'pve-manager /8.3');
+  const ctrl = r.hw.controllers.find((c) => c.tool === 'storcli');
+  assert.deepEqual([ctrl.id, ctrl.model, ctrl.serial], ['c0', 'MegaRAID', '12345']);
+  assert.deepEqual(
+    r.hw.arrays.map((a) => [a.name, a.health]),
+    [
+      ['VD undefined', 'warning'],
+      ['md0', 'ok'],
+    ],
+  );
 });

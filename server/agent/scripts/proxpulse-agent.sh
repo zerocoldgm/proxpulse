@@ -12,8 +12,9 @@
 #       proxpulse-agent test       invia un report e mostra cosa è stato rilevato
 #       proxpulse-agent uninstall  rimuove l'agent
 set -uo pipefail
+umask 077   # report, cache e file temporanei leggibili solo da root
 
-AGENT_VERSION=4
+AGENT_VERSION=5
 CONF="${PROXPULSE_CONF:-/etc/proxpulse-agent.conf}"
 WORKDIR="${PROXPULSE_WORKDIR:-/var/lib/proxpulse-agent}"
 VERBOSE=0
@@ -182,14 +183,15 @@ else
   BODY_OPTS+=(--data-binary "@$OUT")
 fi
 
-# send URL INSECURE: invia il report; imposta CODE, BODY e MOVE_TO (nuovo indirizzo indicato dal server)
+# send URL INSECURE: invia il report; imposta CODE, BODY e MOVE_TO (nuovo indirizzo indicato dal server).
+# Il token passa a curl dallo standard input (-K -), non dalla riga di comando: non compare in "ps".
 send() {
-  local opts=(-sS --max-time 60 -X POST -H "Authorization: Bearer $PROXPULSE_TOKEN" "${BODY_OPTS[@]}"
-    -D "$OUT.hdr" -w '\n%{http_code}')
+  local opts=(-sS --max-time 60 -X POST -K - "${BODY_OPTS[@]}" -D "$OUT.hdr" -w '\n%{http_code}')
   [ "$2" = 1 ] && opts+=(-k)
   : > "$OUT.hdr"
   local resp
-  resp=$(curl "${opts[@]}" "$1/api/agent/report" 2>&1)
+  resp=$(printf 'header = "Authorization: Bearer %s"\n' "$PROXPULSE_TOKEN" |
+    curl "${opts[@]}" "$1/api/agent/report" 2>&1)
   CODE=$(printf '%s' "$resp" | tail -n1)
   BODY=$(printf '%s' "$resp" | sed '$d')
   MOVE_TO=$(tr -d '\r' < "$OUT.hdr" | sed -n 's/^[Xx]-[Pp]rox[Pp]ulse-[Mm]ove-[Tt]o: *//p' | tail -n1)

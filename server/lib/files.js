@@ -9,12 +9,17 @@ import path from 'node:path';
 export function writeJsonAtomic(file, data, mode = 0o600) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
-  const fd = fs.openSync(tmp, 'w', mode);
   try {
-    fs.writeSync(fd, JSON.stringify(data));
-    fs.fsyncSync(fd);
-  } finally {
-    fs.closeSync(fd);
+    const fd = fs.openSync(tmp, 'w', mode);
+    try {
+      fs.writeSync(fd, JSON.stringify(data));
+      fs.fsyncSync(fd);
+    } finally {
+      fs.closeSync(fd);
+    }
+    fs.renameSync(tmp, file);
+  } catch (err) {
+    fs.rmSync(tmp, { force: true }); // niente file temporanei lasciati in giro (es. disco pieno)
+    throw err;
   }
-  fs.renameSync(tmp, file);
 }

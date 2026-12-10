@@ -66,6 +66,20 @@ test('richieste da altri siti o non JSON vengono rifiutate', async () => {
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
   });
   assert.equal(form.status, 415);
+  // il browser dichiara da dove parte la richiesta: da un altro sito non passa
+  const fetchSite = (site) =>
+    req('/api/logout', { method: 'POST', body: {}, headers: { 'Sec-Fetch-Site': site } }).then(
+      (r) => r.status,
+    );
+  assert.equal(await fetchSite('cross-site'), 403);
+  assert.equal(await fetchSite('same-site'), 403);
+  assert.equal(await fetchSite('same-origin'), 200);
+});
+
+test('corpo delle richieste: 100 kB, un backup intero solo nel ripristino e solo dopo il login', async () => {
+  const big = { password: PASSWORD, passphrase: 'x', backup: 'x'.repeat(300_000) };
+  assert.equal((await req('/api/backup/restore', { method: 'POST', body: big })).status, 401);
+  assert.equal((await req('/api/login', { method: 'POST', body: big })).status, 413);
 });
 
 test('login: password errata e corretta, cookie sicuro', async () => {
@@ -157,6 +171,18 @@ test('backup: esportazione e ripristino con conferma password, agent ancora acce
   });
   assert.equal(restored.status, 200);
   assert.equal((await restored.json()).servers, total);
+  const notBackup = await req('/api/backup/restore', {
+    method: 'POST',
+    body: { password: PASSWORD, passphrase, backup: 'x'.repeat(300_000) },
+  });
+  assert.equal(notBackup.status, 400, 'un file grande arriva al controllo del backup, non viene troncato');
+  const heavy = JSON.parse(file);
+  heavy.kdf.N = 2 ** 20;
+  const refused = await req('/api/backup/restore', {
+    method: 'POST',
+    body: { password: PASSWORD, passphrase, backup: JSON.stringify(heavy) },
+  });
+  assert.match((await refused.json()).error, /Parametri di cifratura/);
   assert.ok((await (await req('/api/servers')).json()).some((s) => s.id === site.id));
 
   const report = (node) =>
@@ -185,16 +211,35 @@ test('backup: esportazione e ripristino con conferma password, agent ancora acce
   assert.equal((await report('pve-b3')).headers.get('x-proxpulse-move-to'), null);
 });
 
-test('token agent errato: rifiutato e, se ripetuto, IP bloccato', async () => {
-  const send = () =>
+test('token agent errato: rifiutato e, se ripetuto, IP bloccato; un token valido passa sempre', async () => {
+  const send = (token = `ppa_${'0'.repeat(40)}`, body = '===PP:meta===\n') =>
     fetch(`${base}/api/agent/report`, {
       method: 'POST',
-      headers: { Authorization: `Bearer ppa_${'0'.repeat(40)}` },
-      body: '===PP:meta===\n',
+      headers: { Authorization: `Bearer ${token}` },
+      body,
     });
   assert.equal((await send()).status, 401);
   for (let i = 0; i < 9; i++) await send();
   assert.equal((await send()).status, 429);
+  // un altro server della stessa sede (stesso IP) con il token giusto non resta fuori
+  const site = await (await req('/api/servers', { method: 'POST', body: { name: 'Stessa rete' } })).json();
+  const { token } = await (await req(`/api/servers/${site.id}/agent`)).json();
+  assert.equal((await send(token, agentReport('pve-nat', 'pve', PVE_API))).status, 200);
+});
+
+test('un comando non può registrare nodi senza limite', async () => {
+  const site = await (await req('/api/servers', { method: 'POST', body: { name: 'Tanti nodi' } })).json();
+  const { token } = await (await req(`/api/servers/${site.id}/agent`)).json();
+  const { parseAgentReport } = await import('./agent/report.js');
+  for (let i = 0; i < 64; i++)
+    services.reports.storeReport(site.id, parseAgentReport(agentReport(`n${i}`, 'pve', {})));
+  const res = await fetch(`${base}/api/agent/report`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
+    body: agentReport('in-piu', 'pve', PVE_API),
+  });
+  assert.equal(res.status, 409);
+  assert.match(await res.text(), /già usato da 64 nodi/);
 });
 
 test('segreti mai restituiti dalle API', async () => {
@@ -221,8 +266,15 @@ test('logout invalida la sessione', async () => {
   cookie = '';
 });
 
-test('5 password errate dallo stesso IP => blocco', async () => {
-  for (let i = 0; i < 5; i++) await req('/api/login', { method: 'POST', body: { password: `errata-${i}` } });
+test('5 password errate dallo stesso IP => blocco, anche con tante richieste insieme', async () => {
+  const attempts = await Promise.all(
+    Array.from({ length: 30 }, (_, i) =>
+      req('/api/login', { method: 'POST', body: { password: `errata-${i}` } }),
+    ),
+  );
+  const checked = attempts.filter((r) => r.status === 401).length;
+  assert.equal(checked, 5, 'solo 5 password vengono davvero provate');
+  assert.equal(attempts.filter((r) => r.status === 429).length, 25);
   const res = await req('/api/login', { method: 'POST', body: { password: PASSWORD } });
   assert.equal(res.status, 429);
 });

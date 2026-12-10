@@ -1,6 +1,6 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import { createSessionStore } from './sessions.js';
-import { createFailureLimiter } from './rate-limit.js';
+import { clientKey, createFailureLimiter } from './rate-limit.js';
 import { hashPassword, isPasswordHash, verifyPassword, passwordProblems } from './password.js';
 import { log } from '../lib/log.js';
 
@@ -23,8 +23,10 @@ function parseCookies(header = '') {
 /**
  * Autenticazione a password singola (amministratore) con sessioni lato server.
  * - password verificata contro un hash scrypt (mai confrontata in chiaro)
- * - 5 tentativi falliti per IP in 15 minuti => blocco di 15 minuti
- * - ogni errore costa almeno ~1 secondo, per rallentare gli attacchi distribuiti
+ * - 5 tentativi falliti per IP (per rete /64 con IPv6) in 15 minuti => blocco di 15 minuti;
+ *   il tentativo è contato prima della verifica, così tante richieste insieme non lo aggirano
+ * - ogni errore costa almeno ~1 secondo
+ * `disabled` (demo senza password) lascia entrare chiunque: mai in produzione.
  */
 export async function createAuth(opts) {
   const {
@@ -43,6 +45,11 @@ export async function createAuth(opts) {
     idleMs: sessionIdleMinutes * MINUTE,
   });
   const perIp = createFailureLimiter({ max: 5, windowMs: 15 * MINUTE, blockMs: 15 * MINUTE });
+
+  if (disabled && production)
+    throw new Error(
+      'La modalità demo senza password non è ammessa in produzione: imposta ADMIN_PASSWORD_HASH',
+    );
 
   let hash = null;
   if (!disabled) {
@@ -81,29 +88,28 @@ export async function createAuth(opts) {
    * Restituisce null se è corretta, altrimenti { status, error } da inviare al client.
    */
   async function checkPassword(req, candidate, event) {
-    const ip = req.ip;
-    const blocked = perIp.blockedFor(ip);
+    const key = clientKey(req.ip);
+    const blocked = perIp.blockedFor(key);
     if (blocked) {
-      log.security(`${event}_blocked`, ip);
+      log.security(`${event}_blocked`, req.ip);
       return {
         status: 429,
         error: `Troppi tentativi falliti. Riprova tra ${Math.ceil(blocked / MINUTE)} minuti.`,
       };
     }
+    perIp.fail(key); // contato subito: le richieste in parallelo trovano il blocco già attivo
     const ok =
       typeof candidate === 'string' && candidate.length <= 1024 && (await verifyPassword(candidate, hash));
     if (!ok) {
-      perIp.fail(ip);
-      log.security(`${event}_failed`, ip);
+      log.security(`${event}_failed`, req.ip);
       await sleep(800 + Math.random() * 400);
       return { status: 401, error: 'Password errata' };
     }
-    perIp.reset(ip);
+    perIp.reset(key);
     return null;
   }
 
   return {
-    sessions,
     isAuthenticated: (req) => disabled || Boolean(sessionOf(req)),
 
     requireAuth(req, res, next) {

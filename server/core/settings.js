@@ -3,6 +3,9 @@
  * esito della copia esterna, nuovo indirizzo per gli agent.
  * Non fanno parte del backup: riguardano solo questa installazione.
  */
+/** Nuovo indirizzo di ProxPulse da comunicare agli agent (pagina Backup, "Sposta gli agent"). */
+export const AGENT_MOVE_KEY = 'agentMoveTo';
+
 export function createSettings({ store }) {
   const doc = store.document({ file: 'settings.json', initial: () => ({}) });
   return {

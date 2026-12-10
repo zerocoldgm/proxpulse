@@ -1,7 +1,5 @@
-import { config } from '../config.js';
-
 /** Totali per la panoramica: server, nodi, dischi (Proxmox + RAID hardware), RAID (ZFS + hardware), guest. */
-export function summarize(snaps, thresholds = config.thresholds) {
+export function summarize(snaps, thresholds) {
   const s = {
     servers: { total: snaps.length, online: 0, offline: 0, warning: 0, critical: 0 },
     nodes: { total: 0, online: 0 },

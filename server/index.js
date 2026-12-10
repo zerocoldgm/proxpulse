@@ -1,12 +1,17 @@
-import path from 'node:path';
-import { config } from './config.js';
-import { createAuth } from './security/auth.js';
-import { createApp } from './app.js';
-import { createServices } from './services.js';
 import { log } from './lib/log.js';
 
 async function main() {
-  if (config.demoMode && !process.env.DATA_DIR) config.dataDir = path.resolve('./data-demo');
+  // le impostazioni vengono lette qui: un valore non valido in .env ferma l'avvio con un messaggio chiaro
+  const { config } = await import('./config.js');
+  const { createAuth } = await import('./security/auth.js');
+  const { createApp } = await import('./app.js');
+  const { createServices } = await import('./services.js');
+
+  const auth = await createAuth({
+    ...config.auth,
+    production: config.production,
+    disabled: config.demoMode && !config.auth.password && !config.auth.passwordHash,
+  });
 
   // tutti i dati vengono letti (e se serve aggiornati di formato) prima di partire: con un file
   // danneggiato ProxPulse si ferma invece di ripartire vuoto e sovrascriverlo
@@ -28,12 +33,6 @@ async function main() {
     log.warn('MODALITÀ DEMO: dati simulati, nessuna connessione reale');
   }
 
-  const auth = await createAuth({
-    ...config.auth,
-    production: config.production,
-    disabled: config.demoMode && !config.auth.password && !config.auth.passwordHash,
-  });
-
   const app = createApp({ auth, services });
   const server = app.listen(config.port, config.host, () => {
     log.info(
@@ -43,16 +42,31 @@ async function main() {
   const stopPoller = services.poller.start();
   const stopBackups = services.backups.start();
 
-  const shutdown = (signal) => {
-    log.info(`${signal} ricevuto, arresto…`);
+  let stopping = false;
+  const shutdown = (reason, code = 0) => {
+    if (stopping) return;
+    stopping = true;
+    log.info(`${reason}, arresto…`);
     stopPoller();
     stopBackups();
-    services.store.flush();
-    server.close(() => process.exit(0));
-    setTimeout(() => process.exit(0), 5000).unref();
+    try {
+      services.store.flush();
+    } catch (err) {
+      log.error(`Salvataggio dei dati non riuscito: ${err.message}`);
+    }
+    server.close(() => process.exit(code));
+    setTimeout(() => process.exit(code), 5000).unref();
   };
-  process.on('SIGTERM', shutdown);
-  process.on('SIGINT', shutdown);
+  process.on('SIGTERM', () => shutdown('SIGTERM ricevuto'));
+  process.on('SIGINT', () => shutdown('SIGINT ricevuto'));
+  // Un errore che nessuno ha gestito lascia ProxPulse in uno stato non affidabile: lo registra,
+  // salva i dati e si ferma; Docker lo riavvia (restart: unless-stopped).
+  const fatal = (err) => {
+    log.error('Errore imprevisto:', err?.stack || err);
+    shutdown('Errore imprevisto', 1);
+  };
+  process.on('uncaughtException', fatal);
+  process.on('unhandledRejection', fatal);
 }
 
 main().catch((err) => {

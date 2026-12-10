@@ -1,29 +1,8 @@
 import https from 'node:https';
-import { config } from '../config.js';
 
 /** Client HTTPS per le API Proxmox (modalità "api"), con token API e verifica TLS/fingerprint. */
 
-const agents = new Map();
-
-function agentFor(server) {
-  const key = `${server.id}|${server.verifyTls}|${server.fingerprint || ''}`;
-  if (!agents.has(key)) {
-    // Con fingerprint impostato verifichiamo il certificato a mano (supporta self-signed);
-    // con verifyTls=false accettiamo qualunque certificato (tipico di Proxmox appena installato).
-    agents.set(
-      key,
-      new https.Agent({
-        keepAlive: true,
-        maxSockets: 4,
-        rejectUnauthorized: Boolean(server.verifyTls) && !server.fingerprint,
-        // Con la ripresa di sessione TLS il certificato non viene ripresentato:
-        // la disattiviamo così ogni nuova connessione verifica il fingerprint.
-        maxCachedSessions: server.fingerprint ? 0 : 100,
-      }),
-    );
-  }
-  return agents.get(key);
-}
+const MAX_RESPONSE_BYTES = 32 * 1024 * 1024;
 
 export function authHeader(server) {
   // PVE: PVEAPIToken=user@realm!tokenid=SECRET   PBS: PBSAPIToken=user@realm!tokenid:SECRET
@@ -39,8 +18,22 @@ export class ApiError extends Error {
   }
 }
 
-export function createClient(server) {
-  const agent = agentFor(server);
+/**
+ * Client per un controllo: le richieste riusano le stesse connessioni, close() le chiude alla fine.
+ * @param {object} server            host, port, type, tokenId, tokenSecret, verifyTls, fingerprint
+ * @param {{ timeoutMs: number }} options
+ */
+export function createClient(server, { timeoutMs }) {
+  // Con fingerprint impostato verifichiamo il certificato a mano (supporta self-signed);
+  // con verifyTls=false accettiamo qualunque certificato (tipico di Proxmox appena installato).
+  const agent = new https.Agent({
+    keepAlive: true,
+    maxSockets: 4,
+    rejectUnauthorized: Boolean(server.verifyTls) && !server.fingerprint,
+    // Con la ripresa di sessione TLS il certificato non viene ripresentato:
+    // la disattiviamo così ogni nuova connessione verifica il fingerprint.
+    maxCachedSessions: server.fingerprint ? 0 : 100,
+  });
   const host = server.host.replace(/^\[|\]$/g, '');
 
   function get(apiPath, query) {
@@ -54,12 +47,16 @@ export function createClient(server) {
           method: 'GET',
           agent,
           headers: { Authorization: authHeader(server), Accept: 'application/json' },
-          timeout: config.requestTimeoutMs,
+          timeout: timeoutMs,
         },
         (res) => {
           let body = '';
           res.setEncoding('utf8');
-          res.on('data', (c) => (body += c));
+          res.on('data', (c) => {
+            body += c;
+            if (body.length > MAX_RESPONSE_BYTES)
+              req.destroy(new ApiError(`Risposta troppo grande da ${apiPath}`));
+          });
           res.on('end', () => {
             if (res.statusCode === 401)
               return reject(new ApiError('Autenticazione fallita: controlla token ID e secret', 401));
@@ -94,13 +91,13 @@ export function createClient(server) {
         if (socket.encrypted && !socket.connecting && socket.getPeerCertificate) check();
         else socket.once('secureConnect', check);
       });
-      req.on('timeout', () => req.destroy(new ApiError(`Timeout dopo ${config.requestTimeoutMs} ms`)));
+      req.on('timeout', () => req.destroy(new ApiError(`Timeout dopo ${timeoutMs} ms`)));
       req.on('error', (err) => reject(err instanceof ApiError ? err : new ApiError(humanizeNetError(err))));
       req.end();
     });
   }
 
-  return { get };
+  return { get, close: () => agent.destroy() };
 }
 
 function humanizeNetError(err) {
