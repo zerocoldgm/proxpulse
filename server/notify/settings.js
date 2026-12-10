@@ -1,0 +1,165 @@
+import path from 'node:path';
+import { config } from '../config.js';
+import { encrypt, decrypt } from '../security/crypto.js';
+import { readJson, writeJsonAtomic } from '../lib/files.js';
+
+/**
+ * Impostazioni delle notifiche (data/notifications.json), modificabili dal pannello.
+ * Password SMTP e token Telegram sono salvati cifrati e non tornano mai al browser.
+ */
+const file = () => path.join(config.dataDir, 'notifications.json');
+
+const DEFAULTS = {
+  email: { enabled: false, host: '', port: 587, security: 'starttls', user: '', from: '', to: '' },
+  telegram: { enabled: false, chatId: '' },
+  webhook: { enabled: false, url: '' },
+  rules: { warnings: true, resolved: true, reminderHours: 24 },
+};
+const SECRETS = { email: 'password', telegram: 'token' };
+const DEFAULTS_WITH_SECRETS = {
+  ...DEFAULTS,
+  email: { ...DEFAULTS.email, password: '' },
+  telegram: { ...DEFAULTS.telegram, token: '' },
+};
+export const CHANNELS = ['email', 'telegram', 'webhook'];
+
+let stored = null;
+const load = () => (stored ??= readJson(file(), {}));
+const save = (next) => {
+  writeJsonAtomic(file(), next);
+  stored = next;
+};
+
+/* ---------------- Validazione ---------------- */
+
+const EMAIL_RE = /^[^\s@<>",;]+@[^\s@<>",;]+\.[^\s@<>",;]+$/;
+const HOST_RE = /^[A-Za-z0-9.-]{1,253}$/;
+export const TELEGRAM_TOKEN_RE = /^\d{5,15}:[A-Za-z0-9_-]{30,60}$/;
+const CHAT_RE = /^(-?\d{1,20}|@[A-Za-z0-9_]{5,32})$/;
+const URL_RE = /^https?:\/\/[^\s"'<>]{3,500}$/;
+const str = (v, max = 300) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
+
+export const splitRecipients = (to) =>
+  String(to || '')
+    .split(/[,;\s]+/)
+    .filter(Boolean);
+
+function validateEmail(src, errors) {
+  const v = {
+    enabled: Boolean(src.enabled),
+    host: str(src.host),
+    port: Number(src.port) || 587,
+    security: ['starttls', 'tls', 'none'].includes(src.security) ? src.security : 'starttls',
+    user: str(src.user),
+    from: str(src.from),
+    to: splitRecipients(src.to).join(', '),
+  };
+  if (!v.enabled) return v;
+  if (!HOST_RE.test(v.host)) errors.push('Email: server SMTP non valido');
+  if (!Number.isInteger(v.port) || v.port < 1 || v.port > 65535) errors.push('Email: porta non valida');
+  if (!EMAIL_RE.test(v.from)) errors.push('Email: mittente non valido');
+  const to = splitRecipients(v.to);
+  if (!to.length || to.length > 10 || !to.every((a) => EMAIL_RE.test(a)))
+    errors.push('Email: indica da 1 a 10 destinatari validi');
+  return v;
+}
+
+function validateTelegram(src, errors) {
+  const v = { enabled: Boolean(src.enabled), chatId: str(src.chatId, 40) };
+  if (v.enabled && !CHAT_RE.test(v.chatId)) errors.push('Telegram: chat ID non valido');
+  return v;
+}
+
+function validateWebhook(src, errors) {
+  const v = { enabled: Boolean(src.enabled), url: str(src.url, 500) };
+  if (v.enabled && !URL_RE.test(v.url)) errors.push('Webhook: indirizzo non valido');
+  return v;
+}
+
+function validateRules(src, errors) {
+  const v = {
+    warnings: src.warnings !== false,
+    resolved: src.resolved !== false,
+    reminderHours: Number(src.reminderHours ?? 24),
+  };
+  if (!Number.isInteger(v.reminderHours) || v.reminderHours < 0 || v.reminderHours > 24 * 30)
+    errors.push('Promemoria: ore non valide (0 = mai)');
+  return v;
+}
+
+const VALIDATORS = { email: validateEmail, telegram: validateTelegram, webhook: validateWebhook };
+
+/**
+ * Valida le impostazioni inviate dal pannello. I segreti (password SMTP, token Telegram)
+ * vuoti restano quelli salvati; `clear*: true` li cancella.
+ */
+export function validateSettings(input, current = getSettings()) {
+  const src = input && typeof input === 'object' ? input : {};
+  const errors = [];
+  const out = {};
+  for (const ch of CHANNELS) {
+    const part = src[ch] && typeof src[ch] === 'object' ? src[ch] : current[ch];
+    out[ch] = VALIDATORS[ch](part, errors);
+    const secret = SECRETS[ch];
+    if (secret) {
+      const given = str(part[secret], 500);
+      out[ch][secret] = given || (part.clearSecret ? '' : current[ch][secret]);
+    }
+  }
+  out.rules = validateRules(src.rules && typeof src.rules === 'object' ? src.rules : current.rules, errors);
+  const tg = out.telegram;
+  if (tg.token && !TELEGRAM_TOKEN_RE.test(tg.token)) errors.push('Telegram: token del bot non valido');
+  if (tg.enabled && !tg.token) errors.push('Telegram: manca il token del bot');
+  return { errors, value: out };
+}
+
+/* ---------------- Lettura e scrittura ---------------- */
+
+/** Impostazioni complete con i segreti in chiaro: solo per l'invio delle notifiche. */
+export function getSettings() {
+  const raw = load();
+  const out = {};
+  for (const ch of [...CHANNELS, 'rules']) out[ch] = { ...DEFAULTS[ch], ...raw[ch] };
+  for (const [ch, secret] of Object.entries(SECRETS)) {
+    const enc = out[ch][`${secret}Enc`];
+    delete out[ch][`${secret}Enc`];
+    out[ch][secret] = enc ? decrypt(enc) : '';
+  }
+  return out;
+}
+
+/** Versione per il browser: al posto dei segreti solo "impostato sì/no". */
+export function getPublicSettings() {
+  const s = getSettings();
+  for (const [ch, secret] of Object.entries(SECRETS)) {
+    s[ch].hasSecret = Boolean(s[ch][secret]);
+    delete s[ch][secret];
+  }
+  return s;
+}
+
+export function saveSettings(value) {
+  const next = structuredClone(value);
+  for (const [ch, secret] of Object.entries(SECRETS)) {
+    if (next[ch][secret]) next[ch][`${secret}Enc`] = encrypt(next[ch][secret]);
+    delete next[ch][secret];
+  }
+  save(next);
+}
+
+export const reminderHours = () => getSettings().rules.reminderHours;
+
+/* ---------------- Backup ---------------- */
+
+export const exportSettings = () => getSettings();
+
+/** Valida le impostazioni arrivate da un backup (non le salva). */
+export function validateImportedSettings(input) {
+  const { errors, value } = validateSettings(input, structuredClone(DEFAULTS_WITH_SECRETS));
+  if (errors.length) throw new Error(`notifiche: ${errors.join(', ')}`);
+  return value;
+}
+
+export function _resetForTests() {
+  stored = null;
+}

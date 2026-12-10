@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { listServers } from '../core/servers.js';
-import { getSnapshot, getActiveIssues, getHistory } from '../core/poller.js';
+import { getSnapshot } from '../core/poller.js';
+import { getActiveIssues, getHistory } from '../core/alerts.js';
 import { SEVERITY } from '../core/health.js';
 import { summarize } from '../core/summary.js';
 import { getHwRaid } from '../agent/reports.js';

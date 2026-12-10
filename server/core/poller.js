@@ -1,7 +1,9 @@
 import { config } from '../config.js';
 import { listServersWithSecrets, getServerWithSecret } from './servers.js';
 import { evaluate } from './health.js';
-import { notify } from './notify.js';
+import { notify } from '../notify/index.js';
+import { reminderHours } from '../notify/settings.js';
+import { trackIssues, dueReminders, forgetServer } from './alerts.js';
 import { collectPve } from '../collectors/pve.js';
 import { collectPbs } from '../collectors/pbs.js';
 import { createReportApi } from '../agent/transport.js';
@@ -9,11 +11,8 @@ import { getNodeReports, getHwRaid } from '../agent/reports.js';
 import { AGENT_VERSION } from '../agent/report.js';
 import { log } from '../lib/log.js';
 
-/** Ultimo snapshot per server, problemi attivi e storico eventi (in memoria). */
+/** Ultimo snapshot per server (in memoria). */
 const snapshots = new Map();
-const activeIssues = new Map();
-const history = [];
-const HISTORY_MAX = 500;
 
 let collectors = { pve: collectPve, pbs: collectPbs };
 let running = false;
@@ -104,43 +103,22 @@ export async function checkServer(server) {
   return snap;
 }
 
-function trackIssues(server, snap) {
-  const events = [];
-  const now = new Date().toISOString();
-  const isFirstCheck = !snapshots.has(server.id);
-  const keys = new Set();
-  for (const issue of snap.issues) {
-    if (issue.severity === 'info') continue;
-    const key = `${server.id}|${issue.category}|${issue.id || issue.message.replace(/\d+%/g, '')}`;
-    keys.add(key);
-    if (!activeIssues.has(key)) {
-      const entry = { ...issue, key, serverId: server.id, server: server.name, firstSeen: now };
-      activeIssues.set(key, entry);
-      // al primo controllo dopo l'avvio non notifichiamo, per evitare raffiche
-      if (!isFirstCheck) events.push({ ...entry, kind: 'open' });
-    }
-    Object.assign(activeIssues.get(key), issue, { lastSeen: now });
-  }
-  for (const [key, entry] of activeIssues) {
-    if (entry.serverId === server.id && !keys.has(key)) {
-      activeIssues.delete(key);
-      events.push({
-        ...entry,
-        kind: 'resolved',
-        severity: 'ok',
-        message: `Risolto: ${entry.message}`,
-        resolvedAt: now,
-      });
-    }
-  }
-  for (const e of events) history.unshift({ at: now, ...e });
-  history.length = Math.min(history.length, HISTORY_MAX);
-  return events;
+/**
+ * Problemi che non si possono verificare con questo controllo: tutti se il server non risponde,
+ * altrimenti quelli dei nodi spenti o che non inviano dati.
+ */
+function unseenCheck(snap) {
+  if (!snap.reachable) return (entry) => entry.id !== 'offline';
+  const blind = new Set([
+    ...snap.nodes.filter((n) => !n.online).map((n) => n.name),
+    ...snap.agentNodes.filter((a) => a.stale).map((a) => a.node),
+  ]);
+  return (entry) => entry.category !== 'node' && entry.category !== 'agent' && blind.has(entry.node);
 }
 
 async function update(server) {
   const snap = await checkServer(server);
-  const events = trackIssues(server, snap);
+  const events = trackIssues(server, snap.issues, { unseen: unseenCheck(snap) });
   snapshots.set(server.id, snap);
   return events;
 }
@@ -153,6 +131,7 @@ export async function pollAll() {
     const ids = new Set(servers.map((s) => s.id));
     for (const id of snapshots.keys()) if (!ids.has(id)) forget(id);
     const events = (await Promise.all(servers.map(update))).flat();
+    events.push(...dueReminders(reminderHours()));
     await notify(events);
   } catch (err) {
     log.error('[poller]', err.stack || err);
@@ -172,12 +151,10 @@ export async function pollOne(id) {
 
 export function forget(id) {
   snapshots.delete(id);
-  for (const [k, v] of activeIssues) if (v.serverId === id) activeIssues.delete(k);
+  forgetServer(id);
 }
 
 export const getSnapshot = (id) => snapshots.get(id) || null;
-export const getActiveIssues = () => [...activeIssues.values()];
-export const getHistory = () => history;
 
 export function startPoller() {
   pollAll();

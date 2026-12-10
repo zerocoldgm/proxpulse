@@ -1,0 +1,132 @@
+import path from 'node:path';
+import { config } from '../config.js';
+import { readJson, writeJsonAtomic } from '../lib/files.js';
+
+/**
+ * Problemi attivi e storico degli eventi, salvati in data/alerts.json così un riavvio
+ * di ProxPulse non fa perdere né ripetere le notifiche.
+ *
+ * Ad ogni controllo i problemi di un server vengono confrontati con quelli già noti:
+ *   open      problema nuovo
+ *   resolved  problema sparito
+ *   reminder  problema critico ancora aperto dopo N ore (vedi dueReminders)
+ *
+ * Subito dopo l'avvio gli agent non hanno ancora inviato dati e le sedi sembrerebbero offline:
+ * per qualche minuto (AGENT_STALE_MIN + 1) i confronti sono sospesi, per non mandare falsi allarmi.
+ */
+const HISTORY_MAX = 500;
+const REMIND = new Set(['critical', 'offline']);
+const file = () => path.join(config.dataDir, 'alerts.json');
+
+let active = null; // key -> problema
+let history = null;
+let startedAt = Date.now();
+let saveTimer = null;
+
+function load() {
+  if (active) return;
+  const raw = readJson(file(), {});
+  active = new Map((raw.active || []).map((a) => [a.key, a]));
+  history = Array.isArray(raw.history) ? raw.history.slice(0, HISTORY_MAX) : [];
+}
+
+function scheduleSave() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => writeJsonAtomic(file(), { active: [...active.values()], history }), 1000);
+  saveTimer.unref();
+}
+
+const graceMs = () => (config.thresholds.agentStaleMin + 1) * 60 * 1000;
+export const inStartupGrace = () => Date.now() - startedAt < graceMs();
+
+const issueKey = (serverId, issue) =>
+  `${serverId}|${issue.category}|${issue.id || issue.message.replace(/\d+(\.\d+)?%/g, '')}`;
+
+function record(events) {
+  history.unshift(...events);
+  history.length = Math.min(history.length, HISTORY_MAX);
+  if (events.length) scheduleSave();
+  return events;
+}
+
+/**
+ * Confronta i problemi attuali di un server con quelli noti e restituisce gli eventi.
+ * `unseen(problema)` dice se un problema non è verificabile adesso (sede offline, nodo spento):
+ * in quel caso resta aperto, invece di risultare "risolto" solo perché non si vede.
+ */
+export function trackIssues(server, issues, { now = new Date(), unseen = () => false } = {}) {
+  load();
+  if (inStartupGrace()) return [];
+  const at = now.toISOString();
+  const seen = new Set();
+  const events = [];
+  for (const issue of issues) {
+    if (issue.severity === 'info') continue;
+    const key = issueKey(server.id, issue);
+    seen.add(key);
+    const known = active.get(key);
+    if (known) {
+      Object.assign(known, issue, { lastSeen: at });
+      continue;
+    }
+    const entry = {
+      ...issue,
+      key,
+      serverId: server.id,
+      server: server.name,
+      firstSeen: at,
+      lastSeen: at,
+      remindedAt: at,
+    };
+    active.set(key, entry);
+    events.push({ ...entry, kind: 'open', at });
+  }
+  for (const [key, entry] of active) {
+    if (entry.serverId !== server.id || seen.has(key) || unseen(entry)) continue;
+    active.delete(key);
+    events.push({ ...entry, kind: 'resolved', at, message: entry.message });
+  }
+  return record(events);
+}
+
+/** Problemi critici ancora aperti da più di `hours` ore dall'ultimo avviso (0 = mai). */
+export function dueReminders(hours, now = new Date()) {
+  load();
+  if (!hours || inStartupGrace()) return [];
+  const limit = now.getTime() - hours * 60 * 60 * 1000;
+  const at = now.toISOString();
+  const events = [];
+  for (const entry of active.values()) {
+    if (!REMIND.has(entry.severity) || new Date(entry.remindedAt || entry.firstSeen).getTime() > limit)
+      continue;
+    entry.remindedAt = at;
+    events.push({ ...entry, kind: 'reminder', at });
+  }
+  if (events.length) scheduleSave();
+  return events;
+}
+
+/** Server eliminato o disattivato: i suoi problemi spariscono senza notifiche. */
+export function forgetServer(serverId) {
+  load();
+  let changed = false;
+  for (const [key, entry] of active) if (entry.serverId === serverId) changed = active.delete(key);
+  if (changed) scheduleSave();
+}
+
+export function getActiveIssues() {
+  load();
+  return [...active.values()];
+}
+
+export function getHistory() {
+  load();
+  return history;
+}
+
+/** Solo per i test. */
+export function _resetForTests({ grace = false, clear = false } = {}) {
+  active = clear ? new Map() : null;
+  history = clear ? [] : null;
+  startedAt = grace ? Date.now() : 0;
+}

@@ -11,6 +11,7 @@ import {
   X,
   FlaskConical,
   DatabaseBackup,
+  Send,
 } from 'lucide-react';
 import Logo from './Logo.jsx';
 import { StatusDot, TypeBadge } from './ui.jsx';
@@ -64,6 +65,7 @@ export default function Layout({ onLogout, demo }) {
         <NavItem to="/disks" icon={HardDrive} label="Dischi e RAID" />
         <NavItem to="/alerts" icon={BellRing} label="Avvisi" badge={alerts} />
         <NavItem to="/settings" icon={Server} label="Sedi e server" />
+        <NavItem to="/notifications" icon={Send} label="Notifiche" />
         <NavItem to="/backup" icon={DatabaseBackup} label="Backup" />
       </nav>
       <div className="mt-6 px-5 text-[11px] font-medium uppercase tracking-wider text-faint">Sedi</div>

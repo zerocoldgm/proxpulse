@@ -8,7 +8,7 @@ Monitoraggio centralizzato di **Proxmox VE** e **Proxmox Backup Server** install
 - 🎛️ **RAID hardware e mdadm**: Dell PERC, Broadcom/LSI MegaRAID, HPE Smart Array, Adaptec/Microchip, RAID software Linux. Stato di controller, batteria/cache, array (Ottimale / Degradato / In ricostruzione) e di ogni disco con slot e seriale
 - 📦 Storage e datastore PBS con soglie di riempimento, VM/CT attivi, Ceph, quorum del cluster
 - ⚠️ Backup, verify, sync e GC falliti nelle ultime 24 ore
-- 🔔 Avvisi con storico e notifiche opzionali (Telegram o webhook) quando un problema compare o si risolve
+- 🔔 **Notifiche via email, Telegram o webhook** quando una sede va offline, un disco si guasta o un RAID si degrada: si configurano dal pannello, con invio di prova e promemoria
 - 💾 **Backup cifrati e cambio server** senza ricollegare le sedi: ripristini il backup sul nuovo server e gli agent continuano a funzionare
 
 ![Panoramica](docs/dashboard.png)
@@ -139,9 +139,29 @@ apt update && apt install ssacli
 - **Critico**: nodo offline, disco SMART FAILED, pool ZFS o array RAID degradato/guasto, disco mancante, mdadm con disco `(F)`, storage oltre il 95%
 - **Attenzione**: disco in ricostruzione, *predictive failure*, errori media, SSD quasi consumato, batteria/cache del controller non ottimale, backup fallito, storage oltre l'85%, strumento RAID mancante
 
+## Notifiche
+
+Nel pannello, pagina **Notifiche**: attiva uno o più canali, premi **Invia prova** per verificare che il messaggio arrivi, poi **Salva**.
+
+| Canale | Cosa serve |
+|---|---|
+| **Email** | I dati SMTP della tua casella (server, porta, utente, password). Gmail e Microsoft 365 vogliono una *password per le app* |
+| **Telegram** | Un bot: in Telegram apri **@BotFather**, invia `/newbot` e copia il token. Scrivi un messaggio al bot, poi in ProxPulse premi **Trova le chat** e scegli la tua |
+| **Webhook** | Un indirizzo che riceve una richiesta `POST` con JSON (`subject`, `text`, `events`): per n8n, Home Assistant, chat aziendali… |
+
+Cosa arriva:
+- **subito**: sede o nodo offline, disco guasto, pool ZFS o RAID degradato, disco mancante, cluster senza quorum, storage pieno
+- **se vuoi**: anche gli avvisi "attenzione" (disco in ricostruzione, SSD usurato, backup fallito…) e il messaggio quando un problema **si risolve**
+- **promemoria**: se un problema critico resta aperto, ti viene ricordato (ogni giorno di default)
+
+Gli eventi dello stesso controllo arrivano in **un unico messaggio**. Se un canale non risponde, ProxPulse riprova dopo
+30 secondi e dopo 2 minuti; l'esito di ogni invio è nella pagina Notifiche.
+Lo stato degli avvisi è salvato su disco: dopo un riavvio o un aggiornamento di ProxPulse non arrivano doppioni,
+e mentre una sede è offline i suoi problemi (es. un disco guasto) restano aperti invece di risultare "risolti".
+
 ## Backup e cambio server
 
-Il backup contiene **le sedi con i loro token**, la password di accesso (come hash) e le impostazioni (dominio, notifiche, soglie).
+Il backup contiene **le sedi con i loro token**, le notifiche, la password di accesso (come hash) e le impostazioni (dominio, soglie).
 Ripristinandolo su un altro server gli agent delle sedi continuano a funzionare: **sui nodi non si tocca nulla**.
 Il file è cifrato (AES-256-GCM, chiave derivata dalla passphrase con scrypt): senza passphrase non si apre.
 
@@ -236,7 +256,8 @@ Stack: Node.js 22 + Express 5, React 19 + Vite + Tailwind CSS 4, agent in bash. 
 server/
   agent/        ricezione e lettura dei dati inviati dagli agent, parser RAID, script dell'agent
   collectors/   lettura dei dati Proxmox (dalle API o dai report degli agent)
-  core/         elenco sedi, ciclo di controllo, valutazione della salute, notifiche, backup
+  core/         elenco sedi, ciclo di controllo, valutazione della salute, avvisi, backup
+  notify/       notifiche: impostazioni, email, Telegram, webhook
   security/     password, sessioni, limiti tentativi, intestazioni HTTP, cifratura
   routes/       API HTTP
 web/src/        interfaccia React
@@ -250,8 +271,8 @@ Variabili d'ambiente: vedi [`.env.example`](.env.example).
 - [x] Agent per sedi remote, senza porte aperte
 - [x] RAID hardware (MegaRAID/PERC/HPE/Adaptec) e mdadm
 - [x] Backup cifrati e migrazione senza ricollegare le sedi
+- [x] Notifiche email, Telegram e webhook
 - [ ] Storico metriche e grafici
-- [ ] Notifiche email
 - [ ] Multi-utente
 
 ## Licenza

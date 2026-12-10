@@ -1,0 +1,53 @@
+import { Router } from 'express';
+import {
+  CHANNELS,
+  TELEGRAM_TOKEN_RE,
+  getPublicSettings,
+  getSettings,
+  saveSettings,
+  validateSettings,
+} from '../notify/settings.js';
+import { getDeliveries, sendTest } from '../notify/index.js';
+import { telegramChats } from '../notify/channels.js';
+
+export function notificationRoutes() {
+  const r = Router();
+
+  r.get('/notifications', (_req, res) => {
+    res.json({ settings: getPublicSettings(), deliveries: getDeliveries() });
+  });
+
+  r.put('/notifications', (req, res) => {
+    const { errors, value } = validateSettings(req.body);
+    if (errors.length) return res.status(400).json({ error: errors.join('. ') });
+    saveSettings(value);
+    res.json({ settings: getPublicSettings() });
+  });
+
+  /** Prova un canale con i dati del form (non ancora salvati); i segreti vuoti usano quelli salvati. */
+  r.post('/notifications/test', async (req, res) => {
+    const channel = req.body?.channel;
+    if (!CHANNELS.includes(channel)) return res.status(400).json({ error: 'Canale sconosciuto' });
+    const { errors, value } = validateSettings({ [channel]: { ...req.body.config, enabled: true } });
+    if (errors.length) return res.status(400).json({ error: errors.join('. ') });
+    try {
+      await sendTest(channel, value[channel]);
+      res.json({ ok: true });
+    } catch (err) {
+      res.status(502).json({ error: err.message });
+    }
+  });
+
+  /** Trova il chat ID: elenca le chat che hanno scritto di recente al bot. */
+  r.post('/notifications/telegram/chats', async (req, res) => {
+    const token = String(req.body?.token || '').trim() || getSettings().telegram.token;
+    if (!TELEGRAM_TOKEN_RE.test(token)) return res.status(400).json({ error: 'Inserisci il token del bot' });
+    try {
+      res.json({ chats: await telegramChats(token) });
+    } catch (err) {
+      res.status(502).json({ error: err.message });
+    }
+  });
+
+  return r;
+}

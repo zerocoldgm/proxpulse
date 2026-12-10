@@ -4,6 +4,7 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { config } from '../config.js';
 import { exportServers, replaceServers, listServers } from './servers.js';
+import { exportSettings, saveSettings, validateImportedSettings } from '../notify/settings.js';
 import { forget, pollAll } from './poller.js';
 import { forgetServerReports } from '../agent/reports.js';
 import { passwordProblems } from '../security/password.js';
@@ -12,7 +13,7 @@ import { log } from '../lib/log.js';
 /**
  * Backup e ripristino.
  *
- * Il backup contiene le sedi con i loro token (agent e API) e le impostazioni del file .env
+ * Il backup contiene le sedi con i loro token (agent e API), le notifiche e le impostazioni del file .env
  * che servono per ripartire su un altro server: password di accesso (hash), dominio, notifiche,
  * soglie. Ripristinandolo, gli agent delle sedi continuano a funzionare senza toccare i nodi.
  *
@@ -40,9 +41,6 @@ export const ENV_KEYS = [
   'FAILED_TASK_HOURS',
   'AGENT_STALE_MIN',
   'BACKUP_KEEP',
-  'TELEGRAM_BOT_TOKEN',
-  'TELEGRAM_CHAT_ID',
-  'NOTIFY_WEBHOOK_URL',
 ];
 const ENV_VALUE_RE = /^[^\s"'`$\\]{1,500}$/;
 
@@ -68,6 +66,7 @@ export async function createBackup(passphrase, { env = process.env, now = new Da
   const payload = {
     createdAt: now.toISOString(),
     servers: exportServers(),
+    notifications: exportSettings(),
     env: envForBackup(env),
   };
   const salt = crypto.randomBytes(16);
@@ -131,18 +130,31 @@ export async function openBackup(text, passphrase) {
     const v = payload.env?.[k];
     if (typeof v === 'string' && ENV_VALUE_RE.test(v)) env[k] = v;
   }
-  return { createdAt: payload.createdAt, servers: payload.servers, env };
+  return {
+    createdAt: payload.createdAt,
+    servers: payload.servers,
+    notifications: payload.notifications,
+    env,
+  };
 }
 
 /** Sostituisce le sedi con quelle del backup e ricomincia i controlli. */
+/** Applica sedi e notifiche del backup. Tutto viene controllato prima di cambiare qualcosa. */
+export function applyBackup(backup) {
+  try {
+    const notifications = backup.notifications ? validateImportedSettings(backup.notifications) : null;
+    const count = replaceServers(backup.servers);
+    if (notifications) saveSettings(notifications);
+    return count;
+  } catch (err) {
+    throw new BackupError(`Backup non valido: ${err.message}`, { cause: err });
+  }
+}
+
+/** Ripristino dal pannello: applica il backup e ricomincia i controlli. */
 export function restoreServers(backup) {
   const before = listServers().map((s) => s.id);
-  let count;
-  try {
-    count = replaceServers(backup.servers);
-  } catch (err) {
-    throw new BackupError(`Backup non valido: ${err.message}`);
-  }
+  const count = applyBackup(backup);
   const after = new Set(backup.servers.map((s) => s.id));
   for (const id of before) {
     forget(id);

@@ -53,10 +53,4 @@ export const config = {
     passphrase: env.BACKUP_PASSPHRASE || '',
     keep: Math.max(1, num(env.BACKUP_KEEP, 14)),
   },
-
-  notify: {
-    webhookUrl: env.NOTIFY_WEBHOOK_URL || '',
-    telegramToken: env.TELEGRAM_BOT_TOKEN || '',
-    telegramChatId: env.TELEGRAM_CHAT_ID || '',
-  },
 };

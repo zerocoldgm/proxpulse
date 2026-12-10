@@ -7,8 +7,7 @@
  *   node server/cli/backup.js restore FILE      sostituisce le sedi e stampa le righe per .env
  */
 import fs from 'node:fs';
-import { BackupError, createBackup, openBackup } from '../core/backup.js';
-import { replaceServers } from '../core/servers.js';
+import { BackupError, applyBackup, createBackup, openBackup } from '../core/backup.js';
 import { readStdinLine } from './stdin.js';
 
 const [command, file] = process.argv.slice(2);
@@ -20,7 +19,7 @@ async function main() {
   }
   if (command === 'restore' && file) {
     const backup = await openBackup(fs.readFileSync(file, 'utf8'), await readStdinLine());
-    const count = replaceServers(backup.servers);
+    const count = applyBackup(backup);
     console.error(`Ripristinate ${count} sedi dal backup del ${backup.createdAt}`);
     for (const [k, v] of Object.entries(backup.env)) console.log(`${k}=${v}`);
     return;

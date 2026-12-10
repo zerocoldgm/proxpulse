@@ -12,6 +12,7 @@ const { config } = await import('../config.js');
 const servers = await import('./servers.js');
 const { _resetKeyForTests } = await import('../security/crypto.js');
 const backup = await import('./backup.js');
+const notifySettings = await import('../notify/settings.js');
 
 const PASS = 'Passphrase-Backup-Molto-Robusta-1';
 
@@ -21,6 +22,7 @@ function moveToNewServer() {
   config.appSecret = 'b'.repeat(64);
   _resetKeyForTests();
   servers._resetForTests();
+  notifySettings._resetForTests();
 }
 
 test('backup e ripristino su un altro server: gli agent restano collegati', async () => {
@@ -37,18 +39,23 @@ test('backup e ripristino su un altro server: gli agent restano collegati', asyn
     enabled: true,
   });
 
+  const tgToken = '123456:BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB';
+  notifySettings.saveSettings(
+    notifySettings.validateSettings({ telegram: { enabled: true, token: tgToken, chatId: '42' } }).value,
+  );
   const text = await backup.createBackup(PASS, {
-    env: { DOMAIN: 'pp.example.it', TELEGRAM_CHAT_ID: '123', APP_SECRET: 'non-va-nel-backup' },
+    env: { DOMAIN: 'pp.example.it', POLL_INTERVAL: '60', APP_SECRET: 'non-va-nel-backup' },
   });
   assert.ok(!text.includes(token), 'il token non deve comparire in chiaro nel file');
-  assert.ok(!text.includes('segreto-proxmox'));
+  assert.ok(!text.includes('segreto-proxmox') && !text.includes(tgToken));
 
   moveToNewServer();
   assert.equal(servers.listServers().length, 0);
 
   const opened = await backup.openBackup(text, PASS);
-  assert.deepEqual(opened.env, { DOMAIN: 'pp.example.it', TELEGRAM_CHAT_ID: '123' });
-  assert.equal(servers.replaceServers(opened.servers), 2);
+  assert.deepEqual(opened.env, { DOMAIN: 'pp.example.it', POLL_INTERVAL: '60' });
+  assert.equal(backup.applyBackup(opened), 2);
+  assert.equal(notifySettings.getSettings().telegram.token, tgToken, 'notifiche ripristinate');
 
   assert.equal(servers.findServerByAgentToken(token)?.id, site.id);
   assert.equal(servers.getServerWithSecret(direct.id).tokenSecret, 'segreto-proxmox');

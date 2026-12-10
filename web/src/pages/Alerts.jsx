@@ -19,7 +19,7 @@ export default function Alerts() {
   if (!data) return <p className="text-sm text-muted">Caricamento…</p>;
   return (
     <>
-      <PageHeader title="Avvisi" subtitle="Problemi attivi e storico degli eventi dall'avvio del servizio" />
+      <PageHeader title="Avvisi" subtitle="Problemi attivi e storico degli ultimi 500 eventi" />
       <Card className="mb-6">
         <CardHeader icon={BellRing} title="Problemi attivi" subtitle={`${data.active.length} attivi`} />
         <IssueList issues={data.active} />
