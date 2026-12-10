@@ -86,6 +86,27 @@ test('presa in carico: il problema resta aperto ma senza promemoria', () => {
   assert.equal(selectEvents(alerts.trackIssues(SITE, []), RULES).length, 1);
 });
 
+test("riepilogo sedi: problemi con stato dell'avviso, anche quelli non verificabili da offline", () => {
+  alerts._resetForTests({ clear: true });
+  const [open] = alerts.trackIssues(SITE, [DISK]);
+  alerts.acknowledge(open.key);
+  const [disk] = alerts.withAlertState(SITE.id, [DISK]);
+  assert.equal(disk.key, open.key);
+  assert.ok(disk.firstSeen && disk.ackedAt);
+  assert.equal(disk.unverified, undefined);
+  // sede offline: il disco guasto resta nell'elenco come ultimo stato noto
+  alerts.trackIssues(SITE, [OFFLINE], { unseen: (e) => e.id !== 'offline' });
+  const list = alerts.withAlertState(SITE.id, [OFFLINE]);
+  assert.deepEqual(
+    list.map((i) => [i.message, Boolean(i.unverified)]),
+    [
+      ['Sede offline', false],
+      ['Disco guasto: /dev/sdb', true],
+    ],
+  );
+  assert.deepEqual(alerts.withAlertState('altra-sede', []), []);
+});
+
 /* ---------------- Controllo esterno ---------------- */
 
 test('controllo esterno: una chiamata al minuto, errori registrati', async (t) => {

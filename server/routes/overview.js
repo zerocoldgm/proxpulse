@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { listServers } from '../core/servers.js';
 import { getSnapshot } from '../core/poller.js';
-import { getActiveIssues, getHistory, acknowledge } from '../core/alerts.js';
+import { getActiveIssues, getHistory, acknowledge, withAlertState } from '../core/alerts.js';
 import { getMaintenance } from '../core/maintenance.js';
 import { SEVERITY } from '../core/health.js';
 import { summarize } from '../core/summary.js';
@@ -41,7 +41,11 @@ export function overviewRoutes() {
       pollIntervalSec: config.pollIntervalSec,
       thresholds: config.thresholds,
       summary: summarize(snaps.filter((s) => !s.pending)),
-      servers: snaps.map((s) => ({ ...s, maintenanceUntil: maintenance[s.id]?.until || null })),
+      servers: snaps.map((s) => ({
+        ...s,
+        issues: s.pending ? s.issues : withAlertState(s.id, s.issues),
+        maintenanceUntil: maintenance[s.id]?.until || null,
+      })),
       issues: getActiveIssues().sort(bySeverity),
     });
   });

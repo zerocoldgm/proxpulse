@@ -139,6 +139,27 @@ export function releaseMaintenance(isMuted, now = new Date()) {
   return record(events);
 }
 
+/**
+ * Problemi attuali di un server con lo stato del relativo avviso (da quando è aperto, presa in carico),
+ * più quelli ancora aperti che ora non si possono verificare (sede offline, nodo spento): `unverified`.
+ */
+export function withAlertState(serverId, issues = []) {
+  load();
+  const keys = new Set();
+  const out = issues.map((issue) => {
+    const key = issueKey(serverId, issue);
+    keys.add(key);
+    const a = active.get(key);
+    return a ? { ...issue, key, firstSeen: a.firstSeen, ackedAt: a.ackedAt } : issue;
+  });
+  for (const a of active.values()) {
+    if (a.serverId !== serverId || keys.has(a.key)) continue;
+    const { severity, category, message, node, key, firstSeen, ackedAt } = a;
+    out.push({ severity, category, message, node, key, firstSeen, ackedAt, unverified: true });
+  }
+  return out;
+}
+
 /** Presa in carico: il problema resta aperto ma non manda promemoria. Restituisce false se non esiste. */
 export function acknowledge(key, on = true, now = new Date()) {
   load();

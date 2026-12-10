@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   Server,
@@ -27,6 +28,7 @@ import {
   tone,
 } from '../components/ui.jsx';
 import { IssueList, diskStatus, poolStatus } from '../components/health.jsx';
+import { ProblemServers, hasProblems } from '../components/ProblemServers.jsx';
 import { bytes, pct, ago, STATUS_LABEL } from '../format.js';
 
 function ServerCard({ s, thresholds }) {
@@ -226,13 +228,51 @@ function Meter({ label, value, hint }) {
   );
 }
 
+const FILTER_KEY = 'pp.dashboard.filter';
+
+/** Filtro della griglia delle sedi, ricordato nel browser. */
+function useSitesFilter() {
+  const [value, setValue] = useState(() =>
+    localStorage.getItem(FILTER_KEY) === 'problems' ? 'problems' : 'all',
+  );
+  const set = (v) => {
+    localStorage.setItem(FILTER_KEY, v);
+    setValue(v);
+  };
+  return [value, set];
+}
+
+function FilterTabs({ value, onChange, total, problems }) {
+  const tab = (id, label) => (
+    <button
+      type="button"
+      onClick={() => onChange(id)}
+      aria-pressed={value === id}
+      className={`rounded-md px-2.5 py-1 text-xs transition ${
+        value === id ? 'bg-surface-3 font-medium text-fg' : 'text-muted hover:text-fg'
+      }`}
+    >
+      {label}
+    </button>
+  );
+  return (
+    <div className="flex rounded-lg border border-line bg-surface p-0.5">
+      {tab('all', `Tutte (${total})`)}
+      {tab('problems', `Con problemi (${problems})`)}
+    </div>
+  );
+}
+
 export default function Dashboard() {
   const { overview, error } = useData();
   const nav = useNavigate();
+  const [filter, setFilter] = useSitesFilter();
   if (!overview) return <p className="text-sm text-muted">{error || 'Caricamento…'}</p>;
   const { summary, servers, issues, thresholds } = overview;
   const active = issues.filter((i) => i.severity !== 'info');
   const critical = active.filter((i) => i.severity === 'critical' || i.severity === 'offline');
+  const withProblems = servers.filter(hasProblems);
+  const shown = filter === 'problems' ? withProblems : servers;
 
   const overall =
     summary.servers.offline || summary.servers.critical
@@ -354,19 +394,37 @@ export default function Dashboard() {
         />
       </div>
 
+      <ProblemServers servers={servers} />
+
       <div className="grid gap-6 xl:grid-cols-3">
         <div className="xl:col-span-2">
-          <div className="mb-3 flex items-center justify-between">
-            <h2 className="text-sm font-semibold">Sedi</h2>
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <h2 className="text-sm font-semibold">Sedi</h2>
+              <FilterTabs
+                value={filter}
+                onChange={setFilter}
+                total={servers.length}
+                problems={withProblems.length}
+              />
+            </div>
             <Link to="/settings" className="text-xs text-muted hover:text-accent">
               Gestisci →
             </Link>
           </div>
-          <div className="grid gap-4 md:grid-cols-2">
-            {servers.map((s) => (
-              <ServerCard key={s.id} s={s} thresholds={thresholds} />
-            ))}
-          </div>
+          {shown.length ? (
+            <div className="grid gap-4 md:grid-cols-2">
+              {shown.map((s) => (
+                <ServerCard key={s.id} s={s} thresholds={thresholds} />
+              ))}
+            </div>
+          ) : (
+            <Card>
+              <Empty icon={Server} title="Nessuna sede con problemi">
+                Tutte le sedi collegate funzionano correttamente.
+              </Empty>
+            </Card>
+          )}
         </div>
         <div>
           <Card className="xl:sticky xl:top-20">

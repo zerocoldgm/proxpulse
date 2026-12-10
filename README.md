@@ -3,6 +3,7 @@
 Monitoraggio centralizzato di **Proxmox VE** e **Proxmox Backup Server** installati in **sedi diverse**, da un unico pannello web.
 
 - 🟢 **Sedi e nodi attivi/inattivi**: se una sede smette di inviare dati (server spento o internet assente) lo vedi subito
+- 🚨 **Riepilogo delle sole sedi con problemi** in panoramica: per ognuna lo stato e i problemi principali, dal più grave; la griglia delle sedi si può filtrare su "Con problemi"
 - 💽 **Salute dei dischi**: stato SMART (PASSED / FAILED) di ogni disco, modello, seriale, usura di SSD/NVMe
 - 🧱 **RAID ZFS**: stato di ogni pool (ONLINE / DEGRADED / FAULTED) e di **ogni singolo disco**, con errori read/write/checksum. Se un disco si rompe vedi esattamente quale (nome e seriale)
 - 🎛️ **RAID hardware e mdadm**: Dell PERC, Broadcom/LSI MegaRAID, HPE Smart Array, Adaptec/Microchip, RAID software Linux. Stato di controller, batteria/cache, array (Ottimale / Degradato / In ricostruzione) e di ogni disco con slot e seriale

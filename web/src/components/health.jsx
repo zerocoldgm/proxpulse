@@ -266,7 +266,7 @@ export function PoolCard({ pool, serverName, serverId }) {
   );
 }
 
-const SEV_ICON = {
+export const SEV_ICON = {
   critical: CircleAlert,
   warning: AlertTriangle,
   offline: PowerOff,
