@@ -1,0 +1,40 @@
+import { test, expect, card, sidebarSites } from './fixtures.js';
+
+test.beforeEach(async ({ page }) => {
+  await page.goto('/');
+  await sidebarSites(page)
+    .getByRole('link', { name: /Cluster produzione/ })
+    .click();
+  await expect(card(page, 'Problemi rilevati')).toBeVisible();
+});
+
+test('backup delle VM/CT: escludere e ricontrollare una macchina', async ({ page }) => {
+  const backups = card(page, 'Backup delle VM/CT');
+  const row = backups.getByRole('row').filter({ hasText: 'web03' });
+  await expect(row).toContainText('Nessun job');
+
+  await row.getByRole('button', { name: 'Escludi' }).click();
+  await expect(row).toContainText('Escluso');
+  await row.getByRole('button', { name: 'Controlla' }).click();
+  await expect(row).toContainText('Nessun job');
+
+  await backups.getByRole('button', { name: /Mostra tutte le \d+ VM\/CT/ }).click();
+  expect(await backups.getByRole('row').count()).toBeGreaterThan(10);
+});
+
+test('grafici di andamento: tooltip, periodo e tabella', async ({ page }) => {
+  const trends = card(page, 'Andamento e previsioni');
+  const chart = trends.getByRole('img').first();
+  await chart.scrollIntoViewIfNeeded();
+  await expect(chart).toBeVisible();
+
+  const box = await chart.boundingBox();
+  await page.mouse.move(box.x + box.width * 0.6, box.y + box.height / 2);
+  await expect(trends.getByText(/% · .+ di /).first()).toBeVisible();
+
+  await trends.getByRole('button', { name: '1 anno' }).click();
+  await expect(trends.getByRole('button', { name: '1 anno' })).toHaveAttribute('aria-pressed', 'true');
+
+  await trends.getByRole('button', { name: /Tabella/ }).click();
+  await expect(trends.getByRole('table').first()).toBeVisible();
+});

@@ -256,6 +256,11 @@ Il file è cifrato (AES-256-GCM, chiave derivata dalla passphrase con scrypt): s
 - Conserva la **passphrase dei backup** (`BACKUP_PASSPHRASE`) in un posto sicuro, separata dai file: senza non si ripristina.
   In più puoi attivare i *Backups* di Hetzner sulla VPS.
 
+**Se un file dei dati si danneggia** (disco pieno, guasto della VPS) ProxPulse non riparte "vuoto" sovrascrivendolo:
+si ferma e nel log (`docker compose logs proxpulse`) indica quale file non riesce a leggere. Ripristina l'ultimo backup
+(`bash deploy/install-vps.sh --restore FILE.ppbak`) e riavvia. Dopo un aggiornamento che cambia il formato dei dati,
+il file com'era prima resta accanto con estensione `.v<N>.bak`.
+
 ### Passare a un nuovo server
 
 1. Scarica un backup dal pannello (o prendi l'ultimo automatico) e copialo sulla nuova VPS:
@@ -333,7 +338,12 @@ npm install
 npm run dev:demo   # dati simulati, nessun server reale necessario → http://localhost:5173
 npm test           # test (agent, parser RAID, sicurezza, finto server Proxmox HTTPS)
 npm run lint       # ESLint + Prettier
+npm run typecheck  # controllo dei tipi (TypeScript sui file con // @ts-check)
+npm run build && npm run e2e   # test dell'interfaccia nel browser (Playwright) sulla demo
 ```
+
+Per i test dell'interfaccia serve Chromium: la prima volta `npx playwright install chromium`.
+Partono da una copia nuova dei dati demo ogni volta e non toccano `data/`. La CI esegue tutto a ogni push.
 
 Stack: Node.js 22 + Express 5, React 19 + Vite + Tailwind CSS 4, agent in bash. Nessun database: i dati stanno in `data/`.
 
@@ -341,11 +351,15 @@ Stack: Node.js 22 + Express 5, React 19 + Vite + Tailwind CSS 4, agent in bash. 
 server/
   agent/        ricezione e lettura dei dati inviati dagli agent, parser RAID, script dell'agent
   collectors/   lettura dei dati Proxmox (dalle API o dai report degli agent)
-  core/         sedi e server, ciclo di controllo, valutazione della salute, avvisi, backup
+  core/         sedi e server, ciclo di controllo, valutazione della salute, avvisi, backup;
+                lifecycle.js: cosa ripulire quando un server viene eliminato o sostituito
+  lib/          store.js: tutti i file di data/ (formato con versione, migrazioni, scrittura atomica)
   notify/       notifiche: impostazioni, email, Telegram, webhook
   security/     password, sessioni, limiti tentativi, intestazioni HTTP, cifratura
   routes/       API HTTP
+shared/         regole comuni a server e interfaccia: gravità e ordinamento, nomi, etichette, tipi
 web/src/        interfaccia React
+e2e/            test dell'interfaccia (Playwright)
 deploy/         installazione e aggiornamento su VPS, configurazione Caddy
 ```
 

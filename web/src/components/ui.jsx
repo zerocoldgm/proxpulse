@@ -1,3 +1,4 @@
+import { createContext, useContext, useId } from 'react';
 import { Wrench } from 'lucide-react';
 import { STATUS_LABEL, until } from '../format.js';
 
@@ -35,21 +36,30 @@ export function StatusBadge({ status, label, className = '' }) {
   );
 }
 
+/** Id del titolo della scheda: la scheda è una sezione con quel nome (lettori di schermo, test). */
+const CardTitle = createContext(undefined);
+
 export function Card({ className = '', children, ...rest }) {
+  const titleId = useId();
   return (
-    <div className={`card ${className}`} {...rest}>
-      {children}
-    </div>
+    <CardTitle.Provider value={titleId}>
+      <section className={`card ${className}`} aria-labelledby={titleId} {...rest}>
+        {children}
+      </section>
+    </CardTitle.Provider>
   );
 }
 
 export function CardHeader({ icon: Icon, title, subtitle, right }) {
+  const titleId = useContext(CardTitle);
   return (
     <div className="flex items-center justify-between gap-3 border-b border-line px-5 py-3.5">
       <div className="flex min-w-0 items-center gap-2.5">
         {Icon && <Icon className="h-4 w-4 shrink-0 text-muted" />}
         <div className="min-w-0">
-          <h3 className="truncate text-sm font-semibold">{title}</h3>
+          <h3 id={titleId} className="truncate text-sm font-semibold">
+            {title}
+          </h3>
           {subtitle && <p className="truncate text-xs text-muted">{subtitle}</p>}
         </div>
       </div>

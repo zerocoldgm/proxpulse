@@ -409,10 +409,12 @@ export default function Dashboard() {
       <ProblemServers servers={servers} />
       <FillingUp servers={servers} />
 
-      <section>
+      <section aria-labelledby="dashboard-sites">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <h2 className="text-sm font-semibold">Sedi</h2>
+            <h2 id="dashboard-sites" className="text-sm font-semibold">
+              Sedi
+            </h2>
             <FilterTabs
               value={filter}
               onChange={setFilter}

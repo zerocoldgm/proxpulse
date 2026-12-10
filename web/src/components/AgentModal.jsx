@@ -121,10 +121,17 @@ export default function AgentModal({ server, onClose }) {
   return (
     <div className="fixed inset-0 z-50 flex justify-end">
       <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={onClose} />
-      <div className="relative flex h-full w-full max-w-2xl flex-col border-l border-line bg-surface shadow-2xl">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="agent-modal-title"
+        className="relative flex h-full w-full max-w-2xl flex-col border-l border-line bg-surface shadow-2xl"
+      >
         <div className="flex items-center justify-between border-b border-line px-6 py-4">
           <div>
-            <h2 className="font-semibold">{isAgent ? 'Collega il server' : 'Agent RAID hardware'}</h2>
+            <h2 id="agent-modal-title" className="font-semibold">
+              {isAgent ? 'Collega il server' : 'Agent RAID hardware'}
+            </h2>
             <p className="text-xs text-muted">{fullName(server)}</p>
           </div>
           <button type="button" onClick={onClose} className="btn-ghost px-2" aria-label="Chiudi">

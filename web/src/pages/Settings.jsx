@@ -117,10 +117,15 @@ function ServerForm({ initial, sites, onClose, onSaved }) {
       <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={onClose} />
       <form
         onSubmit={save}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="server-form-title"
         className="relative flex h-full w-full max-w-lg flex-col border-l border-line bg-surface shadow-2xl"
       >
         <div className="flex items-center justify-between border-b border-line px-6 py-4">
-          <h2 className="font-semibold">{editing ? `Modifica ${initial.name}` : 'Aggiungi un server'}</h2>
+          <h2 id="server-form-title" className="font-semibold">
+            {editing ? `Modifica ${initial.name}` : 'Aggiungi un server'}
+          </h2>
           <button type="button" onClick={onClose} className="btn-ghost px-2" aria-label="Chiudi">
             <X className="h-4 w-4" />
           </button>

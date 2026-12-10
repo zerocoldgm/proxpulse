@@ -20,4 +20,6 @@ jobs:
       - run: shellcheck -S warning server/agent/scripts/*.sh deploy/*.sh
       - run: npm test
       - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - run: npm run e2e
       - run: npm audit --omit=dev --audit-level=high

@@ -70,9 +70,9 @@ export default function Layout({ onLogout, demo }) {
         <NavItem to="/backup" icon={DatabaseBackup} label="Backup" />
       </nav>
       <div className="mt-6 px-5 text-[11px] font-medium uppercase tracking-wider text-faint">Sedi</div>
-      <div className="mt-2 flex-1 space-y-3 overflow-y-auto px-3 pb-3">
+      <nav aria-label="Sedi" className="mt-2 flex-1 space-y-3 overflow-y-auto px-3 pb-3">
         {groupBySite(servers).map((g) => (
-          <div key={g.name}>
+          <div key={g.name} role="group" aria-label={g.name}>
             <div className="flex items-center gap-2 px-3 py-1 text-xs font-medium text-fg/80">
               <StatusDot status={g.status} size="h-2 w-2" pulse={false} />
               <span className="truncate">{g.name}</span>
@@ -95,7 +95,7 @@ export default function Layout({ onLogout, demo }) {
           </div>
         ))}
         {!servers.length && <p className="px-3 py-1 text-xs text-faint">Nessuna sede configurata</p>}
-      </div>
+      </nav>
       <div className="border-t border-line p-3">
         {demo && (
           <div className="mb-2 flex items-center gap-2 rounded-lg border border-info/25 bg-info/10 px-3 py-2 text-xs text-info">

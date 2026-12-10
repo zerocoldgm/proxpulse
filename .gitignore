@@ -7,3 +7,5 @@ data-demo/
 .DS_Store
 backups/
 *.ppbak
+test-results/
+playwright-report/
