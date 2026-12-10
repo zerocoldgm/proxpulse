@@ -1,7 +1,6 @@
+// @ts-check
 import { config } from '../config.js';
-
-/** Severità in ordine crescente. */
-export const SEVERITY = { ok: 0, info: 1, warning: 2, critical: 3, offline: 4 };
+import { isWorse } from '../../shared/severity.js';
 
 const POOL_OK = new Set(['ONLINE']);
 const POOL_CRIT = new Set(['FAULTED', 'UNAVAIL', 'SUSPENDED', 'REMOVED']);
@@ -183,8 +182,8 @@ export function evaluate(snapshot) {
 
   for (const w of snapshot.warnings || []) add('info', 'collector', w);
 
-  const worst = issues.reduce((m, i) => Math.max(m, SEVERITY[i.severity]), 0);
-  const status = worst >= SEVERITY.critical ? 'critical' : worst >= SEVERITY.warning ? 'warning' : 'ok';
+  const worst = issues.reduce((w, i) => (isWorse(i.severity, w) ? i.severity : w), 'ok');
+  const status = worst === 'critical' || worst === 'warning' ? worst : 'ok';
   return { status, issues };
 }
 

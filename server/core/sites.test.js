@@ -10,6 +10,7 @@ process.env.APP_SECRET = 'e'.repeat(64);
 const servers = await import('./servers.js');
 const alerts = await import('./alerts.js');
 const reports = await import('../agent/reports.js');
+const { fullName } = await import('../../shared/servers.js');
 const { parseAgentReport } = await import('../agent/report.js');
 
 const report = (node, product, nodes) =>
@@ -31,8 +32,8 @@ test('sedi: più server nella stessa sede, nome normalizzato, rinomina e backup'
   assert.equal(cluster.site, 'Milano');
   assert.equal(backup.site, 'Milano', 'stessa sede anche scritta in minuscolo');
   assert.equal(loose.site, undefined);
-  assert.equal(servers.fullName(backup), 'Milano · Backup');
-  assert.equal(servers.fullName(loose), 'Vecchio server');
+  assert.equal(fullName(backup), 'Milano · Backup');
+  assert.equal(fullName(loose), 'Vecchio server');
 
   // modifica senza il campo sede: resta dov'era; con il campo vuoto: esce dalla sede
   const keep = servers.validateServer({ name: 'Cluster 1' }, cluster).value;

@@ -3,12 +3,10 @@ import { listServers } from '../core/servers.js';
 import { getSnapshot } from '../core/poller.js';
 import { getActiveIssues, getHistory, acknowledge, withAlertState } from '../core/alerts.js';
 import { getMaintenance } from '../core/maintenance.js';
-import { SEVERITY } from '../core/health.js';
+import { bySeverity } from '../../shared/severity.js';
 import { summarize } from '../core/summary.js';
 import { getHwRaid } from '../agent/reports.js';
 import { config } from '../config.js';
-
-const bySeverity = (a, b) => SEVERITY[b.severity] - SEVERITY[a.severity];
 
 /** Server non ancora controllato (appena aggiunto o disattivato). */
 const placeholder = (s) => ({

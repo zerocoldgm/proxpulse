@@ -4,13 +4,12 @@ import { Card, CardHeader, StatusBadge, TypeBadge, MaintenanceBadge, tone } from
 import { SEV_ICON } from './health.jsx';
 import { ago } from '../format.js';
 import { groupBySite } from '../sites.js';
+import { bySeverity, isProblem } from '../../../shared/severity.js';
 
-const STATUS_ORDER = { offline: 0, critical: 1, warning: 2 };
-const RANK = { offline: 3, critical: 2, warning: 1 };
 const MAX_ISSUES = 3;
 
 /** Server collegato (non in attesa del primo controllo, non disattivato) con problemi. */
-export const hasProblems = (s) => s.status in STATUS_ORDER;
+export const hasProblems = (s) => isProblem(s.status);
 
 const countText = (issues) => {
   const n = (sev) => issues.filter((i) => i.severity === sev).length;
@@ -24,8 +23,8 @@ const countText = (issues) => {
 
 function ProblemRow({ s }) {
   const issues = s.issues
-    .filter((i) => i.severity in RANK)
-    .sort((a, b) => RANK[b.severity] - RANK[a.severity] || Boolean(a.unverified) - Boolean(b.unverified));
+    .filter((i) => isProblem(i.severity))
+    .sort((a, b) => bySeverity(a, b) || Boolean(a.unverified) - Boolean(b.unverified));
   const shown = issues.slice(0, MAX_ISSUES);
   const more = issues.length - shown.length;
 
@@ -100,14 +99,10 @@ export function ProblemServers({ servers }) {
   const bad = sites
     .map((g) => ({
       ...g,
-      bad: g.servers
-        .filter(hasProblems)
-        .sort((a, b) => STATUS_ORDER[a.status] - STATUS_ORDER[b.status] || a.name.localeCompare(b.name)),
+      bad: g.servers.filter(hasProblems).sort((a, b) => bySeverity(a, b) || a.name.localeCompare(b.name)),
     }))
     .filter((g) => g.bad.length)
-    .sort(
-      (a, b) => STATUS_ORDER[a.bad[0].status] - STATUS_ORDER[b.bad[0].status] || a.name.localeCompare(b.name),
-    );
+    .sort((a, b) => bySeverity(a.bad[0], b.bad[0]) || a.name.localeCompare(b.name));
   const badServers = bad.reduce((n, g) => n + g.bad.length, 0);
 
   return (

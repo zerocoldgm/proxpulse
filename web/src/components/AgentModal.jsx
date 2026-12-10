@@ -3,7 +3,7 @@ import { X, Copy, Check, Terminal, RotateCcw, Trash2, Loader2, CircleCheck, Info
 import { api } from '../api.js';
 import { StatusBadge } from './ui.jsx';
 import { ago } from '../format.js';
-import { serverLabel } from '../sites.js';
+import { fullName } from '../../../shared/servers.js';
 
 const URL_KEY = 'pp_agent_url';
 
@@ -125,7 +125,7 @@ export default function AgentModal({ server, onClose }) {
         <div className="flex items-center justify-between border-b border-line px-6 py-4">
           <div>
             <h2 className="font-semibold">{isAgent ? 'Collega il server' : 'Agent RAID hardware'}</h2>
-            <p className="text-xs text-muted">{serverLabel(server)}</p>
+            <p className="text-xs text-muted">{fullName(server)}</p>
           </div>
           <button type="button" onClick={onClose} className="btn-ghost px-2" aria-label="Chiudi">
             <X className="h-4 w-4" />

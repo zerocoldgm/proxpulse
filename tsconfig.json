@@ -1,0 +1,19 @@
+{
+  // Controllo dei tipi sui file JavaScript che iniziano con // @ts-check (tipi in JSDoc).
+  // Nessun file viene generato: npm run typecheck
+  "compilerOptions": {
+    "allowJs": true,
+    "checkJs": false,
+    "noEmit": true,
+    "strict": true,
+    "noImplicitAny": false,
+    "target": "es2023",
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    "types": ["node"],
+    "skipLibCheck": true,
+    "jsx": "preserve"
+  },
+  "include": ["shared/**/*.js", "server/**/*.js", "web/src/**/*.js"],
+  "exclude": ["server/**/*.test.js"]
+}

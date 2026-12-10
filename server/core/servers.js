@@ -40,9 +40,6 @@ const str = (v) => (typeof v === 'string' ? v.trim() : '');
 const SITE_MAX = 60;
 export const cleanSite = (v) => str(v).replace(/\s+/g, ' ').slice(0, SITE_MAX);
 
-/** Nome completo per avvisi e notifiche: "Milano · Cluster". */
-export const fullName = (s) => (s.site ? `${s.site} · ${s.name}` : s.name);
-
 /**
  * Valida i dati inviati dal form. Con `existing` (modifica) i campi assenti restano invariati.
  * Restituisce { errors, value } con solo i campi ammessi.
@@ -308,4 +305,3 @@ export function replaceServers(list) {
   doc.set(next);
   return next.length;
 }
-

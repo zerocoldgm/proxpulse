@@ -258,4 +258,3 @@ export async function copyOffsite({ name, content, isBackupFile, now = new Date(
 export function clearDisabledIssues(value = getOffsite()) {
   for (const dest of DESTINATIONS) if (!value[dest].enabled) setSystemIssue(`offsite-${dest}`, null);
 }
-

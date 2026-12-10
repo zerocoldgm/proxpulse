@@ -162,4 +162,3 @@ export function validateImportedSettings(input) {
   if (errors.length) throw new Error(`notifiche: ${errors.join(', ')}`);
   return value;
 }
-

@@ -1,4 +1,5 @@
 import { config } from '../config.js';
+import { bySeverity } from '../../shared/severity.js';
 
 /** Testo delle notifiche: oggetto breve e un blocco per ogni evento, dal più grave. */
 const LABEL = {
@@ -6,7 +7,6 @@ const LABEL = {
   critical: '🔴 CRITICO',
   warning: '🟠 ATTENZIONE',
 };
-const ORDER = { offline: 0, critical: 1, warning: 2 };
 const icon = (severity) => (LABEL[severity] || '⚠️').split(' ')[0];
 const KIND_ORDER = { open: 0, reminder: 1, resolved: 2 };
 
@@ -48,9 +48,7 @@ function subjectFor(events) {
 }
 
 export function buildMessage(events, now = Date.now()) {
-  const sorted = [...events].sort(
-    (a, b) => KIND_ORDER[a.kind] - KIND_ORDER[b.kind] || ORDER[a.severity] - ORDER[b.severity],
-  );
+  const sorted = [...events].sort((a, b) => KIND_ORDER[a.kind] - KIND_ORDER[b.kind] || bySeverity(a, b));
   const text = (e) =>
     e.kind === 'resolved' && e.id === 'offline' ? 'Di nuovo online: i dati arrivano regolarmente' : e.message;
   const blocks = sorted.map((e) => [headline(e), text(e), details(e, now)].join('\n'));

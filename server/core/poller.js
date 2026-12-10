@@ -1,5 +1,6 @@
 import { config } from '../config.js';
-import { listServersWithSecrets, getServerWithSecret, fullName } from './servers.js';
+import { listServersWithSecrets, getServerWithSecret } from './servers.js';
+import { fullName } from '../../shared/servers.js';
 import { evaluate } from './health.js';
 import { notify } from '../notify/index.js';
 import { reminderHours } from '../notify/settings.js';

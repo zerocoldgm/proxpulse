@@ -30,7 +30,8 @@ import {
 import { diskStatus, poolStatus } from '../components/health.jsx';
 import { ProblemServers, hasProblems } from '../components/ProblemServers.jsx';
 import { bytes, pct, ago, STATUS_LABEL } from '../format.js';
-import { groupBySite, serverLabel } from '../sites.js';
+import { groupBySite } from '../sites.js';
+import { fullName } from '../../../shared/servers.js';
 
 function ServerCard({ s, thresholds }) {
   const st = s.status;
@@ -190,7 +191,7 @@ function FillingUp({ servers }) {
             <Link to={`/servers/${f.server.id}`} className="block px-5 py-3 hover:bg-surface-2/60">
               <div className="mb-1.5 flex items-baseline justify-between gap-3 text-sm">
                 <span className="min-w-0 truncate">
-                  {f.label} <span className="text-xs text-muted">· {serverLabel(f.server)}</span>
+                  {f.label} <span className="text-xs text-muted">· {fullName(f.server)}</span>
                 </span>
                 <span className={`shrink-0 text-xs ${f.daysToFull <= 14 ? 'text-warn' : 'text-muted'}`}>
                   pieno tra ~{f.daysToFull} giorni

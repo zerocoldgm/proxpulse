@@ -1,5 +1,18 @@
+// @ts-check
 import { config } from '../config.js';
 import { defineDocument } from '../lib/store.js';
+import { isWorse } from '../../shared/severity.js';
+
+/** @typedef {import('../../shared/types.js').Issue} Issue */
+
+/**
+ * Problema aperto, ricordato tra un controllo e l'altro (e tra un riavvio e l'altro).
+ * @typedef {Issue & {
+ *   key: string, serverId: string, server: string,
+ *   firstSeen: string, lastSeen: string, remindedAt: string,
+ *   ackedAt?: string, muted?: boolean,
+ * }} AlertEntry
+ */
 
 /**
  * Problemi attivi e storico degli eventi, salvati in data/alerts.json così un riavvio
@@ -18,7 +31,6 @@ import { defineDocument } from '../lib/store.js';
  */
 const HISTORY_MAX = 500;
 const REMIND = new Set(['critical', 'offline']);
-const RANK = { info: 1, warning: 2, critical: 3, offline: 4 };
 const doc = defineDocument({
   file: 'alerts.json',
   delayMs: 1000,
@@ -57,6 +69,10 @@ function record(events) {
  * Confronta i problemi attuali di un server con quelli noti e restituisce gli eventi.
  * `unseen(problema)` dice se un problema non è verificabile adesso (sede offline, nodo spento):
  * in quel caso resta aperto, invece di risultare "risolto" solo perché non si vede.
+ *
+ * @param {{ id: string, name: string }} server
+ * @param {Issue[]} issues
+ * @param {{ now?: Date, unseen?: (entry: any) => boolean, muted?: boolean }} [options]
  */
 export function trackIssues(server, issues, { now = new Date(), unseen = () => false, muted = false } = {}) {
   load();
@@ -71,7 +87,7 @@ export function trackIssues(server, issues, { now = new Date(), unseen = () => f
     const known = active.get(key);
     if (known) {
       // lo stesso problema è peggiorato (es. backup vecchio da "attenzione" a "critico"): nuovo avviso
-      const worse = RANK[issue.severity] > RANK[known.severity];
+      const worse = isWorse(issue.severity, known.severity);
       Object.assign(known, issue, { lastSeen: at, server: server.name });
       if (worse) {
         known.remindedAt = at;
@@ -79,6 +95,7 @@ export function trackIssues(server, issues, { now = new Date(), unseen = () => f
       }
       continue;
     }
+    /** @type {AlertEntry} */
     const entry = {
       ...issue,
       key,
@@ -104,6 +121,10 @@ export function trackIssues(server, issues, { now = new Date(), unseen = () => f
 /**
  * Problemi critici ancora aperti da più di `hours` ore dall'ultimo avviso (0 = mai).
  * Esclusi quelli presi in carico e quelli delle sedi in manutenzione.
+ *
+ * @param {number} hours
+ * @param {Date} [now]
+ * @param {(serverId: string) => boolean} [isMuted]
  */
 export function dueReminders(hours, now = new Date(), isMuted = () => false) {
   load();

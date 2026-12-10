@@ -1,3 +1,4 @@
+// @ts-check
 import { deleteServer } from './servers.js';
 import { forget } from './poller.js';
 import { endMaintenance } from './maintenance.js';

@@ -1,3 +1,4 @@
+// @ts-check
 import fs from 'node:fs';
 import path from 'node:path';
 import { config } from '../config.js';
@@ -25,7 +26,8 @@ export function readJsonStrict(file) {
   let text;
   try {
     text = fs.readFileSync(file, 'utf8');
-  } catch (err) {
+  } catch (e) {
+    const err = /** @type {NodeJS.ErrnoException} */ (e);
     if (err.code === 'ENOENT') return undefined;
     throw new StoreError(`${path.basename(file)}: impossibile leggerlo (${err.code || err.message})`);
   }
@@ -67,7 +69,8 @@ export function defineDocument({
   let value;
   let loaded = false;
   let dirty = false;
-  let timer = null;
+  /** @type {NodeJS.Timeout | undefined} */
+  let timer;
   const fullPath = () => path.join(config.dataDir, file);
 
   function open() {
@@ -119,7 +122,7 @@ export function defineDocument({
     },
     flush() {
       clearTimeout(timer);
-      timer = null;
+      timer = undefined;
       if (!dirty || !loaded) return;
       writeJsonAtomic(fullPath(), { version, data: encode(value) });
       dirty = false;
@@ -127,7 +130,7 @@ export function defineDocument({
     /** Dimentica il contenuto in memoria (verrà riletto dal disco). */
     reset() {
       clearTimeout(timer);
-      timer = null;
+      timer = undefined;
       value = undefined;
       loaded = false;
       dirty = false;
@@ -152,7 +155,9 @@ export function openDocuments() {
     try {
       doc.get();
     } catch (err) {
-      errors.push(err instanceof StoreError ? err.message : `${doc.file}: ${err.message}`);
+      errors.push(
+        err instanceof StoreError ? err.message : `${doc.file}: ${/** @type {Error} */ (err).message}`,
+      );
     }
   }
   return errors;

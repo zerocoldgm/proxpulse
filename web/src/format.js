@@ -49,26 +49,4 @@ export function until(iso) {
   return `${d.toLocaleDateString('it-IT', { day: '2-digit', month: '2-digit' })} ${time}`;
 }
 
-export const STATUS_LABEL = {
-  ok: 'Operativo',
-  warning: 'Attenzione',
-  critical: 'Critico',
-  offline: 'Offline',
-  pending: 'In verifica',
-  disabled: 'Disattivato',
-};
-
-export const CATEGORY_LABEL = {
-  server: 'Server',
-  node: 'Nodo',
-  cluster: 'Cluster',
-  disk: 'Disco',
-  raid: 'RAID / ZFS',
-  storage: 'Storage',
-  task: 'Backup / Task',
-  collector: 'Raccolta dati',
-  hwraid: 'RAID hardware',
-  agent: 'Agent RAID',
-  proxpulse: 'Backup di ProxPulse',
-  backup: 'Backup VM/CT',
-};
+export { STATUS_LABEL, CATEGORY_LABEL } from '../../shared/labels.js';

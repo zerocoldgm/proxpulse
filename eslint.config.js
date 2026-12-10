@@ -25,6 +25,11 @@ export default [
     languageOptions: { globals: globals.node },
   },
   {
+    // regole usate sia dal server sia dal browser: niente API di Node né del browser
+    files: ['shared/**/*.js'],
+    languageOptions: { globals: {} },
+  },
+  {
     files: ['web/src/**/*.{js,jsx}'],
     languageOptions: {
       globals: globals.browser,

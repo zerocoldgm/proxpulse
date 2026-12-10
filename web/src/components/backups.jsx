@@ -3,6 +3,7 @@ import { ArchiveRestore, EyeOff, Eye } from 'lucide-react';
 import { api } from '../api.js';
 import { ago, dateTime } from '../format.js';
 import { Card, CardHeader, StatusBadge } from './ui.jsx';
+import { severityRank } from '../../../shared/severity.js';
 
 /** Stato del backup di una VM/CT con le soglie della sede. */
 function guestState(g, b, ignored, t, now) {
@@ -14,7 +15,6 @@ function guestState(g, b, ignored, t, now) {
   if (hours >= t.guestBackupWarnHours) return ['warning', 'Vecchio'];
   return ['ok', 'OK'];
 }
-const RANK = { critical: 0, warning: 1, pending: 2, ok: 3, disabled: 4 };
 
 function PveBackups({ server, b, thresholds, now, onChange }) {
   const [showAll, setShowAll] = useState(false);
@@ -22,7 +22,9 @@ function PveBackups({ server, b, thresholds, now, onChange }) {
   const ignored = new Set(server.backupIgnore || []);
   const rows = b.guests
     .map((g) => ({ g, state: guestState(g, b, ignored.has(g.vmid), thresholds, now) }))
-    .sort((x, y) => RANK[x.state[0]] - RANK[y.state[0]] || Number(x.g.vmid) - Number(y.g.vmid));
+    .sort(
+      (x, y) => severityRank(y.state[0]) - severityRank(x.state[0]) || Number(x.g.vmid) - Number(y.g.vmid),
+    );
   const visible = showAll ? rows : rows.filter((r) => r.state[0] !== 'ok');
   const toggle = (vmid, ignore) =>
     api

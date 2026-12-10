@@ -4,7 +4,7 @@ import { HwRaidNode, hwNodeStatus } from '../components/hwraid.jsx';
 import { useData } from '../data.jsx';
 import { Card, CardHeader, PageHeader, StatusDot } from '../components/ui.jsx';
 import { DiskTable, PoolCard, diskStatus, poolStatus } from '../components/health.jsx';
-import { serverLabel } from '../sites.js';
+import { fullName } from '../../../shared/servers.js';
 
 const FILTERS = [
   { id: 'all', label: 'Tutti' },
@@ -22,9 +22,9 @@ export default function Disks() {
     const pools = [];
     const hw = [];
     for (const s of overview?.servers || []) {
-      for (const h of s.hwraid || []) hw.push({ ...h, serverId: s.id, serverName: serverLabel(s) });
-      for (const d of s.disks || []) disks.push({ ...d, serverId: s.id, serverName: serverLabel(s) });
-      for (const p of s.pools || []) pools.push({ ...p, serverId: s.id, serverName: serverLabel(s) });
+      for (const h of s.hwraid || []) hw.push({ ...h, serverId: s.id, serverName: fullName(s) });
+      for (const d of s.disks || []) disks.push({ ...d, serverId: s.id, serverName: fullName(s) });
+      for (const p of s.pools || []) pools.push({ ...p, serverId: s.id, serverName: fullName(s) });
     }
     return { disks, pools, hw };
   }, [overview]);

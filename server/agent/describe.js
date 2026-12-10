@@ -1,4 +1,4 @@
-import { fullName } from '../core/servers.js';
+import { fullName } from '../../shared/servers.js';
 
 /** Testo mostrato nel terminale del nodo dopo l'invio (installazione e `proxpulse-agent test`). */
 export function describeReport(server, r) {

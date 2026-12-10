@@ -1,11 +1,9 @@
+// @ts-check
 /** Raggruppamento dei server per sede (un cluster, un nodo singolo o un Backup Server per voce). */
 
+import { isWorse } from '../../shared/severity.js';
+
 export const NO_SITE = 'Senza sede';
-
-/** Nome completo: "Milano · Cluster". */
-export const serverLabel = (s) => (s.site ? `${s.site} · ${s.name}` : s.name);
-
-const RANK = { critical: 3, warning: 2, pending: 1, ok: 0 };
 
 /**
  * Stato di una sede: offline solo se lo sono tutti i suoi server controllati;
@@ -18,7 +16,7 @@ export function siteStatus(servers) {
   if (checked.length && checked.every((s) => s.status === 'offline')) return 'offline';
   return active.reduce((worst, s) => {
     const st = s.status === 'offline' ? 'critical' : s.status;
-    return (RANK[st] ?? 0) > (RANK[worst] ?? 0) ? st : worst;
+    return isWorse(st, worst) ? st : worst;
   }, 'ok');
 }
 
@@ -35,10 +33,12 @@ export function groupBySite(servers) {
       name,
       unassigned: name === NO_SITE && !list[0].site,
       // prima i Proxmox VE, poi i Backup Server
-      servers: list.sort((a, b) => (a.type === 'pbs') - (b.type === 'pbs') || a.name.localeCompare(b.name)),
+      servers: list.sort(
+        (a, b) => Number(a.type === 'pbs') - Number(b.type === 'pbs') || a.name.localeCompare(b.name),
+      ),
       status: siteStatus(list),
     }))
-    .sort((a, b) => a.unassigned - b.unassigned || a.name.localeCompare(b.name));
+    .sort((a, b) => Number(a.unassigned) - Number(b.unassigned) || a.name.localeCompare(b.name));
 }
 
 /** Nomi delle sedi esistenti, per i suggerimenti nel form. */
