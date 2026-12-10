@@ -11,13 +11,16 @@ import { groupBySite, siteNames } from '../../sites.js';
 import { ServerForm } from './ServerForm.jsx';
 import { ServerTable } from './ServerTable.jsx';
 
+/** @typedef {import('../../../../shared/types.js').Server} Server */
+
 export default function Settings() {
   const { overview, refresh } = useData();
   // l'elenco segue la panoramica: lo stato degli agent resta aggiornato mentre la pagina è aperta
   const { data: servers, error, reload } = useApi('/servers', { refreshOn: overview });
   const [params, setParams] = useSearchParams();
-  const [editing, setEditing] = useState(null);
-  const [agentFor, setAgentFor] = useState(null);
+  // null = form chiuso; {} = nuovo server; { site } = nuovo server in quella sede; un server = modifica
+  const [editing, setEditing] = useState(/** @type {Partial<Server> | null} */ (null));
+  const [agentFor, setAgentFor] = useState(/** @type {Server | null} */ (null));
   const [busy, result, run] = useAction();
 
   // "Modifica" dalla pagina di un server apre direttamente il suo form (?edit=id)

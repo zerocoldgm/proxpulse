@@ -1,9 +1,16 @@
 import { useState } from 'react';
 import { CheckCircle2, Loader2, XCircle } from 'lucide-react';
+import { errorText } from '../api.js';
+
+/**
+ * Esito di un'azione: in corso (`loading`) oppure finita, bene o male (`ok`), con il testo da mostrare.
+ * @typedef {{ ok?: boolean, text?: import('react').ReactNode, loading?: boolean }} Outcome
+ */
 
 /**
  * Esito di un'azione ({ ok, text } oppure { loading: true }): riquadro colorato sotto un form,
  * oppure `inline` accanto a un pulsante.
+ * @param {{ result: Outcome | null, inline?: boolean, pending?: string }} props
  */
 export function ActionResult({ result, inline = false, pending = 'Invio in corso…' }) {
   if (!result) return null;
@@ -36,17 +43,18 @@ export function ActionResult({ result, inline = false, pending = 'Invio in corso
 /**
  * Esegue un'azione di un form mostrando l'esito: `run(fn)` chiama fn, il cui valore è il testo
  * del messaggio di successo; un errore diventa il messaggio di errore. Restituisce [busy, result, run].
+ * @returns {[boolean, Outcome | null, (fn: () => Outcome['text'] | Promise<Outcome['text']>) => Promise<void>]}
  */
 export function useAction() {
   const [busy, setBusy] = useState(false);
-  const [result, setResult] = useState(null);
-  const run = async (fn) => {
+  const [result, setResult] = useState(/** @type {Outcome | null} */ (null));
+  const run = async (/** @type {() => Outcome['text'] | Promise<Outcome['text']>} */ fn) => {
     setBusy(true);
     setResult(null);
     try {
       setResult({ ok: true, text: await fn() });
     } catch (err) {
-      setResult({ ok: false, text: err.message });
+      setResult({ ok: false, text: errorText(err) });
     } finally {
       setBusy(false);
     }

@@ -5,6 +5,14 @@ import { useDialog } from './useDialog.js';
 /**
  * Pannello laterale a tutta altezza (finestra di dialogo): titolo, contenuto che scorre e piede con i pulsanti.
  * Con `onSubmit` il pannello è un form. Si chiude con la X, con Esc o cliccando fuori.
+ * @param {object} props
+ * @param {import('react').ReactNode} props.title
+ * @param {import('react').ReactNode} [props.subtitle]
+ * @param {boolean} [props.wide]
+ * @param {() => void} props.onClose
+ * @param {(e: import('react').FormEvent) => void} [props.onSubmit]
+ * @param {import('react').ReactNode} [props.footer]
+ * @param {import('react').ReactNode} props.children
  */
 export function Drawer({ title, subtitle, wide = false, onClose, onSubmit, footer, children }) {
   const titleId = useId();

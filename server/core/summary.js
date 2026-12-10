@@ -1,4 +1,9 @@
-/** Totali per la panoramica: server, nodi, dischi (Proxmox + RAID hardware), RAID (ZFS + hardware), guest. */
+import { diskProblems, poolStatus } from '../../shared/health.js';
+
+/**
+ * Totali per la panoramica: server, nodi, dischi (Proxmox + RAID hardware), RAID (ZFS + hardware), guest.
+ * Un pool o un array conta tra i problemi con le stesse regole delle altre pagine (shared/health.js).
+ */
 export function summarize(snaps, thresholds) {
   const s = {
     servers: { total: snaps.length, online: 0, offline: 0, warning: 0, critical: 0 },
@@ -19,14 +24,15 @@ export function summarize(snaps, thresholds) {
 
     for (const d of x.disks) {
       s.disks.total++;
-      if (d.health === 'FAILED') s.disks.failed++;
+      const problems = diskProblems(d, thresholds);
+      if (problems.some((p) => p.kind === 'failed')) s.disks.failed++;
       else if (d.health === 'PASSED') s.disks.ok++;
       else s.disks.unknown++;
-      if (d.wearout !== null && d.wearout <= thresholds.wearoutWarn) s.disks.worn++;
+      if (problems.some((p) => p.kind === 'worn')) s.disks.worn++;
     }
     for (const p of x.pools) {
       s.pools.total++;
-      if (p.health === 'ONLINE') s.pools.ok++;
+      if (poolStatus(p) === 'ok') s.pools.ok++;
       else s.pools.degraded++;
     }
     for (const h of x.hwraid || []) {

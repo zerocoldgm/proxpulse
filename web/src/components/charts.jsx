@@ -10,8 +10,9 @@ const H = 150;
 const PAD = { top: 10, right: 10, bottom: 22, left: 34 };
 const DAY = 24 * 3600 * 1000;
 
+/** @returns {[import('react').RefObject<HTMLDivElement | null>, number]} ref da mettere sull'elemento e sua larghezza */
 function useWidth() {
-  const ref = useRef(null);
+  const ref = useRef(/** @type {HTMLDivElement | null} */ (null));
   const [width, setWidth] = useState(0);
   useEffect(() => {
     const el = ref.current;
@@ -46,24 +47,33 @@ function nearest(points, t) {
   return Math.abs(points[lo][0] - t) <= Math.abs(points[hi][0] - t) ? lo : hi;
 }
 
-/**
- * points: [[ms, valore %, ...extra]]; projection: [msFine, valore %] (facoltativa);
- * thresholds: [{ value, label }]; describe(point): testo del dettaglio.
- */
-// Etichetta della soglia sotto la riga quando la serie, sul bordo destro, le passa appena sopra.
+/** Ultimo punto di una serie (mai vuota). */
+const lastOf = (/** @type {number[][]} */ points) => points[points.length - 1];
+
+/** Etichetta della soglia sotto la riga quando la serie, sul bordo destro, le passa appena sopra. */
 function labelBelow(points, projection, value) {
-  const end = projection ? projection[1] : points.at(-1)[1];
+  const end = projection ? projection[1] : lastOf(points)[1];
   return end >= value && end - value < 16;
 }
 
+/**
+ * Grafico di una serie nel tempo, con soglie, proiezione tratteggiata e dettaglio al passaggio.
+ * @param {object} props
+ * @param {number[][]} props.points  [[ms, valore %, ...extra]], almeno un punto
+ * @param {number[] | null} [props.projection]  [msFine, valore %]
+ * @param {{ value: number, label: string }[]} [props.thresholds]
+ * @param {(point: number[]) => string} props.describe  testo del dettaglio di un punto
+ * @param {boolean} [props.hourly]
+ * @param {string} props.label
+ */
 export function TrendChart({ points, projection, thresholds = [], describe, hourly, label }) {
   const [ref, width] = useWidth();
-  const [hover, setHover] = useState(null);
+  const [hover, setHover] = useState(/** @type {number[] | null} */ (null));
   const w = Math.max(width, 200);
   const innerW = w - PAD.left - PAD.right;
   const innerH = H - PAD.top - PAD.bottom;
   const t0 = points[0][0];
-  const tLast = points.at(-1)[0];
+  const tLast = lastOf(points)[0];
   const t1 = projection ? projection[0] : Math.max(tLast, t0 + 1);
   const x = (t) => PAD.left + ((t - t0) / (t1 - t0 || 1)) * innerW;
   const y = (v) => PAD.top + (1 - Math.max(0, Math.min(100, v)) / 100) * innerH;
@@ -148,7 +158,7 @@ export function TrendChart({ points, projection, thresholds = [], describe, hour
           {projection && (
             <line
               x1={x(tLast)}
-              y1={y(points.at(-1)[1])}
+              y1={y(lastOf(points)[1])}
               x2={x(projection[0])}
               y2={y(projection[1])}
               className="stroke-accent"

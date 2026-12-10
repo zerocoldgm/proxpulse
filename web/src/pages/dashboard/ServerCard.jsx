@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom';
 import { Server, Database, ArrowUpRight, CircleAlert } from 'lucide-react';
 import { StatusBadge, Bar, TypeBadge, MaintenanceBadge, tone } from '../../components/ui.jsx';
-import { diskStatus, poolStatus } from '../../components/health.jsx';
+import { diskStatus, poolStatus } from '../../../../shared/health.js';
 import { bytes, pct, ago } from '../../format.js';
 
 export function ServerCard({ s, thresholds }) {
@@ -151,6 +151,7 @@ function Mini({ label, value, status }) {
   );
 }
 
+/** @param {{ label: string, value: number, hint?: string }} props */
 function Meter({ label, value, hint }) {
   return (
     <div>

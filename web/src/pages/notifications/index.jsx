@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { BellRing, History, Mail, Send, SlidersHorizontal, Webhook } from 'lucide-react';
-import { api } from '../../api.js';
+import { api, errorText } from '../../api.js';
 import { Card, CardHeader, Field, PageHeader, Toggle } from '../../components/ui.jsx';
 import { ActionResult } from '../../components/feedback.jsx';
 import { Loading, useApi } from '../../useApi.jsx';
@@ -21,9 +21,11 @@ const REMINDERS = [
 export default function Notifications() {
   // consegne e controllo esterno si aggiornano ogni 10 s; il form resta quello che si sta modificando
   const { data, error, reload } = useApi('/notifications', { refreshMs: 10000 });
-  const [edited, setForm] = useState(null);
+  const [edited, setForm] = useState(/** @type {any} */ (null));
   const [secrets, setSecrets] = useState({ email: '', telegram: '' });
-  const [save, setSave] = useState(null);
+  const [save, setSave] = useState(
+    /** @type {import('../../components/feedback.jsx').Outcome | null} */ (null),
+  );
 
   if (!data) return <Loading error={error} />;
   const form = edited ?? data.settings;
@@ -46,7 +48,7 @@ export default function Notifications() {
       setSecrets({ email: '', telegram: '' });
       setSave({ ok: true, text: 'Impostazioni salvate.' });
     } catch (err) {
-      setSave({ ok: false, text: err.message });
+      setSave({ ok: false, text: errorText(err) });
     }
   };
 

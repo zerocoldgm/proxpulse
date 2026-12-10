@@ -1,0 +1,188 @@
+// @ts-check
+/**
+ * Regole che decidono lo stato di dischi, pool ZFS, storage e backup: un solo posto per il server
+ * (che ne ricava problemi e avvisi, vedi server/core/health.js) e per l'interfaccia (che colora le righe).
+ * Ogni funzione `…Problems` elenca i problemi con gravità e tipo; `…Status` ne dà il riassunto.
+ */
+
+import { isWorse } from './severity.js';
+
+/** @typedef {{ wearoutWarn: number, wearoutCrit: number, storageWarn: number, storageCrit: number, guestBackupWarnHours: number, guestBackupCritHours: number }} Thresholds */
+/** @typedef {{ severity: 'warning' | 'critical', kind: string, [extra: string]: any }} Problem */
+
+const POOL_OK = new Set(['ONLINE']);
+const DEVICE_OK = new Set(['ONLINE', 'AVAIL', 'INUSE', '']);
+
+/** La più grave tra le gravità dei problemi, `ok` se non ce ne sono. */
+export const worst = (/** @type {{ severity: string }[]} */ problems) =>
+  problems.reduce((w, p) => (isWorse(p.severity, w) ? p.severity : w), 'ok');
+
+/** Percentuale occupata (0 se il totale non è noto). */
+export const usedPct = (/** @type {number} */ used, /** @type {number} */ total) =>
+  total ? (used / total) * 100 : 0;
+
+/** Riempimento rispetto alle soglie dello spazio. */
+export const fillStatus = (/** @type {number} */ pct, /** @type {Thresholds} */ t) =>
+  pct >= t.storageCrit ? 'critical' : pct >= t.storageWarn ? 'warning' : 'ok';
+
+/* ---------------- dischi visti da Proxmox ---------------- */
+
+/**
+ * Problemi di un disco: SMART fallito (`failed`) e SSD usurato (`worn`).
+ * @returns {Problem[]}
+ */
+export function diskProblems(d, t) {
+  const out = [];
+  if (d.health === 'FAILED') out.push({ severity: 'critical', kind: 'failed' });
+  if (d.wearout !== null && d.wearout !== undefined) {
+    if (d.wearout <= t.wearoutCrit) out.push({ severity: 'critical', kind: 'worn' });
+    else if (d.wearout <= t.wearoutWarn) out.push({ severity: 'warning', kind: 'worn' });
+  }
+  return out;
+}
+
+/** Stato di un disco; `pending` se SMART non dice nulla. */
+export function diskStatus(d, t) {
+  const status = worst(diskProblems(d, t));
+  return status === 'ok' && d.health === 'UNKNOWN' ? 'pending' : status;
+}
+
+/* ---------------- pool ZFS ---------------- */
+
+/** Contatore di errori (read/write/cksum) diverso da zero. */
+export function nonZero(v) {
+  const s = String(v ?? '0').trim();
+  return s !== '' && s !== '0';
+}
+
+const deviceState = (dev) => String(dev.state || '').toUpperCase();
+const hasIoErrors = (dev) => nonZero(dev.read) || nonZero(dev.write) || nonZero(dev.cksum);
+
+/** Stato di una riga dell'albero di un pool (disco o gruppo di dischi). */
+export function deviceStatus(dev) {
+  const state = deviceState(dev);
+  if (!DEVICE_OK.has(state)) return dev.leaf ? 'critical' : 'warning';
+  if (hasIoErrors(dev)) return 'warning';
+  return state ? 'ok' : 'pending';
+}
+
+/** Dispositivi anomali nell'albero di un pool: in uno stato non sano, oppure dischi con errori di I/O. */
+export function findBadDevices(devices, path = []) {
+  const bad = [];
+  for (const d of devices || []) {
+    const state = deviceState(d);
+    if (!DEVICE_OK.has(state) || (d.leaf && hasIoErrors(d))) {
+      bad.push({
+        name: d.name,
+        state,
+        read: d.read,
+        write: d.write,
+        cksum: d.cksum,
+        msg: d.msg,
+        leaf: d.leaf,
+        path: [...path, d.name],
+      });
+    }
+    bad.push(...findBadDevices(d.children, [...path, d.name]));
+  }
+  return bad;
+}
+
+/**
+ * Problemi di un pool ZFS: pool non ONLINE (`health`), disco in stato anomalo (`device`),
+ * disco con errori di I/O (`io`), errori sui dati segnalati da zpool (`errors`).
+ * Lo spazio occupato è a parte (fillStatus).
+ * @returns {Problem[]}
+ */
+export function poolProblems(pool) {
+  /** @type {Problem[]} */
+  const out = [];
+  if (!POOL_OK.has(pool.health)) out.push({ severity: 'critical', kind: 'health' });
+  for (const device of findBadDevices(pool.devices)) {
+    if (!DEVICE_OK.has(device.state)) {
+      // un gruppo degradato è già detto dal suo disco e dallo stato del pool
+      if (device.leaf) out.push({ severity: 'critical', kind: 'device', device });
+    } else out.push({ severity: 'warning', kind: 'io', device });
+  }
+  if (pool.errors && !/no known data errors/i.test(pool.errors))
+    out.push({ severity: 'warning', kind: 'errors' });
+  return out;
+}
+
+export const poolStatus = (pool) => worst(poolProblems(pool));
+
+/* ---------------- storage e datastore ---------------- */
+
+/**
+ * Problemi di uno storage: errore di lettura (`error`), non attivo (`inactive`), troppo pieno (`full`).
+ * @returns {Problem[]}
+ */
+export function storageProblems(s, t) {
+  /** @type {Problem[]} */
+  const out = [];
+  if (s.error) out.push({ severity: 'critical', kind: 'error' });
+  else if (!s.active) out.push({ severity: 'warning', kind: 'inactive' });
+  const pct = usedPct(s.used, s.total);
+  const fill = fillStatus(pct, t);
+  if (fill !== 'ok') out.push({ severity: fill, kind: 'full', pct });
+  return out;
+}
+
+export const storageStatus = (s, t) => worst(storageProblems(s, t));
+
+/* ---------------- backup delle VM/CT ---------------- */
+
+/** Età di un backup rispetto alle soglie; `age` in secondi. */
+const ageStatus = (/** @type {number} */ age, /** @type {Thresholds} */ t) =>
+  age >= t.guestBackupCritHours * 3600 ? 'critical' : age >= t.guestBackupWarnHours * 3600 ? 'warning' : 'ok';
+
+/** @type {{ status: 'pending', kind: string }} */
+const UNVERIFIED = { status: 'pending', kind: 'unverified' };
+
+/**
+ * Un backup recente è a posto comunque; uno vecchio lo è davvero solo se l'elenco dei backup è
+ * completo: altrimenti uno più nuovo potrebbe essere nello storage che non si è riusciti a leggere.
+ * @returns {{ status: 'pending' | 'ok' | 'warning' | 'critical', kind: string, age?: number }}
+ */
+function byAge(age, complete, thresholds) {
+  const status = ageStatus(age, thresholds);
+  if (status === 'ok') return { status, kind: 'ok', age };
+  return complete ? { status, kind: 'old', age } : UNVERIFIED;
+}
+
+/**
+ * Stato del backup di una VM/CT.
+ *  - `ignored`: esclusa dal controllo dal pannello;
+ *  - `nojob`: in nessun job di backup;
+ *  - `unverified`: nessun backup recente visto, ma l'elenco dei backup non è completo;
+ *  - `none`: nessun backup;
+ *  - `old` / `ok`: in base all'età (`age`, secondi) dell'ultimo backup.
+ * @param {{ inJob?: boolean, last?: number | null }} guest
+ * @param {{ complete: boolean, ignored: boolean, thresholds: Thresholds, now: number }} context `now` in secondi
+ * @returns {{ status: 'disabled' | 'pending' | 'ok' | 'warning' | 'critical', kind: string, age?: number }}
+ */
+export function guestBackupState(guest, { complete, ignored, thresholds, now }) {
+  if (ignored) return { status: 'disabled', kind: 'ignored' };
+  if (guest.inJob === false) return { status: 'warning', kind: 'nojob' };
+  if (!guest.last) return complete ? { status: 'warning', kind: 'none' } : UNVERIFIED;
+  return byAge(now - guest.last, complete, thresholds);
+}
+
+/**
+ * Stato di un datastore di Backup Server dall'ultimo backup ricevuto (`last`, secondi; 0 = nessuno):
+ * `empty`, `unverified` (elenco non completo), `old` oppure `ok`.
+ * @param {number} last
+ * @param {{ complete: boolean, thresholds: Thresholds, now: number }} context
+ * @returns {{ status: 'pending' | 'ok' | 'warning' | 'critical', kind: string, age?: number }}
+ */
+export function storeBackupState(last, { complete, thresholds, now }) {
+  if (!last) return complete ? { status: 'pending', kind: 'empty' } : UNVERIFIED;
+  return byAge(now - last, complete, thresholds);
+}
+
+/** Ultimo backup ricevuto per ogni datastore: Map nome → secondi (0 se nessuno). */
+export function newestByStore(groups) {
+  const newest = new Map();
+  for (const g of groups || []) newest.set(g.store, Math.max(newest.get(g.store) || 0, g.last || 0));
+  return newest;
+}

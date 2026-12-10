@@ -1,20 +1,22 @@
 import { useState } from 'react';
 import { HeartPulse, Send } from 'lucide-react';
-import { api } from '../../api.js';
+import { api, errorText } from '../../api.js';
 import { dateTime } from '../../format.js';
 import { Card, CardHeader, Field, Toggle } from '../../components/ui.jsx';
 import { ActionResult } from '../../components/feedback.jsx';
 
 /** Controllo esterno: un servizio come healthchecks.io avvisa se ProxPulse smette di funzionare. */
 export function HeartbeatCard({ value, status, onChange }) {
-  const [result, setResult] = useState(null);
+  const [result, setResult] = useState(
+    /** @type {import('../../components/feedback.jsx').Outcome | null} */ (null),
+  );
   const test = async () => {
     setResult({ loading: true });
     try {
       await api.post('/notifications/heartbeat/test', { url: value.url });
       setResult({ ok: true, text: 'Chiamata riuscita: nel servizio esterno il controllo risulta attivo.' });
     } catch (err) {
-      setResult({ ok: false, text: err.message });
+      setResult({ ok: false, text: errorText(err) });
     }
   };
   return (

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Wrench } from 'lucide-react';
-import { api } from '../../api.js';
+import { api, errorText } from '../../api.js';
 
 const DURATIONS = [
   [30, '30 minuti'],
@@ -15,7 +15,7 @@ const DURATIONS = [
 export function MaintenanceButton({ serverId, active, onChange }) {
   const [open, setOpen] = useState(false);
   const [error, setError] = useState('');
-  const box = useRef(null);
+  const box = useRef(/** @type {HTMLDivElement | null} */ (null));
 
   // il menu si chiude con Esc o cliccando fuori
   useEffect(() => {
@@ -37,7 +37,7 @@ export function MaintenanceButton({ serverId, active, onChange }) {
       setOpen(false);
       onChange();
     } catch (err) {
-      setError(err.message);
+      setError(errorText(err));
     }
   };
   if (active)

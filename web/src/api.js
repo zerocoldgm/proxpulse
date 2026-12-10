@@ -5,6 +5,14 @@ const NO_ANSWER = 'ProxPulse non risponde: controlla la connessione e riprova.';
 /** ProxPulse non ha risposto (rete assente, server fermo o in riavvio): diverso da una risposta di errore. */
 export class NetworkError extends Error {}
 
+/** Testo da mostrare per un errore qualsiasi. */
+export const errorText = (/** @type {unknown} */ err) => (err instanceof Error ? err.message : String(err));
+
+/**
+ * @param {string} method
+ * @param {string} url
+ * @param {unknown} [body]
+ */
 async function send(method, url, body) {
   let res;
   try {
@@ -28,12 +36,22 @@ async function send(method, url, body) {
   return res;
 }
 
+/**
+ * @param {string} method
+ * @param {string} url
+ * @param {unknown} [body]
+ * @returns {Promise<any>}
+ */
 async function request(method, url, body) {
   const res = await send(method, url, body);
   return res.status === 204 ? null : res.json().catch(() => ({}));
 }
 
-/** POST che restituisce un file da scaricare (es. il backup). */
+/**
+ * POST che restituisce un file da scaricare (es. il backup).
+ * @param {string} url
+ * @param {unknown} [body]
+ */
 async function download(url, body) {
   const res = await send('POST', url, body);
   const name = /filename="?([^";]+)"?/.exec(res.headers.get('content-disposition') || '')?.[1] || 'download';
@@ -47,8 +65,18 @@ async function download(url, body) {
 
 export const api = {
   download,
+  /** @param {string} u */
   get: (u) => request('GET', u),
+  /**
+   * @param {string} u
+   * @param {unknown} [b]
+   */
   post: (u, b) => request('POST', u, b || {}),
+  /**
+   * @param {string} u
+   * @param {unknown} b
+   */
   put: (u, b) => request('PUT', u, b),
+  /** @param {string} u */
   del: (u) => request('DELETE', u),
 };

@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { config } from '../config.js';
-import { evaluate as evaluateWith, findBadDevices } from './health.js';
+import { evaluate as evaluateWith } from './health.js';
+import { findBadDevices } from '../../shared/health.js';
 
 const evaluate = (snapshot) => evaluateWith(snapshot, config.thresholds);
 

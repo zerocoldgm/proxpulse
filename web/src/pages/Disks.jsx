@@ -4,9 +4,11 @@ import { HwRaidNode, hwNodeStatus } from '../components/hwraid.jsx';
 import { useData } from '../data.jsx';
 import { Card, CardHeader, PageHeader, Panel, Segmented, StatusDot } from '../components/ui.jsx';
 import { Loading } from '../useApi.jsx';
-import { DiskTable, PoolCard, diskStatus, poolStatus } from '../components/health.jsx';
+import { DiskTable, PoolCard } from '../components/health.jsx';
+import { diskStatus, poolStatus } from '../../../shared/health.js';
 import { fullName } from '../../../shared/servers.js';
 
+/** @type {[string, string][]} */
 const FILTERS = [
   ['all', 'Tutti'],
   ['problems', 'Con problemi'],
@@ -46,7 +48,9 @@ export default function Disks() {
         .includes(needle);
     })
     .sort((a, b) => rank[diskStatus(a, t)] - rank[diskStatus(b, t)]);
-  const sortedPools = [...pools].sort((a, b) => (poolStatus(a) === 'ok') - (poolStatus(b) === 'ok'));
+  const sortedPools = [...pools].sort(
+    (a, b) => Number(poolStatus(a) === 'ok') - Number(poolStatus(b) === 'ok'),
+  );
   const hwDrives = hw.flatMap((h) => h.drives);
   const hwArrays = hw.flatMap((h) => h.arrays);
   const failed =

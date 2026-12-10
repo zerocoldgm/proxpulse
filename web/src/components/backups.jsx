@@ -4,16 +4,23 @@ import { api } from '../api.js';
 import { ago, dateTime } from '../format.js';
 import { Card, CardHeader, ScrollX, StatusBadge } from './ui.jsx';
 import { severityRank } from '../../../shared/severity.js';
+import { guestBackupState, newestByStore, storeBackupState } from '../../../shared/health.js';
 
-/** Stato del backup di una VM/CT con le soglie della sede. */
-function guestState(g, b, ignored, t, now) {
-  if (ignored) return ['disabled', 'Escluso'];
-  if (g.inJob === false) return ['warning', 'Nessun job'];
-  if (!g.last) return b.complete ? ['warning', 'Nessun backup'] : ['pending', 'Non verificabile'];
-  const hours = (now - g.last) / 3600;
-  if (hours >= t.guestBackupCritHours) return ['critical', 'Troppo vecchio'];
-  if (hours >= t.guestBackupWarnHours) return ['warning', 'Vecchio'];
-  return ['ok', 'OK'];
+/** Etichette degli stati calcolati in shared/health.js (le stesse regole degli avvisi). */
+const GUEST_LABEL = {
+  ignored: 'Escluso',
+  nojob: 'Nessun job',
+  unverified: 'Non verificabile',
+  none: 'Nessun backup',
+  ok: 'OK',
+};
+const STORE_LABEL = { ok: 'OK', old: 'Fermo', empty: 'Vuoto', unverified: 'Non verificabile' };
+
+/** [stato, etichetta] del backup di una VM/CT. */
+function guestState(g, context) {
+  const state = guestBackupState(g, context);
+  const old = state.status === 'critical' ? 'Troppo vecchio' : 'Vecchio';
+  return [state.status, GUEST_LABEL[state.kind] ?? old];
 }
 
 function PveBackups({ server, b, thresholds, now, onChange }) {
@@ -21,7 +28,10 @@ function PveBackups({ server, b, thresholds, now, onChange }) {
   const [error, setError] = useState('');
   const ignored = new Set(server.backupIgnore || []);
   const rows = b.guests
-    .map((g) => ({ g, state: guestState(g, b, ignored.has(g.vmid), thresholds, now) }))
+    .map((g) => ({
+      g,
+      state: guestState(g, { complete: b.complete, ignored: ignored.has(g.vmid), thresholds, now }),
+    }))
     .sort(
       (x, y) => severityRank(y.state[0]) - severityRank(x.state[0]) || Number(x.g.vmid) - Number(y.g.vmid),
     );
@@ -128,19 +138,11 @@ function PveBackups({ server, b, thresholds, now, onChange }) {
 }
 
 function PbsBackups({ b, thresholds, now }) {
+  const newest = newestByStore(b.groups);
   const stores = b.stores.map((store) => {
-    const groups = b.groups.filter((g) => g.store === store);
-    const last = Math.max(0, ...groups.map((g) => g.last || 0));
-    const hours = last ? (now - last) / 3600 : null;
-    const st =
-      hours === null
-        ? 'pending'
-        : hours >= thresholds.guestBackupCritHours
-          ? 'critical'
-          : hours >= thresholds.guestBackupWarnHours
-            ? 'warning'
-            : 'ok';
-    return { store, groups, last, st };
+    const last = newest.get(store) || 0;
+    const { status, kind } = storeBackupState(last, { complete: b.complete, thresholds, now });
+    return { store, groups: b.groups.filter((g) => g.store === store).length, last, st: status, kind };
   });
   return (
     <ScrollX label="Backup ricevuti">
@@ -157,13 +159,10 @@ function PbsBackups({ b, thresholds, now }) {
           {stores.map((s) => (
             <tr key={s.store}>
               <td className="px-5 py-2.5">
-                <StatusBadge
-                  status={s.st}
-                  label={{ ok: 'OK', warning: 'Fermo', critical: 'Fermo', pending: 'Vuoto' }[s.st]}
-                />
+                <StatusBadge status={s.st} label={STORE_LABEL[s.kind]} />
               </td>
               <td className="px-3 py-2.5 font-medium">{s.store}</td>
-              <td className="px-3 py-2.5 text-muted">{s.groups.length} VM/CT/host</td>
+              <td className="px-3 py-2.5 text-muted">{s.groups} VM/CT/host</td>
               <td className="px-5 py-2.5 tabular-nums">
                 {s.last ? (
                   <>

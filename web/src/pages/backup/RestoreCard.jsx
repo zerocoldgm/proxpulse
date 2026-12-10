@@ -10,7 +10,7 @@ import { PasswordField } from './PasswordField.jsx';
 const MAX_FILE_BYTES = 2 * 1024 * 1024;
 
 export function RestoreCard({ onRestored }) {
-  const [file, setFile] = useState(null);
+  const [file, setFile] = useState(/** @type {File | null} */ (null));
   const [f, setF] = useState({ passphrase: '', password: '', confirm: false });
   const [busy, result, run] = useAction();
 

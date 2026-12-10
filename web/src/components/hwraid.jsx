@@ -13,6 +13,7 @@ export function hwNodeStatus(h) {
   return 'ok';
 }
 
+/** @param {{ h: any, serverName?: string, serverId?: string }} props */
 export function HwRaidNode({ h, serverName, serverId }) {
   const st = hwNodeStatus(h);
   const ctrls = h.controllers.filter((c) => c.id !== 'md');

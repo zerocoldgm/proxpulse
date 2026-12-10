@@ -1,15 +1,18 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { api } from './api.js';
+import { api, errorText } from './api.js';
 
-const Ctx = createContext(null);
+/** @typedef {{ overview: any, error: string, loading: boolean, refresh: () => Promise<void> }} Data */
+
+const Ctx = createContext(/** @type {Data | null} */ (null));
 const REFRESH_MS = 15000;
 
 /**
  * Panoramica di tutte le sedi, ricaricata a intervalli finché la scheda del browser è visibile.
  * Se un aggiornamento fallisce restano i dati precedenti e `error` dice perché.
+ * @param {{ children: import('react').ReactNode }} props
  */
 export function DataProvider({ children }) {
-  const [overview, setOverview] = useState(null);
+  const [overview, setOverview] = useState(/** @type {any} */ (null));
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
@@ -19,7 +22,7 @@ export function DataProvider({ children }) {
       setOverview(await api.get('/overview'));
       setError('');
     } catch (e) {
-      setError(e.message);
+      setError(errorText(e));
     } finally {
       setLoading(false);
     }
@@ -41,4 +44,9 @@ export function DataProvider({ children }) {
   return <Ctx.Provider value={{ overview, error, loading, refresh }}>{children}</Ctx.Provider>;
 }
 
-export const useData = () => useContext(Ctx);
+/** Panoramica e stato del suo aggiornamento: solo dentro `DataProvider`. */
+export function useData() {
+  const data = useContext(Ctx);
+  if (!data) throw new Error('useData va usato dentro DataProvider');
+  return data;
+}

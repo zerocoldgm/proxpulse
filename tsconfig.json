@@ -1,5 +1,6 @@
 {
-  // Controllo dei tipi sui file JavaScript che iniziano con // @ts-check (tipi in JSDoc).
+  // Controllo dei tipi su server e regole comuni: i file JavaScript che iniziano con // @ts-check
+  // (tipi in JSDoc). L'interfaccia ha il suo: web/tsconfig.json.
   // Nessun file viene generato: npm run typecheck
   "compilerOptions": {
     "allowJs": true,
@@ -11,9 +12,8 @@
     "module": "nodenext",
     "moduleResolution": "nodenext",
     "types": ["node"],
-    "skipLibCheck": true,
-    "jsx": "preserve"
+    "skipLibCheck": true
   },
-  "include": ["shared/**/*.js", "server/**/*.js", "web/src/**/*.js"],
-  "exclude": ["server/**/*.test.js"]
+  "include": ["shared/**/*.js", "server/**/*.js"],
+  "exclude": ["**/*.test.js"]
 }

@@ -341,16 +341,23 @@ Per provare ProxPulse in LAN senza dominio: `cp .env.example .env`, imposta `ADM
 ```bash
 npm install
 npm run dev:demo   # dati simulati, nessun server reale necessario → http://localhost:5173
-npm test           # test (agent, parser RAID, sicurezza, finto server Proxmox HTTPS)
+npm test           # test (agent, parser RAID, sicurezza, regole di stato, finto server Proxmox HTTPS)
 npm run lint       # ESLint + Prettier
-npm run typecheck  # controllo dei tipi (TypeScript sui file con // @ts-check)
+npm run typecheck  # controllo dei tipi: tutta l'interfaccia, più server e regole comuni (file con // @ts-check)
 npm run build && npm run e2e   # test dell'interfaccia nel browser (Playwright) sulla demo
 ```
 
 Per i test dell'interfaccia serve Chromium: la prima volta `npx playwright install chromium`.
 Oltre alle funzioni, controllano ogni pagina su computer e su telefono: accessibilità (regole WCAG 2 A/AA con axe),
 nessun contenuto fuori dallo schermo, uso da tastiera, comportamento quando ProxPulse non risponde.
-Partono da una copia nuova dei dati demo ogni volta e non toccano `data/`. La CI esegue tutto a ogni push.
+Partono da una copia nuova dei dati demo ogni volta e non toccano `data/`.
+
+Il controllo dei tipi usa TypeScript sul codice JavaScript così com'è (tipi dedotti e commenti JSDoc, nessun file
+da compilare): nell'interfaccia segnala, ad esempio, un componente usato senza un dato obbligatorio o con un nome
+sbagliato. Le risposte dell'API non sono descritte campo per campo: lì il controllo non arriva.
+
+La CI esegue tutto a ogni push e in più costruisce l'immagine Docker, la avvia con le stesse protezioni di
+produzione e la prova (`deploy/smoke-test.sh`: accesso, nuova sede, invio dei dati da un agent, arresto pulito).
 
 Stack: Node.js 22 + Express 5, React 19 + Vite + Tailwind CSS 4, agent in bash. Nessun database: i dati stanno in `data/`.
 
@@ -366,7 +373,9 @@ server/
   notify/       notifiche: impostazioni, email, Telegram, webhook
   security/     password, sessioni, limiti tentativi, intestazioni HTTP, cifratura
   routes/       API HTTP
-shared/         regole comuni a server e interfaccia: gravità e ordinamento, nomi, etichette, tipi
+shared/         regole comuni a server e interfaccia: gravità e ordinamento, nomi, etichette, tipi;
+                health.js: quando un disco, un pool, uno storage o un backup è un problema (il server
+                ne ricava gli avvisi, l'interfaccia i colori: una regola sola, nessuna differenza)
 web/src/        interfaccia React
   api.js        chiamate al server: tempo massimo di attesa, errori di rete distinti dagli errori del server
   useApi.jsx    caricamento dei dati di una pagina (attesa, errore, aggiornamento) in un solo posto

@@ -12,34 +12,11 @@ import {
 import { Link } from 'react-router-dom';
 import { ScrollX, StatusBadge, StatusDot, Bar, tone } from './ui.jsx';
 import { bytes, pct, CATEGORY_LABEL, STATUS_LABEL, ago } from '../format.js';
-
-const DEVICE_OK = new Set(['ONLINE', 'AVAIL', 'INUSE', '']);
-const nonZero = (v) => String(v ?? '0').trim() !== '0' && String(v ?? '').trim() !== '';
-
-export function diskStatus(d, t = { wearoutWarn: 20, wearoutCrit: 5 }) {
-  if (d.health === 'FAILED') return 'critical';
-  if (d.wearout !== null && d.wearout <= t.wearoutCrit) return 'critical';
-  if (d.wearout !== null && d.wearout <= t.wearoutWarn) return 'warning';
-  if (d.health === 'UNKNOWN') return 'pending';
-  return 'ok';
-}
-
-export function poolStatus(p) {
-  if (p.health === 'ONLINE') {
-    return hasDeviceErrors(p.devices) ? 'warning' : 'ok';
-  }
-  return 'critical';
-}
-
-function hasDeviceErrors(devs) {
-  return (devs || []).some(
-    (d) =>
-      (d.leaf && (nonZero(d.read) || nonZero(d.write) || nonZero(d.cksum))) || hasDeviceErrors(d.children),
-  );
-}
+import { deviceStatus, diskStatus, nonZero, poolStatus } from '../../../shared/health.js';
 
 const TYPE_LABEL = { nvme: 'NVMe', ssd: 'SSD', hdd: 'HDD', usb: 'USB', unknown: '—' };
 
+/** @param {{ disks: any[], thresholds: any, showServer?: boolean }} props */
 export function DiskTable({ disks, thresholds, showServer }) {
   if (!disks.length)
     return <p className="px-5 py-8 text-center text-sm text-muted">Nessun disco rilevato.</p>;
@@ -124,16 +101,7 @@ export function DiskTable({ disks, thresholds, showServer }) {
 
 function VdevRow({ dev, depth }) {
   const state = String(dev.state || '').toUpperCase();
-  const errs = nonZero(dev.read) || nonZero(dev.write) || nonZero(dev.cksum);
-  const st = !DEVICE_OK.has(state)
-    ? dev.leaf
-      ? 'critical'
-      : 'warning'
-    : errs
-      ? 'warning'
-      : state
-        ? 'ok'
-        : 'pending';
+  const st = deviceStatus(dev);
   return (
     <>
       <tr className={st === 'critical' ? 'bg-crit/[0.06]' : ''}>
@@ -183,6 +151,7 @@ function VdevRow({ dev, depth }) {
   );
 }
 
+/** @param {{ pool: any, serverName?: string, serverId?: string }} props */
 export function PoolCard({ pool, serverName, serverId }) {
   const st = poolStatus(pool);
   const used = pct(pool.alloc, pool.size);
@@ -274,6 +243,7 @@ export const SEV_ICON = {
   ok: CircleCheck,
 };
 
+/** @param {{ issues: any[], showServer?: boolean, onAck?: (issue: any) => void, empty?: string }} props */
 export function IssueList({
   issues,
   showServer = true,

@@ -6,6 +6,7 @@ import { Loading, useApi } from '../useApi.jsx';
 import { TrendChart, describeSpace, describeWear } from './charts.jsx';
 
 const DAY = 24 * 3600 * 1000;
+/** @type {[string, string][]} */
 const RANGES = [
   ['14d', '14 giorni'],
   ['1y', '1 anno'],

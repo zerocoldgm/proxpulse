@@ -3,6 +3,9 @@ import { Link } from 'react-router-dom';
 import { Wrench } from 'lucide-react';
 import { STATUS_LABEL, until } from '../format.js';
 
+/** @typedef {import('react').ReactNode} Node */
+/** @typedef {import('react').ElementType} Icon  icona di lucide-react */
+
 const TONE = {
   ok: { text: 'text-ok', bg: 'bg-ok', soft: 'bg-ok/10 text-ok border-ok/25' },
   warning: { text: 'text-warn', bg: 'bg-warn', soft: 'bg-warn/10 text-warn border-warn/25' },
@@ -13,11 +16,13 @@ const TONE = {
   disabled: { text: 'text-faint', bg: 'bg-faint', soft: 'bg-surface-3 text-muted border-line' },
 };
 
-export const tone = (s) => TONE[s] || TONE.pending;
+/** Colori di uno stato; uno stato sconosciuto ha quelli neutri. */
+export const tone = (/** @type {string} */ s) => TONE[/** @type {keyof typeof TONE} */ (s)] || TONE.pending;
 
 /**
  * Pallino colorato dello stato. Da solo il colore non basta: dove accanto non c'è già un testo
  * con lo stato, `label` lo dice a chi usa un lettore di schermo (e nel suggerimento al passaggio).
+ * @param {{ status: string, size?: string, pulse?: boolean, label?: string }} props
  */
 export function StatusDot({ status, size = 'h-2.5 w-2.5', pulse, label }) {
   const t = tone(status);
@@ -32,6 +37,7 @@ export function StatusDot({ status, size = 'h-2.5 w-2.5', pulse, label }) {
   );
 }
 
+/** @param {{ status: string, label?: string, className?: string }} props */
 export function StatusBadge({ status, label, className = '' }) {
   const t = tone(status);
   return (
@@ -44,15 +50,21 @@ export function StatusBadge({ status, label, className = '' }) {
   );
 }
 
-/** Riquadro semplice, senza titolo. */
+/**
+ * Riquadro semplice, senza titolo.
+ * @param {{ className?: string, children: Node }} props
+ */
 export function Panel({ className = '', children }) {
   return <div className={`card ${className}`}>{children}</div>;
 }
 
 /** Id del titolo della scheda: la scheda è una sezione con quel nome (lettori di schermo, test). */
-const CardTitle = createContext(undefined);
+const CardTitle = createContext(/** @type {string | undefined} */ (undefined));
 
-/** Scheda con titolo: va sempre usata con un `CardHeader` dentro. */
+/**
+ * Scheda con titolo: va sempre usata con un `CardHeader` dentro.
+ * @param {{ className?: string, children: Node }} props
+ */
 export function Card({ className = '', children }) {
   const titleId = useId();
   return (
@@ -64,6 +76,7 @@ export function Card({ className = '', children }) {
   );
 }
 
+/** @param {{ icon?: Icon, title: Node, subtitle?: Node, right?: Node }} props */
 export function CardHeader({ icon: Icon, title, subtitle, right }) {
   const titleId = useContext(CardTitle);
   return (
@@ -82,7 +95,10 @@ export function CardHeader({ icon: Icon, title, subtitle, right }) {
   );
 }
 
-/** Contenitore di una tabella larga: scorre in orizzontale, anche da tastiera. */
+/**
+ * Contenitore di una tabella larga: scorre in orizzontale, anche da tastiera.
+ * @param {{ label: string, className?: string, children: Node }} props
+ */
 export function ScrollX({ label, className = '', children }) {
   return (
     // relative: gli elementi fuori flusso (es. testi per lettori di schermo) restano dentro l'area che scorre
@@ -92,6 +108,7 @@ export function ScrollX({ label, className = '', children }) {
   );
 }
 
+/** @param {{ value: number, warn?: number, crit?: number, className?: string }} props */
 export function Bar({ value, warn = 85, crit = 95, className = '' }) {
   const v = Math.max(0, Math.min(100, value || 0));
   const color = v >= crit ? 'bg-crit' : v >= warn ? 'bg-warn' : 'bg-gradient-to-r from-accent to-accent-2';
@@ -105,16 +122,16 @@ export function Bar({ value, warn = 85, crit = 95, className = '' }) {
   );
 }
 
-/** Numero in evidenza; con `to` l'intero riquadro è un collegamento. */
+/**
+ * Numero in evidenza; con `to` l'intero riquadro è un collegamento.
+ * @param {{ icon?: Icon, label: string, value: Node, sub?: Node, status?: string, to?: string }} props
+ */
 export function Stat({ icon: Icon, label, value, sub, status, to }) {
   const t = status ? tone(status) : null;
-  const Tag = to ? Link : 'div';
-  return (
-    <Tag
-      to={to}
-      className={`card group relative block overflow-hidden p-4 ${to ? 'transition hover:border-line-strong' : ''}`}
-    >
-      {status && status !== 'ok' && <div className={`absolute inset-x-0 top-0 h-0.5 ${t.bg}`} />}
+  const className = `card group relative block overflow-hidden p-4 ${to ? 'transition hover:border-line-strong' : ''}`;
+  const body = (
+    <>
+      {t && status !== 'ok' && <div className={`absolute inset-x-0 top-0 h-0.5 ${t.bg}`} />}
       <div className="flex items-start justify-between">
         <span className="text-xs font-medium uppercase tracking-wider text-muted">{label}</span>
         {Icon && (
@@ -127,10 +144,18 @@ export function Stat({ icon: Icon, label, value, sub, status, to }) {
       </div>
       <div className="mt-2 text-2xl font-semibold tabular-nums tracking-tight">{value}</div>
       {sub && <div className="mt-0.5 text-xs text-muted">{sub}</div>}
-    </Tag>
+    </>
+  );
+  return to ? (
+    <Link to={to} className={className}>
+      {body}
+    </Link>
+  ) : (
+    <div className={className}>{body}</div>
   );
 }
 
+/** @param {{ icon?: Icon, title: string, children?: Node }} props */
 export function Empty({ icon: Icon, title, children }) {
   return (
     <div className="flex flex-col items-center justify-center px-6 py-14 text-center">
@@ -145,6 +170,7 @@ export function Empty({ icon: Icon, title, children }) {
   );
 }
 
+/** @param {{ type: string }} props */
 export function TypeBadge({ type }) {
   return type === 'pbs' ? (
     <span className="rounded-md border border-info/30 bg-info/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold tracking-wider text-info">
@@ -158,12 +184,13 @@ export function TypeBadge({ type }) {
 }
 
 /** Titolo della scheda del browser: il nome della pagina aperta. */
-export function useTitle(title) {
+export function useTitle(/** @type {string | undefined} */ title) {
   useEffect(() => {
     document.title = title ? `${title} · ProxPulse` : 'ProxPulse';
   }, [title]);
 }
 
+/** @param {{ title: string, subtitle?: Node, right?: Node }} props */
 export function PageHeader({ title, subtitle, right }) {
   useTitle(title);
   return (
@@ -177,7 +204,10 @@ export function PageHeader({ title, subtitle, right }) {
   );
 }
 
-/** Sede in manutenzione: notifiche silenziate fino a `untilIso`. */
+/**
+ * Sede in manutenzione: notifiche silenziate fino a `untilIso`.
+ * @param {{ untilIso?: string | null }} props
+ */
 export function MaintenanceBadge({ untilIso }) {
   if (!untilIso) return null;
   return (
@@ -190,6 +220,7 @@ export function MaintenanceBadge({ untilIso }) {
   );
 }
 
+/** @param {{ checked: boolean, onChange: (checked: boolean) => void, label: Node }} props */
 export function Toggle({ checked, onChange, label }) {
   return (
     <label className="flex cursor-pointer items-center gap-2 text-sm">
@@ -204,6 +235,7 @@ export function Toggle({ checked, onChange, label }) {
   );
 }
 
+/** @param {{ label: Node, hint?: Node, children: Node }} props */
 export function Field({ label, hint, children }) {
   return (
     <label className="block">
@@ -214,7 +246,10 @@ export function Field({ label, hint, children }) {
   );
 }
 
-/** Gruppo di pulsanti a scelta singola (filtri, intervalli). `options`: [[valore, etichetta]]. */
+/**
+ * Gruppo di pulsanti a scelta singola (filtri, intervalli). `options`: [[valore, etichetta]].
+ * @param {{ value: string, onChange: (value: string) => void, options: [string, Node][], label: string, className?: string }} props
+ */
 export function Segmented({ value, onChange, options, label, className = '' }) {
   return (
     <div

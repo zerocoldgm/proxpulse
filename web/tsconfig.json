@@ -1,0 +1,20 @@
+{
+  // Controllo dei tipi su tutta l'interfaccia (file .js e .jsx, tipi dedotti e in JSDoc).
+  // Nessun file viene generato: npm run typecheck
+  "compilerOptions": {
+    "allowJs": true,
+    "checkJs": true,
+    "noEmit": true,
+    "strict": true,
+    "noImplicitAny": false,
+    "target": "es2023",
+    "lib": ["es2023", "dom", "dom.iterable"],
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "jsx": "react-jsx",
+    "types": ["vite/client"],
+    "skipLibCheck": true
+  },
+  "include": ["src/**/*.js", "src/**/*.jsx", "../shared/**/*.js"],
+  "exclude": ["../**/*.test.js"]
+}

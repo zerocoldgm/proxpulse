@@ -24,7 +24,7 @@ const countText = (issues) => {
 function ProblemRow({ s }) {
   const issues = s.issues
     .filter((i) => isProblem(i.severity))
-    .sort((a, b) => bySeverity(a, b) || Boolean(a.unverified) - Boolean(b.unverified));
+    .sort((a, b) => bySeverity(a, b) || Number(Boolean(a.unverified)) - Number(Boolean(b.unverified)));
   const shown = issues.slice(0, MAX_ISSUES);
   const more = issues.length - shown.length;
 

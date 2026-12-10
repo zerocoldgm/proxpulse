@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { PlugZap, CheckCircle2, XCircle, Loader2, Terminal } from 'lucide-react';
-import { api } from '../../api.js';
+import { api, errorText } from '../../api.js';
 import { Drawer } from '../../components/Drawer.jsx';
 import { Field } from '../../components/ui.jsx';
 
@@ -54,7 +54,8 @@ export function ServerForm({ initial, sites, onClose, onSaved }) {
   const editing = Boolean(initial?.id);
   const [f, setF] = useState({ ...EMPTY, ...initial, tokenSecret: '' });
   const [busy, setBusy] = useState(false);
-  const [test, setTest] = useState(null);
+  // esito della prova di connessione: { loading } oppure la risposta di /servers/test
+  const [test, setTest] = useState(/** @type {Record<string, any> | null} */ (null));
   const [error, setError] = useState('');
   const set = (k) => (e) =>
     setF({ ...f, [k]: e?.target ? (e.target.type === 'checkbox' ? e.target.checked : e.target.value) : e });
@@ -71,7 +72,7 @@ export function ServerForm({ initial, sites, onClose, onSaved }) {
     try {
       setTest(await api.post('/servers/test', { ...f, id: initial?.id }));
     } catch (e) {
-      setTest({ ok: false, error: e.message });
+      setTest({ ok: false, error: errorText(e) });
     }
   };
 
@@ -90,7 +91,7 @@ export function ServerForm({ initial, sites, onClose, onSaved }) {
         onSaved(null);
       } else onSaved(await api.post('/servers', body));
     } catch (err) {
-      setError(err.message);
+      setError(errorText(err));
     } finally {
       setBusy(false);
     }

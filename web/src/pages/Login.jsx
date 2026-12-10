@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Lock, ArrowRight } from 'lucide-react';
-import { api } from '../api.js';
+import { api, errorText } from '../api.js';
 import Logo from '../components/Logo.jsx';
 
 export default function Login({ onLogin }) {
@@ -16,7 +16,7 @@ export default function Login({ onLogin }) {
       await api.post('/login', { password });
       onLogin();
     } catch (err) {
-      setError(err.message);
+      setError(errorText(err));
     } finally {
       setBusy(false);
     }

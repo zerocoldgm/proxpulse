@@ -1,6 +1,7 @@
 import { Cpu, HardDrive, Database, Archive, ListChecks, Boxes, TriangleAlert } from 'lucide-react';
 import { Card, CardHeader, ScrollX, StatusBadge, StatusDot, Bar, Stat } from '../../components/ui.jsx';
-import { DiskTable, PoolCard, IssueList, diskStatus, poolStatus } from '../../components/health.jsx';
+import { DiskTable, PoolCard, IssueList } from '../../components/health.jsx';
+import { diskStatus, poolStatus, storageStatus } from '../../../../shared/health.js';
 import { bytes, pct, uptime, dateTime } from '../../format.js';
 
 export function Details({ s, thresholds, hwCard, backupsCard, trendsCard }) {
@@ -191,15 +192,7 @@ export function Details({ s, thresholds, hwCard, backupsCard, trendsCard }) {
         <div className="grid gap-3 p-5 sm:grid-cols-2 lg:grid-cols-3">
           {s.storages.map((x) => {
             const v = pct(x.used, x.total);
-            const st = x.error
-              ? 'critical'
-              : !x.active
-                ? 'warning'
-                : v >= thresholds.storageCrit
-                  ? 'critical'
-                  : v >= thresholds.storageWarn
-                    ? 'warning'
-                    : 'ok';
+            const st = storageStatus(x, thresholds);
             const fc = (s.forecasts || []).find((f) => f.name === x.name && (!f.node || f.node === x.node));
             return (
               <div key={x.node + x.name} className="rounded-xl border border-line bg-surface-2/40 p-4">

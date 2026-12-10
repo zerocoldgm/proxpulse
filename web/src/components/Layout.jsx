@@ -22,6 +22,7 @@ import { useData } from '../data.jsx';
 import { ago, until, STATUS_LABEL } from '../format.js';
 import { groupBySite } from '../sites.js';
 
+/** @param {{ to: string, icon: import('react').ElementType, label: string, badge?: number, end?: boolean }} props */
 function NavItem({ to, icon: Icon, label, badge, end }) {
   return (
     <NavLink
@@ -89,9 +90,9 @@ export default function Layout({ onLogout, demo }) {
   const { overview, error, loading, refresh } = useData();
   const loc = useLocation();
   // il menu mobile resta aperto solo sulla pagina in cui è stato aperto
-  const [openOn, setOpenOn] = useState(null);
+  const [openOn, setOpenOn] = useState(/** @type {string | null} */ (null));
   const open = openOn === loc.pathname;
-  const setOpen = (v) => setOpenOn(v ? loc.pathname : null);
+  const setOpen = (/** @type {boolean} */ v) => setOpenOn(v ? loc.pathname : null);
 
   const alerts = overview?.issues?.filter((i) => i.severity !== 'info').length || 0;
   const servers = overview?.servers || [];

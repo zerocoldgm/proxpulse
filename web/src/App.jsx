@@ -37,7 +37,9 @@ function Unreachable({ onRetry }) {
 
 export default function App() {
   // null = verifica in corso; poi { authenticated, demo } oppure { unreachable: true }
-  const [auth, setAuth] = useState(null);
+  const [auth, setAuth] = useState(
+    /** @type {{ authenticated?: boolean, demo?: boolean, unreachable?: boolean } | null} */ (null),
+  );
 
   const check = useCallback(
     () =>

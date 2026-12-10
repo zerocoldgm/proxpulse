@@ -1,41 +1,20 @@
 // @ts-check
 import { isWorse } from '../../shared/severity.js';
+import {
+  diskProblems,
+  fillStatus,
+  guestBackupState,
+  newestByStore,
+  poolProblems,
+  storageProblems,
+  storeBackupState,
+  usedPct,
+} from '../../shared/health.js';
 
-const POOL_OK = new Set(['ONLINE']);
-const POOL_CRIT = new Set(['FAULTED', 'UNAVAIL', 'SUSPENDED', 'REMOVED']);
-const DEVICE_OK = new Set(['ONLINE', 'AVAIL', 'INUSE', '']);
-
-function nonZero(v) {
-  const s = String(v ?? '0').trim();
-  return s !== '' && s !== '0';
-}
-
-/** Cerca i dispositivi problematici nell'albero vdev di un pool. */
-export function findBadDevices(devices, path = []) {
-  const bad = [];
-  for (const d of devices || []) {
-    const errs = nonZero(d.read) || nonZero(d.write) || nonZero(d.cksum);
-    const state = String(d.state || '').toUpperCase();
-    if (!DEVICE_OK.has(state) || (d.leaf && errs)) {
-      bad.push({
-        name: d.name,
-        state,
-        read: d.read,
-        write: d.write,
-        cksum: d.cksum,
-        msg: d.msg,
-        leaf: d.leaf,
-        path: [...path, d.name],
-      });
-    }
-    bad.push(...findBadDevices(d.children, [...path, d.name]));
-  }
-  return bad;
-}
+// Le regole di stato stanno in shared/health.js (le stesse dell'interfaccia): qui diventano messaggi.
 
 const fmtTime = (iso) =>
   new Date(iso).toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Europe/Rome' });
-const pct = (used, total) => (total ? (used / total) * 100 : 0);
 
 /** Calcola problemi e stato complessivo di uno snapshot, con le soglie di `thresholds` (vedi config). */
 export function evaluate(snapshot, thresholds) {
@@ -65,58 +44,41 @@ export function evaluate(snapshot, thresholds) {
 
   for (const d of snapshot.disks) {
     const label = `${d.devpath} (${[d.vendor, d.model].filter(Boolean).join(' ') || 'disco'}${d.serial ? `, S/N ${d.serial}` : ''})`;
-    if (d.health === 'FAILED') {
-      add('critical', 'disk', `Disco guasto (SMART FAILED): ${label}`, { node: d.node, target: d.devpath });
-    }
-    if (d.wearout !== null && d.wearout <= t.wearoutCrit) {
-      add('critical', 'disk', `SSD a fine vita (${d.wearout}% residuo): ${label}`, {
-        node: d.node,
-        target: d.devpath,
-      });
-    } else if (d.wearout !== null && d.wearout <= t.wearoutWarn) {
-      add('warning', 'disk', `SSD molto usurato (${d.wearout}% residuo): ${label}`, {
-        node: d.node,
-        target: d.devpath,
-      });
+    const where = { node: d.node, target: d.devpath };
+    for (const p of diskProblems(d, t)) {
+      if (p.kind === 'failed') add(p.severity, 'disk', `Disco guasto (SMART FAILED): ${label}`, where);
+      else if (p.severity === 'critical')
+        add('critical', 'disk', `SSD a fine vita (${d.wearout}% residuo): ${label}`, where);
+      else add('warning', 'disk', `SSD molto usurato (${d.wearout}% residuo): ${label}`, where);
     }
   }
 
   for (const p of snapshot.pools) {
     const where = { node: p.node, target: p.name };
-    if (POOL_CRIT.has(p.health)) add('critical', 'raid', `Pool ZFS ${p.name} in stato ${p.health}`, where);
-    else if (!POOL_OK.has(p.health))
-      add(
-        'critical',
-        'raid',
-        `Pool ZFS ${p.name} ${p.health === 'DEGRADED' ? 'DEGRADATO: ridondanza persa' : `in stato ${p.health}`}`,
-        where,
-      );
-
-    for (const b of findBadDevices(p.devices)) {
-      if (b.state && !DEVICE_OK.has(b.state)) {
-        if (b.leaf)
-          add(
-            'critical',
-            'raid',
-            `Disco ${b.name} nel pool ${p.name}: ${b.state}${b.msg ? ` (${b.msg})` : ''}`,
-            { ...where, id: `zfs|${p.node}|${p.name}|${b.name}|${b.state}` },
-          );
-      } else {
+    for (const problem of poolProblems(p)) {
+      const b = problem.device;
+      if (problem.kind === 'health') {
+        const state = p.health === 'DEGRADED' ? 'DEGRADATO: ridondanza persa' : `in stato ${p.health}`;
+        add(problem.severity, 'raid', `Pool ZFS ${p.name} ${state}`, where);
+      } else if (problem.kind === 'device') {
         add(
-          'warning',
+          problem.severity,
+          'raid',
+          `Disco ${b.name} nel pool ${p.name}: ${b.state}${b.msg ? ` (${b.msg})` : ''}`,
+          { ...where, id: `zfs|${p.node}|${p.name}|${b.name}|${b.state}` },
+        );
+      } else if (problem.kind === 'io') {
+        add(
+          problem.severity,
           'raid',
           `Errori I/O sul disco ${b.name} nel pool ${p.name} (read ${b.read}, write ${b.write}, cksum ${b.cksum})`,
           { ...where, id: `zfs-err|${p.node}|${p.name}|${b.name}` },
         );
-      }
+      } else add(problem.severity, 'raid', `Pool ${p.name}: ${p.errors}`, where);
     }
-    if (p.errors && !/no known data errors/i.test(p.errors)) {
-      add('warning', 'raid', `Pool ${p.name}: ${p.errors}`, where);
-    }
-    const cap = pct(p.alloc, p.size);
-    if (cap >= t.storageCrit) add('critical', 'storage', `Pool ${p.name} pieno al ${cap.toFixed(0)}%`, where);
-    else if (cap >= t.storageWarn)
-      add('warning', 'storage', `Pool ${p.name} pieno al ${cap.toFixed(0)}%`, where);
+    const cap = usedPct(p.alloc, p.size);
+    const fill = fillStatus(cap, t);
+    if (fill !== 'ok') add(fill, 'storage', `Pool ${p.name} pieno al ${cap.toFixed(0)}%`, where);
   }
 
   if (snapshot.ceph && snapshot.ceph.health !== 'HEALTH_OK') {
@@ -129,13 +91,12 @@ export function evaluate(snapshot, thresholds) {
 
   for (const s of snapshot.storages) {
     const where = { node: s.node, target: s.name };
-    if (s.error) add('critical', 'storage', `Datastore ${s.name}: ${s.error}`, where);
-    else if (!s.active) add('warning', 'storage', `Storage ${s.name} non attivo su ${s.node}`, where);
-    const used = pct(s.used, s.total);
-    if (used >= t.storageCrit)
-      add('critical', 'storage', `Storage ${s.name} pieno al ${used.toFixed(0)}%`, where);
-    else if (used >= t.storageWarn)
-      add('warning', 'storage', `Storage ${s.name} pieno al ${used.toFixed(0)}%`, where);
+    for (const p of storageProblems(s, t)) {
+      if (p.kind === 'error') add(p.severity, 'storage', `Datastore ${s.name}: ${s.error}`, where);
+      else if (p.kind === 'inactive')
+        add(p.severity, 'storage', `Storage ${s.name} non attivo su ${s.node}`, where);
+      else add(p.severity, 'storage', `Storage ${s.name} pieno al ${p.pct.toFixed(0)}%`, where);
+    }
   }
 
   const since = Date.now() / 1000 - t.failedTaskHours * 3600;
@@ -197,49 +158,36 @@ const ageText = (sec) => {
  */
 function evaluateBackups(backups, add, t, ignored, now = Date.now() / 1000) {
   if (!backups) return;
-  const warnSec = t.guestBackupWarnHours * 3600;
-  const critSec = t.guestBackupCritHours * 3600;
+  const context = { complete: Boolean(backups.complete), thresholds: t, now };
   for (const g of backups.guests || []) {
-    if (ignored.has(g.vmid)) continue;
+    const state = guestBackupState(g, { ...context, ignored: ignored.has(g.vmid) });
     const who = `${g.type} ${g.vmid}${g.name ? ` (${g.name})` : ''}`;
     const where = { node: g.node, target: g.vmid };
-    if (g.inJob === false) {
-      add('warning', 'backup', `${who} non è in nessun job di backup`, {
+    if (state.kind === 'nojob')
+      add(state.status, 'backup', `${who} non è in nessun job di backup`, {
         ...where,
         id: `bk-nojob|${g.vmid}`,
       });
-      continue;
-    }
-    if (!backups.complete) continue; // un elenco non letto: il backup potrebbe essere lì
-    if (!g.last) {
-      add('warning', 'backup', `${who}: nessun backup trovato`, { ...where, id: `bk-none|${g.vmid}` });
-      continue;
-    }
-    const age = now - g.last;
-    if (age < warnSec) continue;
-    const severity = age >= critSec ? 'critical' : 'warning';
-    add(severity, 'backup', `${who}: ultimo backup ${ageText(age)} (${fmtTime(g.last * 1000)})`, {
-      ...where,
-      id: `bk-old|${g.vmid}`,
-    });
+    else if (state.kind === 'none')
+      add(state.status, 'backup', `${who}: nessun backup trovato`, { ...where, id: `bk-none|${g.vmid}` });
+    else if (state.kind === 'old')
+      add(state.status, 'backup', `${who}: ultimo backup ${ageText(state.age)} (${fmtTime(g.last * 1000)})`, {
+        ...where,
+        id: `bk-old|${g.vmid}`,
+      });
+    // ignored, unverified (elenco non letto: il backup potrebbe essere lì) e ok: nessun problema
   }
 
   // PBS: avviso se in un datastore non arrivano nuovi backup (i gruppi di VM eliminate restano)
-  if (backups.groups && backups.complete) {
-    const newest = new Map();
-    for (const g of backups.groups) newest.set(g.store, Math.max(newest.get(g.store) || 0, g.last || 0));
-    for (const [store, last] of newest) {
-      const age = now - last;
-      if (!last || age < warnSec) continue;
-      const severity = age >= critSec ? 'critical' : 'warning';
+  if (backups.groups) {
+    for (const [store, last] of newestByStore(backups.groups)) {
+      const state = storeBackupState(last, context);
+      if (state.kind !== 'old') continue;
       add(
-        severity,
+        state.status,
         'backup',
-        `Datastore ${store}: nessun nuovo backup da ${ageText(age).replace(' fa', '')}`,
-        {
-          target: store,
-          id: `bk-store|${store}`,
-        },
+        `Datastore ${store}: nessun nuovo backup da ${ageText(state.age).replace(' fa', '')}`,
+        { target: store, id: `bk-store|${store}` },
       );
     }
   }

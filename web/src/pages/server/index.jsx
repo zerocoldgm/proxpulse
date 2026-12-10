@@ -14,7 +14,7 @@ import {
 import AgentModal from '../../components/AgentModal.jsx';
 import { BackupsCard } from '../../components/backups.jsx';
 import { TrendsCard } from '../../components/trends.jsx';
-import { api } from '../../api.js';
+import { api, errorText } from '../../api.js';
 import { useData } from '../../data.jsx';
 import { Loading, useApi } from '../../useApi.jsx';
 import { Panel, StatusBadge, TypeBadge, tone, MaintenanceBadge, useTitle } from '../../components/ui.jsx';
@@ -40,7 +40,7 @@ export default function ServerDetail() {
       await api.post(`/servers/${id}/refresh`);
       await Promise.all([load(), refreshAll()]);
     } catch (err) {
-      setRefreshError(err.message);
+      setRefreshError(errorText(err));
     } finally {
       setBusy(false);
     }

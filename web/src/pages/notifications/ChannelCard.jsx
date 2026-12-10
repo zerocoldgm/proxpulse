@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Search, Send } from 'lucide-react';
-import { api } from '../../api.js';
+import { api, errorText } from '../../api.js';
 import { Card, CardHeader, Toggle } from '../../components/ui.jsx';
 import { ActionResult } from '../../components/feedback.jsx';
 
@@ -8,14 +8,16 @@ export const CHANNEL_LABEL = { email: 'Email', telegram: 'Telegram', webhook: 'W
 
 /** Scheda di un canale: attivazione, campi e pulsante "Invia prova". */
 export function ChannelCard({ channel, icon, subtitle, value, onToggle, onTest, children }) {
-  const [result, setResult] = useState(null);
+  const [result, setResult] = useState(
+    /** @type {import('../../components/feedback.jsx').Outcome | null} */ (null),
+  );
   const test = async () => {
     setResult({ loading: true });
     try {
       await onTest();
       setResult({ ok: true, text: 'Messaggio di prova inviato: controlla che sia arrivato.' });
     } catch (err) {
-      setResult({ ok: false, text: err.message });
+      setResult({ ok: false, text: errorText(err) });
     }
   };
   return (
@@ -40,14 +42,16 @@ export function ChannelCard({ channel, icon, subtitle, value, onToggle, onTest, 
 }
 
 export function TelegramChats({ token, onPick }) {
-  const [state, setState] = useState(null);
+  const [state, setState] = useState(
+    /** @type {{ loading?: boolean, chats?: any[], error?: string } | null} */ (null),
+  );
   const find = async () => {
     setState({ loading: true });
     try {
       const { chats } = await api.post('/notifications/telegram/chats', { token });
       setState({ chats });
     } catch (err) {
-      setState({ error: err.message });
+      setState({ error: errorText(err) });
     }
   };
   return (
