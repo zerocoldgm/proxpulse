@@ -4,6 +4,7 @@ import { createAuth } from './security/auth.js';
 import { createApp } from './app.js';
 import { startPoller } from './core/poller.js';
 import { startAutoBackup } from './core/backup.js';
+import { flushMetrics } from './core/metrics.js';
 import { log } from './lib/log.js';
 
 async function main() {
@@ -33,6 +34,7 @@ async function main() {
     log.info(`${signal} ricevuto, arresto…`);
     stopPoller();
     stopBackups();
+    flushMetrics();
     server.close(() => process.exit(0));
     setTimeout(() => process.exit(0), 5000).unref();
   };

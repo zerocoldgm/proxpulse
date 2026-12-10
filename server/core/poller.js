@@ -7,6 +7,7 @@ import { beat } from '../notify/heartbeat.js';
 import { trackIssues, dueReminders, releaseMaintenance, forgetServer } from './alerts.js';
 import { inMaintenance } from './maintenance.js';
 import { trackSystemIssues } from './system-issues.js';
+import { record, spaceForecasts } from './metrics.js';
 import { collectPve } from '../collectors/pve.js';
 import { collectPbs } from '../collectors/pbs.js';
 import { createReportApi } from '../agent/transport.js';
@@ -47,6 +48,7 @@ function emptySnapshot(server) {
     pools: [],
     storages: [],
     guests: null,
+    backups: null,
     failedTasks: [],
     ceph: null,
     warnings: [],
@@ -88,7 +90,11 @@ async function collectFromAgents(server, snap) {
   return collectors[server.type](server, { api, nodeName: fresh[0].node });
 }
 
-export async function checkServer(server) {
+/**
+ * Controlla un server e ne valuta lo stato. Con `history` (le sedi vere, non le prove del form)
+ * registra anche lo storico di spazio e usura e calcola le previsioni di riempimento.
+ */
+export async function checkServer(server, { history = false } = {}) {
   const snap = emptySnapshot(server);
   try {
     const data =
@@ -100,6 +106,11 @@ export async function checkServer(server) {
   }
   snap.lastCheck = new Date().toISOString();
   snap.hwraid = getHwRaid(server.id);
+  snap.backupIgnore = server.backupIgnore || [];
+  if (history && snap.reachable) {
+    record(server.id, snap);
+    snap.forecasts = spaceForecasts(server.id);
+  }
   const { status, issues } = evaluate(snap);
   snap.status = status;
   snap.issues = issues;
@@ -120,7 +131,7 @@ function unseenCheck(snap) {
 }
 
 async function update(server) {
-  const snap = await checkServer(server);
+  const snap = await checkServer(server, { history: true });
   const events = trackIssues(server, snap.issues, {
     unseen: unseenCheck(snap),
     muted: inMaintenance(server.id),

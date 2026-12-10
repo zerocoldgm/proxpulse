@@ -46,6 +46,9 @@ export const config = {
     wearoutCrit: num(env.WEAROUT_CRIT_PCT, 5),
     failedTaskHours: num(env.FAILED_TASK_HOURS, 24),
     agentStaleMin: num(env.AGENT_STALE_MIN, 3), // minuti senza report prima di considerare offline
+    guestBackupWarnHours: num(env.GUEST_BACKUP_WARN_HOURS, 48), // VM/CT senza backup da più di…
+    guestBackupCritHours: num(env.GUEST_BACKUP_CRIT_HOURS, 168),
+    forecastDays: num(env.FORECAST_DAYS, 14), // avviso se uno storage si riempirà entro N giorni
   },
 
   backup: {

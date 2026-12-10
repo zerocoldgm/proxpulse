@@ -70,4 +70,5 @@ export const CATEGORY_LABEL = {
   hwraid: 'RAID hardware',
   agent: 'Agent RAID',
   proxpulse: 'Backup di ProxPulse',
+  backup: 'Backup VM/CT',
 };

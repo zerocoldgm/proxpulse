@@ -19,6 +19,7 @@ import { readJson, writeJsonAtomic } from '../lib/files.js';
  */
 const HISTORY_MAX = 500;
 const REMIND = new Set(['critical', 'offline']);
+const RANK = { info: 1, warning: 2, critical: 3, offline: 4 };
 const file = () => path.join(config.dataDir, 'alerts.json');
 
 let active = null; // key -> problema
@@ -69,7 +70,13 @@ export function trackIssues(server, issues, { now = new Date(), unseen = () => f
     seen.add(key);
     const known = active.get(key);
     if (known) {
+      // lo stesso problema è peggiorato (es. backup vecchio da "attenzione" a "critico"): nuovo avviso
+      const worse = RANK[issue.severity] > RANK[known.severity];
       Object.assign(known, issue, { lastSeen: at });
+      if (worse) {
+        known.remindedAt = at;
+        events.push({ ...known, kind: 'open', at, escalated: true, ...(muted ? { muted: true } : {}) });
+      }
       continue;
     }
     const entry = {

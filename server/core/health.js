@@ -152,6 +152,17 @@ export function evaluate(snapshot) {
     );
   }
 
+  evaluateBackups(snapshot.backups, add, t, new Set(snapshot.backupIgnore || []));
+
+  for (const f of snapshot.forecasts || []) {
+    if (f.alert)
+      add('warning', 'storage', `${f.label} si riempirà in circa ${f.daysToFull} giorni (al ritmo attuale)`, {
+        node: f.node,
+        target: f.name,
+        id: `forecast|${f.key}`,
+      });
+  }
+
   evaluateHwRaid(snapshot.hwraid, add, { skipStale: snapshot.mode === 'agent' });
 
   const offlineNodes = new Set(snapshot.nodes.filter((n) => !n.online).map((n) => n.name));
@@ -175,6 +186,67 @@ export function evaluate(snapshot) {
   const worst = issues.reduce((m, i) => Math.max(m, SEVERITY[i.severity]), 0);
   const status = worst >= SEVERITY.critical ? 'critical' : worst >= SEVERITY.warning ? 'warning' : 'ok';
   return { status, issues };
+}
+
+const ageText = (sec) => {
+  const h = Math.round(sec / 3600);
+  return h < 48 ? `${h} ore fa` : `${Math.round(h / 24)} giorni fa`;
+};
+
+/**
+ * Backup delle VM/CT: senza job, mai eseguito, oppure più vecchio delle soglie.
+ * Le VM/CT ignorate dal pannello (`ignored`) non vengono controllate.
+ */
+function evaluateBackups(backups, add, t, ignored, now = Date.now() / 1000) {
+  if (!backups) return;
+  const warnSec = t.guestBackupWarnHours * 3600;
+  const critSec = t.guestBackupCritHours * 3600;
+  for (const g of backups.guests || []) {
+    if (ignored.has(g.vmid)) continue;
+    const who = `${g.type} ${g.vmid}${g.name ? ` (${g.name})` : ''}`;
+    const where = { node: g.node, target: g.vmid };
+    if (g.inJob === false) {
+      add('warning', 'backup', `${who} non è in nessun job di backup`, {
+        ...where,
+        id: `bk-nojob|${g.vmid}`,
+      });
+      continue;
+    }
+    if (!backups.complete) continue; // un elenco non letto: il backup potrebbe essere lì
+    if (!g.last) {
+      add('warning', 'backup', `${who}: nessun backup trovato`, { ...where, id: `bk-none|${g.vmid}` });
+      continue;
+    }
+    const age = now - g.last;
+    if (age < warnSec) continue;
+    const severity = age >= critSec ? 'critical' : 'warning';
+    add(severity, 'backup', `${who}: ultimo backup ${ageText(age)} (${fmtTime(g.last * 1000)})`, {
+      ...where,
+      id: `bk-old|${g.vmid}`,
+    });
+  }
+
+  // PBS: avviso se in un datastore non arrivano nuovi backup (i gruppi di VM eliminate restano)
+  if (backups.groups && backups.complete) {
+    const newest = new Map();
+    for (const g of backups.groups) newest.set(g.store, Math.max(newest.get(g.store) || 0, g.last || 0));
+    for (const [store, last] of newest) {
+      const age = now - last;
+      if (!last || age < warnSec) continue;
+      const severity = age >= critSec ? 'critical' : 'warning';
+      add(
+        severity,
+        'backup',
+        `Datastore ${store}: nessun nuovo backup da ${ageText(age).replace(' fa', '')}`,
+        {
+          target: store,
+          id: `bk-store|${store}`,
+        },
+      );
+    }
+  }
+  for (const s of backups.errors || [])
+    add('info', 'backup', `Impossibile leggere l'elenco dei backup di ${s}: controllo dell'età sospeso`);
 }
 
 /** Problemi del RAID hardware / mdadm segnalati dall'agent. */

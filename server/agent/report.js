@@ -2,7 +2,7 @@ import { splitSections, parseKeyValues } from './sections.js';
 import { parseHwRaid } from './hwraid.js';
 
 /** Versione dell'agent distribuita da questo ProxPulse: se un nodo ne usa una precedente, suggeriamo l'aggiornamento. */
-export const AGENT_VERSION = 3;
+export const AGENT_VERSION = 4;
 
 /** Interpreta l'output JSON di pvesh / proxmox-backup-debug; gli errori restano come messaggio. */
 function parseApiSection(txt) {

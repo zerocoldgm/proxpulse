@@ -17,6 +17,8 @@ import {
 } from 'lucide-react';
 import AgentModal from '../components/AgentModal.jsx';
 import { HwRaidNode } from '../components/hwraid.jsx';
+import { BackupsCard } from '../components/backups.jsx';
+import { TrendsCard } from '../components/trends.jsx';
 import { api } from '../api.js';
 import { useData } from '../data.jsx';
 import {
@@ -206,7 +208,13 @@ export default function ServerDetail() {
           {s.hwraid?.length > 0 && <HwCard s={s} onAgent={() => setAgentOpen(true)} />}
         </div>
       ) : (
-        <Details s={s} thresholds={thresholds} hwCard={<HwCard s={s} onAgent={() => setAgentOpen(true)} />} />
+        <Details
+          s={s}
+          thresholds={thresholds}
+          hwCard={<HwCard s={s} onAgent={() => setAgentOpen(true)} />}
+          backupsCard={<BackupsCard s={s} server={server} thresholds={thresholds} onChange={load} />}
+          trendsCard={<TrendsCard serverId={server.id} />}
+        />
       )}
       {agentOpen && (
         <AgentModal
@@ -263,7 +271,7 @@ function HwCard({ s, onAgent }) {
   );
 }
 
-function Details({ s, thresholds, hwCard }) {
+function Details({ s, thresholds, hwCard, backupsCard, trendsCard }) {
   const failed =
     s.disks.filter((d) => diskStatus(d, thresholds) === 'critical').length +
     (s.hwraid || []).reduce((n, h) => n + h.drives.filter((d) => d.health === 'critical').length, 0);
@@ -335,6 +343,8 @@ function Details({ s, thresholds, hwCard }) {
           </div>
         )}
       </Card>
+
+      {backupsCard}
 
       <Card>
         <CardHeader icon={Cpu} title="Nodi" subtitle={s.cluster ? `Cluster ${s.cluster.name}` : undefined} />
@@ -457,6 +467,7 @@ function Details({ s, thresholds, hwCard }) {
                   : v >= thresholds.storageWarn
                     ? 'warning'
                     : 'ok';
+            const fc = (s.forecasts || []).find((f) => f.name === x.name && (!f.node || f.node === x.node));
             return (
               <div key={x.node + x.name} className="rounded-xl border border-line bg-surface-2/40 p-4">
                 <div className="mb-2 flex items-center gap-2">
@@ -475,7 +486,11 @@ function Details({ s, thresholds, hwCard }) {
                 </div>
                 <p className="mt-1 text-[11px] text-faint">
                   {x.shared ? 'condiviso' : `nodo ${x.node}`}
-                  {x.estimatedFull ? ` · pieno stimato ${dateTime(x.estimatedFull).split(',')[0]}` : ''}
+                  {fc && fc.key.startsWith('st|') && fc.daysToFull <= 90
+                    ? ` · pieno tra ~${fc.daysToFull} giorni`
+                    : x.estimatedFull
+                      ? ` · pieno stimato ${dateTime(x.estimatedFull).split(',')[0]}`
+                      : ''}
                   {x.error ? ` · ${x.error}` : ''}
                 </p>
               </div>
@@ -484,6 +499,8 @@ function Details({ s, thresholds, hwCard }) {
           {!s.storages.length && <p className="text-sm text-muted">Nessuno storage.</p>}
         </div>
       </Card>
+
+      {trendsCard}
 
       <Card>
         <CardHeader

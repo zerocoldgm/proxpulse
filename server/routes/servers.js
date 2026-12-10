@@ -7,12 +7,14 @@ import {
   updateServer,
   deleteServer,
   validateServer,
+  setBackupIgnore,
   getAgentToken,
   regenerateAgentToken,
 } from '../core/servers.js';
 import { checkServer, getSnapshot, pollOne, forget } from '../core/poller.js';
 import { getNodeReports, removeNodeReport, forgetServerReports } from '../agent/reports.js';
 import { startMaintenance, endMaintenance, getMaintenance } from '../core/maintenance.js';
+import { getMetrics, forgetMetrics } from '../core/metrics.js';
 import { config } from '../config.js';
 
 const notFound = (res) => res.status(404).json({ error: 'Server non trovato' });
@@ -74,6 +76,7 @@ export function serverRoutes() {
     if (!deleteServer(req.params.id)) return notFound(res);
     forget(req.params.id);
     endMaintenance(req.params.id);
+    forgetMetrics(req.params.id);
     forgetServerReports(req.params.id);
     res.status(204).end();
   });
@@ -82,6 +85,21 @@ export function serverRoutes() {
     const snap = await pollOne(req.params.id);
     if (!snap) return notFound(res);
     res.json(snap);
+  });
+
+  /** Storico di spazio e usura per i grafici (range: 14d o 1y). */
+  r.get('/servers/:id/metrics', (req, res) => {
+    if (!getServer(req.params.id)) return notFound(res);
+    const range = req.query.range === '1y' ? '1y' : '14d';
+    res.json({ range, series: getMetrics(req.params.id, range), thresholds: config.thresholds });
+  });
+
+  /** Esclude o riammette una VM/CT dal controllo dei backup. */
+  r.put('/servers/:id/backup-ignore', (req, res) => {
+    const list = setBackupIgnore(req.params.id, req.body?.vmid, req.body?.ignore !== false);
+    if (!list) return res.status(400).json({ error: 'Sede o VM non valida' });
+    pollOne(req.params.id);
+    res.json({ backupIgnore: list });
   });
 
   /** Manutenzione: notifiche della sede silenziate per `minutes` minuti. */

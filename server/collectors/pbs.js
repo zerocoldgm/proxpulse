@@ -1,5 +1,6 @@
 import { createClient } from './api-client.js';
 import { normalizeHealth, normalizeWearout, normalizePool, settle, isErr } from './normalize.js';
+import { collectPbsBackups } from './backups.js';
 
 /** Raccoglie lo stato di un Proxmox Backup Server (vedi collectPve per `api`). */
 export async function collectPbs(server, { api = createClient(server), nodeName = server.name } = {}) {
@@ -77,6 +78,11 @@ export async function collectPbs(server, { api = createClient(server), nodeName 
       }));
   if (isErr(usage)) warnings.push(`Impossibile leggere i datastore (${usage.__error})`);
 
+  const backups = await collectPbsBackups(
+    api,
+    storages.filter((s) => s.active).map((s) => s.name),
+  );
+
   const failedTasks = isErr(tasks)
     ? []
     : tasks
@@ -100,6 +106,7 @@ export async function collectPbs(server, { api = createClient(server), nodeName 
     pools,
     storages,
     guests: null,
+    backups,
     failedTasks,
     ceph: null,
     warnings,

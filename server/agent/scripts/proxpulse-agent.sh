@@ -3,7 +3,7 @@
 #
 # Raccoglie lo stato di questo server e lo invia a ProxPulse (HTTPS, solo in uscita):
 #  - Proxmox VE (pvesh) o Proxmox Backup Server (proxmox-backup-debug): nodi, dischi SMART,
-#    pool ZFS, storage/datastore, VM/CT, task falliti
+#    pool ZFS, storage/datastore, VM/CT, task falliti, data dell'ultimo backup di ogni VM/CT
 #  - RAID hardware (Dell PERC, Broadcom/LSI MegaRAID, HPE Smart Array, Adaptec) e mdadm
 #
 # Esegue SOLO letture: nessuna modifica a VM, storage, controller o dischi.
@@ -13,7 +13,7 @@
 #       proxpulse-agent uninstall  rimuove l'agent
 set -uo pipefail
 
-AGENT_VERSION=3
+AGENT_VERSION=4
 CONF="${PROXPULSE_CONF:-/etc/proxpulse-agent.conf}"
 WORKDIR="${PROXPULSE_WORKDIR:-/var/lib/proxpulse-agent}"
 VERBOSE=0
@@ -86,6 +86,39 @@ api() {
 }
 zpools() { command -v zpool >/dev/null && zpool list -H -o name 2>/dev/null; }
 
+# Sezione riletta al massimo ogni MAXAGE secondi: l'elenco dei backup cambia di rado e leggerlo
+# ogni minuto peserebbe sugli storage (es. un PBS remoto). Con "test" viene sempre riletta.
+cached() {
+  local name=$1 maxage=$2 file age
+  shift 2
+  file="$WORKDIR/cache-$(printf '%s' "$name" | tr -c 'A-Za-z0-9._-' '_')"
+  age=$(( $(date +%s) - $(stat -c %Y "$file" 2>/dev/null || echo 0) ))
+  section "$name"
+  if [ -s "$file" ] && [ "$age" -lt "$maxage" ] && [ "$VERBOSE" = 0 ]; then
+    cat "$file" >> "$OUT"
+  elif "$@" > "$file.tmp" 2>&1; then
+    mv "$file.tmp" "$file" && cat "$file" >> "$OUT"
+  else
+    cat "$file.tmp" >> "$OUT"; rm -f "$file.tmp"   # errore: inviato com'è, non salvato
+  fi
+  echo >> "$OUT"
+}
+# Stampa il campo $1 degli elementi di un array JSON che soddisfano la condizione perl $2
+json_names() { perl -MJSON::PP -0ne "print \"\$_->{$1}\n\" for grep { $2 } @{ decode_json(\$_) }" 2>/dev/null; }
+
+# Storage del nodo che contengono backup (attivi)
+backup_storages() {
+  pvesh get "/nodes/$NODE/storage" --content backup --enabled 1 --output-format json 2>/dev/null |
+    json_names storage '$_->{active}'
+}
+# Per ogni VM/CT solo il backup più recente: bastano vmid e data
+latest_backups() {
+  timeout 120 pvesh get "/nodes/$NODE/storage/$1/content" --content backup --output-format json |
+    perl -MJSON::PP -0ne 'my %l; for (@{ decode_json($_) }) { my $v = $_->{vmid}; next unless defined $v && $_->{ctime};
+      $l{$v} = $_->{ctime} if ($l{$v} // 0) < $_->{ctime} }
+      print encode_json([map { { vmid => $_ + 0, ctime => $l{$_} } } sort keys %l])'
+}
+
 if [ "$PRODUCT" = pve ]; then
   log "• Proxmox VE, nodo $NODE"
   for p in /version /cluster/status /nodes /cluster/resources /cluster/tasks \
@@ -94,6 +127,8 @@ if [ "$PRODUCT" = pve ]; then
   done
   [ -e /etc/pve/ceph.conf ] && api /cluster/ceph/status
   for pool in $(zpools); do api "/nodes/$NODE/disks/zfs/$pool"; done
+  api /cluster/backup-info/not-backed-up
+  for st in $(backup_storages); do cached "api /nodes/$NODE/storage/$st/content" 1800 latest_backups "$st"; done
 elif [ "$PRODUCT" = pbs ]; then
   log "• Proxmox Backup Server, nodo $NODE"
   for p in /version /nodes/localhost/status /nodes/localhost/disks/list /nodes/localhost/disks/zfs /status/datastore-usage; do
@@ -101,6 +136,10 @@ elif [ "$PRODUCT" = pbs ]; then
   done
   api /nodes/localhost/tasks --errors true --limit 50
   for pool in $(zpools); do api "/nodes/localhost/disks/zfs/$pool"; done
+  for store in $(proxmox-backup-debug api get /admin/datastore --output-format json 2>/dev/null | json_names store 1); do
+    cached "api /admin/datastore/$store/groups" 600 \
+      timeout 120 proxmox-backup-debug api get "/admin/datastore/$store/groups" --output-format json
+  done
 else
   log "• Proxmox non rilevato: invio solo lo stato RAID"
 fi

@@ -7,12 +7,17 @@ import { listServers, createServer } from '../core/servers.js';
 import { parseAgentReport, AGENT_VERSION } from '../agent/report.js';
 import { storeReport } from '../agent/reports.js';
 import { pollOne } from '../core/poller.js';
+import { samplesFrom, getMetrics, _setSeries } from '../core/metrics.js';
 import * as hw from '../fixtures/hwraid.js';
 
 const GB = 1024 ** 3;
 const TB = 1024 ** 4;
 const now = () => Math.floor(Date.now() / 1000);
 const jitter = (v, p = 0.08) => Math.max(0, Math.min(1, v + (Math.random() - 0.5) * p));
+
+const VM_STORE = { content: 'images,rootdir', active: 1, enabled: 1 };
+const ISO_STORE = { content: 'iso,vztmpl', active: 1, enabled: 1 };
+const BACKUP_STORE = { content: 'backup', active: 1, enabled: 1 };
 
 const leaf = (name, state = 'ONLINE', extra = {}) => ({
   name,
@@ -43,7 +48,44 @@ const pveDisk = (devpath, model, serial, size, type, health = 'PASSED', wearout 
   used,
 });
 
+/* ---------------- VM/CT e backup ---------------- */
+
+const NAMES = [
+  'web',
+  'db',
+  'mail',
+  'erp',
+  'files',
+  'vpn',
+  'dc',
+  'print',
+  'crm',
+  'git',
+  'wiki',
+  'proxy',
+  'mon',
+];
+/** `n` macchine dal vmid `first`, distribuite sui nodi, le ultime `stopped` spente. */
+const guests = (type, first, n, nodes, stopped = 0) =>
+  Array.from({ length: n }, (_, i) => ({
+    type,
+    vmid: first + i,
+    name: `${NAMES[i % NAMES.length]}${String(Math.floor(i / NAMES.length) + 1).padStart(2, '0')}`,
+    node: nodes[i % nodes.length],
+    status: i < n - stopped ? 'running' : 'stopped',
+  }));
+/** Ultimo backup di ogni macchina: stanotte, salvo le eccezioni { vmid: ore fa } (null = nessuno). */
+const backupsOf = (resources, exceptions = {}) =>
+  resources
+    .filter((g) => exceptions[g.vmid] !== null)
+    .map((g) => ({ vmid: g.vmid, ctime: now() - (exceptions[g.vmid] ?? 3 + (g.vmid % 5)) * 3600 }));
+
 /* ---------------- Sede Milano: cluster PVE a 3 nodi ---------------- */
+
+const MILANO_GUESTS = [
+  ...guests('qemu', 100, 27, ['pve01', 'pve02', 'pve03'], 4),
+  ...guests('lxc', 200, 12, ['pve01', 'pve02'], 1),
+];
 
 const milanoCluster = () => ({
   '/version': { version: '8.3.2', release: '8.3' },
@@ -69,10 +111,9 @@ const milanoCluster = () => ({
     },
     { node: 'pve03', status: 'offline', maxcpu: 32, maxmem: 128 * GB },
   ],
-  '/cluster/resources': [
-    ...Array.from({ length: 27 }, (_, i) => ({ type: 'qemu', status: i < 23 ? 'running' : 'stopped' })),
-    ...Array.from({ length: 12 }, (_, i) => ({ type: 'lxc', status: i < 11 ? 'running' : 'stopped' })),
-  ],
+  '/cluster/resources': MILANO_GUESTS,
+  // la VM 126 è stata creata ma non aggiunta al job di backup
+  '/cluster/backup-info/not-backed-up': [{ vmid: 126, type: 'qemu' }],
   '/cluster/tasks': [
     {
       node: 'pve02',
@@ -113,11 +154,13 @@ const milanoPve01 = () => ({
     action: "Replace the faulted device, or use 'zpool clear' to mark the device repaired.",
   },
   '/nodes/pve01/storage': [
-    { storage: 'local-zfs', type: 'zfspool', total: 1.8 * TB, used: 0.6 * TB, active: 1, enabled: 1 },
-    { storage: 'tank', type: 'zfspool', total: 15.5 * TB, used: 9.1 * TB, active: 1, enabled: 1 },
-    { storage: 'nfs-iso', type: 'nfs', total: 4 * TB, used: 3.5 * TB, active: 1, enabled: 1, shared: 1 },
-    { storage: 'pbs-milano', type: 'pbs', total: 40 * TB, used: 36.9 * TB, active: 1, enabled: 1, shared: 1 },
+    { ...VM_STORE, storage: 'local-zfs', type: 'zfspool', total: 1.8 * TB, used: 0.6 * TB },
+    { ...VM_STORE, storage: 'tank', type: 'zfspool', total: 15.5 * TB, used: 9.1 * TB },
+    { ...ISO_STORE, storage: 'nfs-iso', type: 'nfs', total: 4 * TB, used: 3.5 * TB, shared: 1 },
+    { ...BACKUP_STORE, storage: 'pbs-milano', type: 'pbs', total: 40 * TB, used: 36.9 * TB, shared: 1 },
   ],
+  // backup del job notturno; la VM 114 fallisce da 3 giorni, la CT 205 da 9
+  '/nodes/pve01/storage/pbs-milano/content': backupsOf(MILANO_GUESTS, { 114: 75, 205: 220, 126: null }),
 });
 
 const milanoPve02 = () => ({
@@ -135,12 +178,15 @@ const milanoPve02 = () => ({
     leaf('nvme-INTEL_PHAX1234006-part3'),
   ]),
   '/nodes/pve02/storage': [
-    { storage: 'local-zfs', type: 'zfspool', total: 3.7 * TB, used: 2.1 * TB, active: 1, enabled: 1 },
-    { storage: 'nfs-iso', type: 'nfs', total: 4 * TB, used: 3.5 * TB, active: 1, enabled: 1, shared: 1 },
+    { ...VM_STORE, storage: 'local-zfs', type: 'zfspool', total: 3.7 * TB, used: 2.1 * TB },
+    { ...ISO_STORE, storage: 'nfs-iso', type: 'nfs', total: 4 * TB, used: 3.5 * TB, shared: 1 },
+    { ...BACKUP_STORE, storage: 'pbs-milano', type: 'pbs', total: 40 * TB, used: 36.9 * TB, shared: 1 },
   ],
 });
 
 /* ---------------- Sede Roma: nodo singolo con RAID software ---------------- */
+
+const ROMA_GUESTS = [...guests('qemu', 100, 8, ['pve-roma'], 3), ...guests('lxc', 200, 6, ['pve-roma'])];
 
 const romaLab = () => ({
   '/version': { version: '8.3.2', release: '8.3' },
@@ -155,10 +201,8 @@ const romaLab = () => ({
       uptime: 1_209_600,
     },
   ],
-  '/cluster/resources': [
-    ...Array.from({ length: 8 }, (_, i) => ({ type: 'qemu', status: i < 5 ? 'running' : 'stopped' })),
-    ...Array.from({ length: 6 }, () => ({ type: 'lxc', status: 'running' })),
-  ],
+  '/cluster/resources': ROMA_GUESTS,
+  '/cluster/backup-info/not-backed-up': [],
   '/cluster/tasks': [],
   '/nodes/pve-roma/disks/list': [
     pveDisk('/dev/nvme0n1', 'WD Red SN700 1TB', '22123A801234', 1 * TB, 'nvme', 'PASSED', 97),
@@ -177,9 +221,11 @@ const romaLab = () => ({
     ['VGH1ABCD', 'VGH1ABCE', 'VGH1ABCF'].map((s) => leaf(`ata-WDC_WD80EFZZ_${s}`)),
   ),
   '/nodes/pve-roma/storage': [
-    { storage: 'local', type: 'dir', total: 94 * GB, used: 18 * GB, active: 1, enabled: 1 },
-    { storage: 'data', type: 'zfspool', total: 14.3 * TB, used: 4.9 * TB, active: 1, enabled: 1 },
+    { ...ISO_STORE, storage: 'local', type: 'dir', total: 94 * GB, used: 18 * GB, content: 'iso,vztmpl' },
+    { ...VM_STORE, storage: 'data', type: 'zfspool', total: 14.3 * TB, used: 4.9 * TB },
+    { ...BACKUP_STORE, storage: 'usb-backup', type: 'dir', total: 8 * TB, used: 3.1 * TB },
   ],
+  '/nodes/pve-roma/storage/usb-backup/content': backupsOf(ROMA_GUESTS),
 });
 
 /* ---------------- Backup Milano: Proxmox Backup Server ---------------- */
@@ -234,6 +280,19 @@ const pbsMilano = () => ({
     },
     { store: 'offsite-sync', total: 20 * TB, used: 8.2 * TB, avail: 11.8 * TB },
   ],
+  '/admin/datastore/main/groups': MILANO_GUESTS.map((g) => ({
+    'backup-type': g.type === 'qemu' ? 'vm' : 'ct',
+    'backup-id': String(g.vmid),
+    'last-backup': now() - (3 + (g.vmid % 5)) * 3600,
+    'backup-count': 30,
+  })),
+  // la sincronizzazione verso il datastore remoto è ferma da 4 giorni
+  '/admin/datastore/offsite-sync/groups': MILANO_GUESTS.slice(0, 10).map((g) => ({
+    'backup-type': g.type === 'qemu' ? 'vm' : 'ct',
+    'backup-id': String(g.vmid),
+    'last-backup': now() - 4 * 86400 - g.vmid * 60,
+    'backup-count': 12,
+  })),
   '/nodes/localhost/tasks': [
     {
       worker_type: 'verificationjob',
@@ -310,7 +369,53 @@ function seed() {
     createServer({ mode: 'agent', type: site.type || 'pve', name: site.name, enabled: true });
 }
 
+/* ---------------- Storico simulato (ultimi 60 giorni) ---------------- */
+
+const HOUR = 3600 * 1000;
+const DAY = 24 * HOUR;
+/** Giorni al pieno per alcune serie, per mostrare le previsioni (le altre crescono piano o sono stabili). */
+const FILL_DAYS = { 'st|pve02|local-zfs': 11, 'st|pve-roma|data': 26, 'st|pbs-milano|main': 21 };
+const hash = (str) => [...str].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
+
+function simulate(sample, at) {
+  const ago = (Date.now() - at) / DAY;
+  const wave =
+    Math.sin((at / DAY) * 2 * Math.PI) * 0.002 + Math.sin(hash(sample.key) + at / (7 * DAY)) * 0.003;
+  if (sample.kind === 'wear') {
+    const perDay = (0.3 + (hash(sample.key) % 5) * 0.25) / 30; // % al giorno
+    return [Math.min(100, Math.round(sample.value[0] + perDay * ago))];
+  }
+  const [used, total] = sample.value;
+  const fill = FILL_DAYS[sample.key];
+  const perDay = fill ? (total - used) / fill : total * [0, 0.0005, 0.001, 0.002][hash(sample.key) % 4];
+  return [Math.max(0, used - perDay * ago + total * wave), total];
+}
+
+/** Al primo avvio della demo: 60 giorni di storico coerenti con i valori attuali. */
+function seedHistory(serverId, snap) {
+  if (!snap?.reachable || getMetrics(serverId).some((s) => s.points.length > 1)) return;
+  const nowH = Math.floor(Date.now() / HOUR) * HOUR;
+  for (const sample of samplesFrom(snap)) {
+    const daily = [];
+    for (let d = 60; d > 14; d--) daily.push([nowH - d * DAY, ...simulate(sample, nowH - d * DAY)]);
+    const hourly = [];
+    for (let h = 14 * 24; h >= 1; h--) hourly.push([nowH - h * HOUR, ...simulate(sample, nowH - h * HOUR)]);
+    _setSeries(serverId, sample.key, {
+      kind: sample.kind,
+      label: sample.label,
+      name: sample.name,
+      node: sample.node,
+      hourly,
+      daily,
+    });
+  }
+}
+
+let seeded = false;
+
 function sendAll() {
+  const first = !seeded;
+  seeded = true;
   const servers = listServers();
   for (const site of SITES) {
     const server = servers.find((s) => s.name === site.name);
@@ -319,7 +424,7 @@ function sendAll() {
       const at = site.offlineSinceMin ? new Date(Date.now() - site.offlineSinceMin * 60 * 1000) : new Date();
       storeReport(server.id, parseAgentReport(reportText(r)), at);
     }
-    pollOne(server.id);
+    pollOne(server.id).then((snap) => first && seedHistory(server.id, snap));
   }
 }
 

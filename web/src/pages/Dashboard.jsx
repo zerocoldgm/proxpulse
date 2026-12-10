@@ -10,6 +10,7 @@ import {
   ShieldAlert,
   Activity,
   CircleAlert,
+  TrendingUp,
 } from 'lucide-react';
 import { useData } from '../data.jsx';
 import {
@@ -162,6 +163,41 @@ function ServerCard({ s, thresholds }) {
 }
 
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+
+/** Storage e pool che al ritmo attuale si riempiranno entro 30 giorni, da tutte le sedi. */
+function FillingUp({ servers }) {
+  const items = servers
+    .flatMap((s) => (s.forecasts || []).map((f) => ({ ...f, server: s })))
+    .filter((f) => f.daysToFull <= 30)
+    .sort((a, b) => a.daysToFull - b.daysToFull);
+  if (!items.length) return null;
+  return (
+    <Card className="mt-6">
+      <CardHeader
+        icon={TrendingUp}
+        title="Spazio in esaurimento"
+        subtitle="Al ritmo degli ultimi 14 giorni, entro 30 giorni"
+      />
+      <ul className="divide-y divide-line/70">
+        {items.slice(0, 8).map((f) => (
+          <li key={f.server.id + f.key}>
+            <Link to={`/servers/${f.server.id}`} className="block px-5 py-3 hover:bg-surface-2/60">
+              <div className="mb-1.5 flex items-baseline justify-between gap-3 text-sm">
+                <span className="min-w-0 truncate">
+                  {f.label} <span className="text-xs text-muted">· {f.server.name}</span>
+                </span>
+                <span className={`shrink-0 text-xs ${f.daysToFull <= 14 ? 'text-warn' : 'text-muted'}`}>
+                  pieno tra ~{f.daysToFull} giorni
+                </span>
+              </div>
+              <Bar value={f.pct} />
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </Card>
+  );
+}
 
 function Mini({ label, value, status }) {
   const bad = status && status !== 'ok';
@@ -348,6 +384,7 @@ export default function Dashboard() {
               <IssueList issues={active.slice(0, 12)} />
             </div>
           </Card>
+          <FillingUp servers={servers} />
         </div>
       </div>
     </>

@@ -1,0 +1,236 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { config } from '../config.js';
+import { readJson, writeJsonAtomic } from '../lib/files.js';
+
+/**
+ * Storico di spazio occupato e usura degli SSD, per i grafici e le previsioni.
+ *
+ * Un file per sede (data/metrics/<id>.json) con una serie per storage, pool ZFS e SSD:
+ *   hourly  un punto all'ora per gli ultimi 14 giorni
+ *   daily   un punto al giorno (l'ultimo valore del giorno) per circa 13 mesi
+ * Punto spazio: [ms, usato, totale]; punto usura: [ms, vita residua %].
+ */
+const HOUR = 3600 * 1000;
+const DAY = 24 * HOUR;
+const HOURLY_DAYS = 14;
+const DAILY_DAYS = 400;
+const SAVE_EVERY_MS = 10 * 60 * 1000;
+const UUID_RE = /^[0-9a-f-]{36}$/;
+
+const cache = new Map(); // serverId -> { series, savedAt, dirty }
+const dir = () => path.join(config.dataDir, 'metrics');
+const file = (id) => path.join(dir(), `${id}.json`);
+
+function load(id) {
+  if (!cache.has(id))
+    cache.set(id, { series: readJson(file(id), {}).series || {}, savedAt: 0, dirty: false });
+  return cache.get(id);
+}
+
+function persist(id, entry, now) {
+  writeJsonAtomic(file(id), { v: 1, series: entry.series });
+  entry.savedAt = now;
+  entry.dirty = false;
+}
+
+/** Valori da registrare per uno snapshot: storage, pool ZFS, usura SSD. */
+export function samplesFrom(snap) {
+  const multiNode = new Set(snap.nodes.map((n) => n.name)).size > 1;
+  const out = [];
+  for (const s of snap.storages || []) {
+    if (!s.total || s.used === null || s.used === undefined) continue;
+    const where = s.shared ? '*' : s.node;
+    out.push({
+      key: `st|${where}|${s.name}`,
+      kind: 'space',
+      label: `Storage ${s.name}${multiNode && !s.shared ? ` · ${s.node}` : ''}`,
+      name: s.name,
+      node: s.shared ? null : s.node,
+      value: [s.used, s.total],
+    });
+  }
+  for (const p of snap.pools || []) {
+    if (!p.size || p.alloc === null) continue;
+    out.push({
+      key: `zp|${p.node}|${p.name}`,
+      kind: 'space',
+      label: `Pool ZFS ${p.name}${multiNode ? ` · ${p.node}` : ''}`,
+      name: p.name,
+      node: p.node,
+      value: [p.alloc, p.size],
+    });
+  }
+  for (const d of snap.disks || []) {
+    if (d.wearout === null || d.wearout === undefined) continue;
+    out.push({
+      key: `wr|${d.serial || `${d.node}:${d.devpath}`}`,
+      kind: 'wear',
+      label: `${d.devpath} · ${[d.vendor, d.model].filter(Boolean).join(' ') || 'SSD'}${multiNode ? ` · ${d.node}` : ''}`,
+      name: d.devpath,
+      node: d.node,
+      value: [d.wearout],
+    });
+  }
+  return out;
+}
+
+/** Aggiunge i valori attuali (un punto per ora: nella stessa ora vince l'ultimo). */
+export function record(serverId, snap, now = Date.now()) {
+  if (!UUID_RE.test(serverId) || !snap.reachable) return;
+  const entry = load(serverId);
+  const hour = Math.floor(now / HOUR) * HOUR;
+  for (const s of samplesFrom(snap)) {
+    const series = (entry.series[s.key] ??= { kind: s.kind, hourly: [], daily: [] });
+    Object.assign(series, { label: s.label, name: s.name, node: s.node });
+    const point = [hour, ...s.value];
+    const lastHour = series.hourly.at(-1)?.[0] ?? 0;
+    if (hour < lastHour) continue; // orologio tornato indietro: niente punti fuori ordine
+    if (lastHour === hour) series.hourly[series.hourly.length - 1] = point;
+    else series.hourly.push(point);
+    compact(series, now);
+    entry.dirty = true;
+  }
+  if (entry.dirty && now - entry.savedAt >= SAVE_EVERY_MS) persist(serverId, entry, now);
+}
+
+/** Sposta nei giornalieri i punti orari più vecchi di 14 giorni e scarta quelli oltre ~13 mesi. */
+function compact(series, now) {
+  const hourlyFrom = now - HOURLY_DAYS * DAY;
+  while (series.hourly.length && series.hourly[0][0] < hourlyFrom) {
+    const p = series.hourly.shift();
+    const day = Math.floor(p[0] / DAY) * DAY;
+    if (series.daily.at(-1)?.[0] === day) series.daily[series.daily.length - 1] = [day, ...p.slice(1)];
+    else series.daily.push([day, ...p.slice(1)]);
+  }
+  const dailyFrom = now - DAILY_DAYS * DAY;
+  while (series.daily.length && series.daily[0][0] < dailyFrom) series.daily.shift();
+}
+
+/** Retta dei minimi quadrati: pendenza (per ms) e R² (quanto bene la retta spiega i dati). */
+export function linearFit(points) {
+  const n = points.length;
+  if (n < 2) return null;
+  const mx = points.reduce((a, p) => a + p[0], 0) / n;
+  const my = points.reduce((a, p) => a + p[1], 0) / n;
+  let sxy = 0;
+  let sxx = 0;
+  let syy = 0;
+  for (const [x, y] of points) {
+    sxy += (x - mx) * (y - my);
+    sxx += (x - mx) ** 2;
+    syy += (y - my) ** 2;
+  }
+  if (!sxx) return null;
+  const slope = sxy / sxx;
+  return { slope, r2: syy ? (sxy * sxy) / (sxx * syy) : 1 };
+}
+
+/**
+ * Previsione per una serie:
+ *   spazio  crescita al giorno sugli ultimi 14 giorni e giorni stimati prima del pieno
+ *   usura   consumo al mese su tutto lo storico (almeno 30 giorni)
+ */
+export function forecast(series, now = Date.now()) {
+  if (series.kind === 'space') {
+    const pts = series.hourly.filter((p) => p[0] >= now - HOURLY_DAYS * DAY);
+    if (pts.length < 24 || pts.at(-1)[0] - pts[0][0] < 2 * DAY) return null;
+    const fit = linearFit(pts.map((p) => [p[0], p[1]]));
+    if (!fit) return null;
+    const [, used, total] = pts.at(-1);
+    const perDay = fit.slope * DAY;
+    const daysToFull = perDay > 0 ? Math.max(0, Math.round((total - used) / perDay)) : null;
+    return { perDay, daysToFull, r2: Number(fit.r2.toFixed(2)), used, total };
+  }
+  const pts = [...series.daily, ...series.hourly];
+  if (pts.length < 2 || pts.at(-1)[0] - pts[0][0] < 30 * DAY) return null;
+  const fit = linearFit(pts.map((p) => [p[0], p[1]]));
+  if (!fit) return null;
+  const perMonth = fit.slope * 30 * DAY;
+  const wear = pts.at(-1)[1];
+  return {
+    perMonth: Number(perMonth.toFixed(2)),
+    monthsLeft: perMonth < 0 ? Math.round(wear / -perMonth) : null,
+    r2: Number(fit.r2.toFixed(2)),
+  };
+}
+
+/**
+ * Storage e pool che si riempiranno: per ogni serie di spazio con una crescita chiara.
+ * `alert` = entro FORECAST_DAYS giorni e ancora sotto la soglia di "attenzione" (sopra c'è già l'avviso).
+ */
+export function spaceForecasts(serverId, now = Date.now()) {
+  if (!UUID_RE.test(serverId)) return [];
+  const t = config.thresholds;
+  const out = [];
+  for (const [key, series] of Object.entries(load(serverId).series)) {
+    if (series.kind !== 'space' || series.hourly.at(-1)?.[0] < now - 2 * HOUR) continue;
+    const f = forecast(series, now);
+    if (!f || f.daysToFull === null || f.daysToFull > 365) continue;
+    const pct = (f.used / f.total) * 100;
+    out.push({
+      key,
+      label: series.label,
+      name: series.name,
+      node: series.node,
+      pct: Math.round(pct),
+      daysToFull: f.daysToFull,
+      perDay: f.perDay,
+      alert: f.daysToFull <= t.forecastDays && f.r2 >= 0.6 && pct < t.storageWarn,
+    });
+  }
+  return out.sort((a, b) => a.daysToFull - b.daysToFull);
+}
+
+/**
+ * Serie per i grafici. range "14d": punti orari; "1y": punti giornalieri (anche dagli orari recenti).
+ * Spazio in percentuale, con usato e totale per il dettaglio.
+ */
+export function getMetrics(serverId, range = '14d', now = Date.now()) {
+  if (!UUID_RE.test(serverId)) return [];
+  const out = [];
+  for (const [key, series] of Object.entries(load(serverId).series)) {
+    let pts;
+    if (range === '1y') {
+      const byDay = new Map(series.daily.map((p) => [p[0], p]));
+      for (const p of series.hourly)
+        byDay.set(Math.floor(p[0] / DAY) * DAY, [Math.floor(p[0] / DAY) * DAY, ...p.slice(1)]);
+      pts = [...byDay.values()].filter((p) => p[0] >= now - 365 * DAY).sort((a, b) => a[0] - b[0]);
+    } else pts = series.hourly.filter((p) => p[0] >= now - HOURLY_DAYS * DAY);
+    if (!pts.length) continue;
+    out.push({
+      key,
+      kind: series.kind,
+      label: series.label,
+      node: series.node,
+      points:
+        series.kind === 'space'
+          ? pts.map(([t, used, total]) => [t, Number(((used / total) * 100).toFixed(2)), used, total])
+          : pts.map(([t, wear]) => [t, wear]),
+      forecast: forecast(series, now),
+    });
+  }
+  const order = { space: 0, wear: 1 };
+  return out.sort((a, b) => order[a.kind] - order[b.kind] || a.label.localeCompare(b.label));
+}
+
+/** Scrive su disco le serie non ancora salvate (all'arresto). */
+export function flushMetrics(now = Date.now()) {
+  for (const [id, entry] of cache) if (entry.dirty) persist(id, entry, now);
+}
+
+/** Sede eliminata: via anche il suo storico. */
+export function forgetMetrics(serverId) {
+  cache.delete(serverId);
+  if (UUID_RE.test(serverId)) fs.rmSync(file(serverId), { force: true });
+}
+
+/** Solo per la demo e i test: sostituisce lo storico di una serie. */
+export function _setSeries(serverId, key, series) {
+  load(serverId).series[key] = series;
+  load(serverId).dirty = true;
+}
+
+export function _resetForTests() {
+  cache.clear();
+}

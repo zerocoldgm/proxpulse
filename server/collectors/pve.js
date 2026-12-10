@@ -1,5 +1,6 @@
 import { createClient } from './api-client.js';
 import { normalizeHealth, normalizeWearout, normalizePool, settle, isErr } from './normalize.js';
+import { collectPveBackups } from './backups.js';
 
 /**
  * Raccoglie lo stato di un server/cluster Proxmox VE.
@@ -120,6 +121,9 @@ export async function collectPve(server, { api = createClient(server) } = {}) {
       }
     }
 
+  // storage originali (anche i condivisi di ogni nodo): servono per sapere da quale nodo leggere i backup
+  const backups = await collectPveBackups(api, { resources: isErr(resources) ? [] : resources, storages });
+
   const failedTasks = isErr(clusterTasks)
     ? []
     : clusterTasks
@@ -143,6 +147,7 @@ export async function collectPve(server, { api = createClient(server) } = {}) {
     pools,
     storages: dedupStorages,
     guests,
+    backups,
     failedTasks,
     ceph: isErr(ceph)
       ? null

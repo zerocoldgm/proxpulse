@@ -147,6 +147,25 @@ export function deleteServer(id) {
   return true;
 }
 
+/* ---------------- VM/CT escluse dal controllo dei backup ---------------- */
+
+const VMID_RE = /^\d{1,9}$/;
+const cleanIgnore = (list) =>
+  Array.isArray(list) ? [...new Set(list.map(String).filter((v) => VMID_RE.test(v)))].slice(0, 1000) : [];
+
+/** Esclude (o riammette) una VM/CT dal controllo dei backup, es. macchine di test. */
+export function setBackupIgnore(id, vmid, ignore) {
+  const s = find(id);
+  if (!s || !VMID_RE.test(String(vmid))) return null;
+  const set = new Set(s.backupIgnore || []);
+  if (ignore) set.add(String(vmid));
+  else set.delete(String(vmid));
+  s.backupIgnore = [...set].sort((a, b) => a - b);
+  if (!s.backupIgnore.length) delete s.backupIgnore;
+  save();
+  return s.backupIgnore || [];
+}
+
 /** Aggiorna il tipo (PVE/PBS) quando l'agent rileva un prodotto diverso da quello scelto. */
 export function setServerType(id, type) {
   const s = find(id);
@@ -194,7 +213,7 @@ export function findServerByAgentToken(token) {
 
 /* ---------------- Backup ---------------- */
 
-const BACKUP_FIELDS = ['id', 'name', 'type', 'mode', 'enabled', 'createdAt', 'updatedAt'];
+const BACKUP_FIELDS = ['id', 'name', 'type', 'mode', 'enabled', 'createdAt', 'updatedAt', 'backupIgnore'];
 const API_FIELDS = ['host', 'port', 'tokenId', 'verifyTls', 'fingerprint'];
 
 /**
@@ -228,6 +247,8 @@ export function replaceServers(list) {
       throw new Error(`${label}: token agent non valido`);
     const s = { id: item.id, createdAt: item.createdAt || new Date().toISOString() };
     if (item.updatedAt) s.updatedAt = item.updatedAt;
+    const ignore = cleanIgnore(item.backupIgnore);
+    if (ignore.length) s.backupIgnore = ignore;
     applySecrets(s, value);
     if (item.agentToken) {
       s.agentTokenEnc = encrypt(item.agentToken);

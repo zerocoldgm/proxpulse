@@ -8,6 +8,8 @@ Monitoraggio centralizzato di **Proxmox VE** e **Proxmox Backup Server** install
 - 🎛️ **RAID hardware e mdadm**: Dell PERC, Broadcom/LSI MegaRAID, HPE Smart Array, Adaptec/Microchip, RAID software Linux. Stato di controller, batteria/cache, array (Ottimale / Degradato / In ricostruzione) e di ogni disco con slot e seriale
 - 📦 Storage e datastore PBS con soglie di riempimento, VM/CT attivi, Ceph, quorum del cluster
 - ⚠️ Backup, verify, sync e GC falliti nelle ultime 24 ore
+- 🗂️ **Backup mancanti delle VM/CT**: VM senza backup da più di 48 ore, VM non incluse in nessun job di backup, datastore PBS che non ricevono più backup
+- 📈 **Andamento e previsioni**: grafici dello spazio usato e dell'usura degli SSD, con la stima di quando uno storage sarà pieno ("pieno tra circa 20 giorni")
 - 🔔 **Notifiche via email, Telegram o webhook** quando una sede va offline, un disco si guasta o un RAID si degrada: si configurano dal pannello, con invio di prova e promemoria
 - 🔧 **Manutenzione e presa in carico**: silenzi una sede mentre ci lavori, fermi i promemoria di un problema che stai già risolvendo
 - 💓 **Controllo esterno**: se si ferma ProxPulse stesso (VPS spenta o bloccata) ti avvisa un servizio esterno come healthchecks.io
@@ -139,7 +141,40 @@ apt update && apt install ssacli
 
 - **Offline**: la sede non invia dati da più di 3 minuti
 - **Critico**: nodo offline, disco SMART FAILED, pool ZFS o array RAID degradato/guasto, disco mancante, mdadm con disco `(F)`, storage oltre il 95%
-- **Attenzione**: disco in ricostruzione, *predictive failure*, errori media, SSD quasi consumato, batteria/cache del controller non ottimale, backup fallito, storage oltre l'85%, strumento RAID mancante
+- **Attenzione**: disco in ricostruzione, *predictive failure*, errori media, SSD quasi consumato, batteria/cache del controller non ottimale, backup fallito, storage oltre l'85%, strumento RAID mancante, VM/CT senza backup recente, storage che si riempirà entro 14 giorni
+
+### Backup delle VM/CT
+
+Oltre ai backup **falliti**, ProxPulse controlla quelli che **mancano**. Per ogni VM e container legge l'ultimo backup
+presente negli storage di backup del nodo (PBS, NFS, disco USB…) e i job di backup del cluster:
+
+| Situazione | Avviso |
+|---|---|
+| VM/CT non inclusa in nessun job di backup | Attenzione |
+| Nessun backup trovato | Attenzione |
+| Ultimo backup più vecchio di 48 ore | Attenzione |
+| Ultimo backup più vecchio di 7 giorni | Critico |
+| Datastore PBS che non riceve backup da più di 48 ore | Attenzione |
+
+Nella pagina della sede, riquadro **Backup delle VM/CT**, vedi l'elenco con la data dell'ultimo backup. Le VM che non
+vuoi salvare (test, template di lavoro…) si escludono con **Escludi**: non generano più avvisi.
+Le soglie si cambiano nel file `.env` (`GUEST_BACKUP_WARN_HOURS`, `GUEST_BACKUP_CRIT_HOURS`).
+
+> Serve l'agent versione 4: sulle sedi già collegate esegui di nuovo il comando di installazione (pagina
+> **Sedi e server**, pulsante "Comando agent" della sede). Finché non lo fai, il riquadro te lo ricorda e gli altri controlli continuano normalmente.
+
+### Andamento e previsioni
+
+ProxPulse conserva lo storico dello spazio usato (storage, pool ZFS, datastore PBS) e dell'usura degli SSD:
+un valore all'ora per 14 giorni e uno al giorno per circa 13 mesi. Nella pagina della sede, riquadro **Andamento e previsioni**,
+vedi i grafici (14 giorni o 1 anno) con la proiezione tratteggiata; in **Panoramica** il riquadro
+**Spazio in esaurimento** elenca gli storage che si riempiranno entro 30 giorni.
+
+- la previsione compare dopo **2 giorni** di dati ed è calcolata sul ritmo di crescita degli ultimi 14 giorni
+- se uno storage si riempirà entro **14 giorni** (`FORECAST_DAYS`) e la crescita è regolare, arriva un avviso "attenzione"
+- per gli SSD viene stimato il consumo al mese dopo 30 giorni di dati
+
+Lo storico non è incluso nei backup di ProxPulse: dopo un cambio server ricomincia da zero.
 
 ## Notifiche
 
@@ -303,7 +338,8 @@ Variabili d'ambiente: vedi [`.env.example`](.env.example).
 - [x] RAID hardware (MegaRAID/PERC/HPE/Adaptec) e mdadm
 - [x] Backup cifrati e migrazione senza ricollegare le sedi
 - [x] Notifiche email, Telegram e webhook
-- [ ] Storico metriche e grafici
+- [x] Backup mancanti delle VM/CT
+- [x] Storico metriche, grafici e previsioni
 - [ ] Multi-utente
 
 ## Licenza
