@@ -79,7 +79,8 @@ cd /opt/proxpulse && bash deploy/install-vps.sh
 ```
 
 Lo script chiede il dominio, la password di accesso e la passphrase dei backup (minimo 16 caratteri; premendo Invio le genera lui)
-e gli indirizzi IP da cui vuoi aprire il pannello (vedi [Pannello solo dai tuoi indirizzi](#pannello-solo-dai-tuoi-indirizzi)), poi:
+e, se vuoi, gli indirizzi IP da cui aprire il pannello (si possono scegliere anche dopo, dal pannello: vedi
+[Pannello solo dai tuoi indirizzi](#pannello-solo-dai-tuoi-indirizzi)), poi:
 
 - aggiorna il sistema e attiva gli **aggiornamenti di sicurezza automatici**
 - attiva il **firewall** (aperte solo SSH, 80 e 443) e **fail2ban** contro gli attacchi SSH
@@ -93,7 +94,7 @@ Alla fine apri `https://tuodominio` e accedi.
 |---|---|
 | Aggiornare ProxPulse | `bash deploy/update.sh` |
 | Cambiare password | `bash deploy/install-vps.sh --reset-password` |
-| Cambiare gli indirizzi ammessi al pannello | `bash deploy/install-vps.sh --app-only --allow-ip 203.0.113.7` |
+| Indirizzi ammessi al pannello | dal pannello: **Sicurezza** (dal server: `bash deploy/install-vps.sh --app-only --allow-ip …`) |
 | Backup adesso | `bash deploy/backup.sh` (oppure dal pannello: **Backup**) |
 | Nuovo server da un backup | `bash deploy/install-vps.sh --restore FILE.ppbak` |
 | Vedere i log | `docker compose logs -f` |
@@ -293,7 +294,8 @@ impostazioni del server restano quelle attuali.
 
 ## Sicurezza
 
-- **Pannello solo dai tuoi indirizzi** (facoltativo, consigliato): da ogni altro indirizzo non risponde né il login né l'interfaccia
+- **Pannello solo dai tuoi indirizzi** (facoltativo, consigliato): da ogni altro indirizzo non risponde né il login né l'interfaccia;
+  si imposta dal pannello, con un link di emergenza per rientrare se l'indirizzo cambia
 - **Password** salvata solo come hash scrypt (`ADMIN_PASSWORD_HASH`), minimo 16 caratteri con almeno 3 tipi di carattere
 - **Blocco dei tentativi**: dopo 5 password errate l'indirizzo è bloccato per 15 minuti (per IPv6 l'intera rete /64);
   ogni tentativo viene contato prima di controllare la password, quindi molti tentativi insieme non aggirano il limite
@@ -309,7 +311,7 @@ impostazioni del server restano quelle attuali.
 - **Container** senza privilegi: utente non root, filesystem in sola lettura, nessuna capability, l'app non è esposta direttamente (solo tramite Caddy)
 - **VPS**: firewall, fail2ban, aggiornamenti automatici, SSH solo con chiave
 - I tentativi di accesso falliti finiscono nei log (`docker compose logs proxpulse | grep SEC`)
-- **Aggiornamenti**: ogni settimana GitHub controlla librerie, immagini Docker e azioni della CI e propone gli aggiornamenti;
+- **Aggiornamenti**: ogni mese GitHub controlla librerie, immagini Docker e azioni della CI e propone gli aggiornamenti;
   la CI, anche senza modifiche, ricontrolla le vulnerabilità note delle librerie e dell'immagine Docker. Nell'immagine che
   gira ci sono solo Node.js e l'app (niente npm o altri strumenti), e `deploy/update.sh` riprende ogni volta il sistema di base aggiornato
 
@@ -320,20 +322,26 @@ indirizzi ammessi ProxPulse tiene pubblici solo i due percorsi che servono agli 
 dal token) e per tutto il resto risponde soltanto a te: chi arriva da un altro indirizzo riceve un rifiuto prima ancora che la
 password venga guardata, quindi una password rubata da sola non basta.
 
+Si fa tutto dal pannello, pagina **Sicurezza**:
+
+1. **Indirizzi ammessi** → *Aggiungi il mio indirizzo* → *Salva* (chiede di nuovo la password). Da quel momento il pannello
+   risponde solo da lì. Puoi aggiungere altri indirizzi o reti (casa, ufficio: `203.0.113.7`, `203.0.113.0/24`); di una
+   connessione IPv6 viene aggiunta l'intera rete `/64`. ProxPulse rifiuta un elenco che lascerebbe fuori te che lo stai salvando.
+2. **Link di emergenza** → *Crea il link* e salvalo nel gestore di password. Serve il giorno in cui il tuo indirizzo cambia e
+   il pannello ti risponde «Accesso non consentito dall'indirizzo …»: apri il link, inserisci la password e il nuovo indirizzo
+   viene aggiunto da solo. Per usarlo servono sia il link sia la password; ProxPulse ne conserva solo un'impronta, quindi lo
+   mostra una volta sola. Chi non ha il link riceve lo stesso rifiuto di qualsiasi altra pagina. Puoi disattivarlo o
+   sostituirlo quando vuoi.
+
+Togliendo tutti gli indirizzi dall'elenco il pannello torna raggiungibile da ovunque.
+
+Senza link di emergenza (o se l'hai perso) resta la strada del server: entra nella VPS con SSH, o dalla console web di Hetzner, e
+aggiungi il tuo indirizzo a quelli fissi (`ADMIN_ALLOW_IPS` nel file `.env`, sempre ammessi oltre a quelli scelti dal pannello):
+
 ```bash
 cd /opt/proxpulse
-bash deploy/install-vps.sh --app-only --allow-ip 203.0.113.7                    # un indirizzo fisso
-bash deploy/install-vps.sh --app-only --allow-ip 203.0.113.7,2001:db8:1::/64    # più indirizzi o reti
-bash deploy/install-vps.sh --app-only --allow-ip any                            # toglie il limite
+bash deploy/install-vps.sh --app-only --allow-ip 203.0.113.7    # più indirizzi separati da virgola; "any" li toglie
 ```
-
-Il tuo indirizzo pubblico lo vedi su un sito come `ifconfig.me`; se la tua connessione usa anche IPv6 aggiungi la tua rete
-IPv6 (di solito un `/64`). L'elenco è salvato in `.env` (`ADMIN_ALLOW_IPS`) ed è compreso nei backup.
-
-**Se il tuo indirizzo cambia** il pannello ti risponde «Accesso non consentito dall'indirizzo …»: quello mostrato è
-l'indirizzo da aggiungere. Entra nella VPS con SSH e rilancia il comando qui sopra con il nuovo indirizzo; i dati delle sedi
-continuano ad arrivare nel frattempo. Per questo l'accesso SSH alla VPS non va legato allo stesso indirizzo senza
-un'alternativa (la console web di Hetzner funziona sempre).
 
 ## Connessione diretta via API (avanzato)
 

@@ -10,20 +10,21 @@ import { serverRoutes } from './routes/servers.js';
 import { overviewRoutes } from './routes/overview.js';
 import { backupRoutes, RESTORE_BODY_LIMIT } from './routes/backup.js';
 import { notificationRoutes } from './routes/notifications.js';
+import { accessRecoveryRoutes, accessRoutes } from './routes/access.js';
 import { log } from './lib/log.js';
 
 const webDist = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../web/dist');
 
 /**
  * Costruisce l'applicazione Express. Ordine dei middleware:
- * header di sicurezza → endpoint pubblici (script e report agent) → solo indirizzi ammessi
- * (se c'è un elenco) → controllo origine/JSON → login → autenticazione → API protette → frontend.
+ * header di sicurezza → endpoint pubblici (script e report agent, link di emergenza) → solo indirizzi
+ * ammessi (se c'è un elenco) → controllo origine/JSON → login → autenticazione → API protette → frontend.
  *
  * Il corpo delle richieste è JSON di al massimo 100 kB; solo il ripristino accetta un file di
  * backup intero, e solo dopo l'autenticazione.
  */
 export function createApp({ auth, services }) {
-  const { config, poller } = services;
+  const { config, poller, access } = services;
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', config.trustProxy);
@@ -33,8 +34,11 @@ export function createApp({ auth, services }) {
   app.use(agentScriptRoutes());
   app.use('/api', agentReportRoutes({ ...services, onReport: poller.recheck }));
 
+  // per chi è rimasto fuori: risponde solo a chi ha il codice del link
+  app.use(accessRecoveryRoutes({ access, auth }));
+
   // da qui in giù è il pannello
-  app.use(onlyFrom(config.allowIps));
+  app.use(onlyFrom(access.allows));
 
   const api = express.Router();
   api.use(requireSameOriginJson({ publicUrl: config.publicUrl }));
@@ -46,6 +50,7 @@ export function createApp({ auth, services }) {
   api.use(overviewRoutes(services));
   api.use(backupRoutes({ ...services, auth }));
   api.use(notificationRoutes(services));
+  api.use(accessRoutes({ access, auth, config }));
   api.use((_req, res) => res.status(404).json({ error: 'Endpoint inesistente' }));
   app.use('/api', api);
 

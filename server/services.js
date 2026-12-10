@@ -3,6 +3,7 @@ import { config as envConfig } from './config.js';
 import { createStore } from './lib/store.js';
 import { createCrypto } from './security/crypto.js';
 import { createSettings } from './core/settings.js';
+import { createAccess } from './core/access.js';
 import { createServers } from './core/servers.js';
 import { createAlerts } from './core/alerts.js';
 import { createMaintenance } from './core/maintenance.js';
@@ -41,6 +42,7 @@ export function createServices({
   const staleMin = config.thresholds.agentStaleMin;
 
   const settings = createSettings({ store });
+  const access = createAccess({ settings, fixed: config.allowIps });
   const servers = createServers({ store, crypto });
   const notifySettings = createNotifySettings({ store, crypto });
   const alerts = createAlerts({ store, staleMin, startedAt });
@@ -81,6 +83,7 @@ export function createServices({
     config,
     store,
     settings,
+    access,
     servers,
     notifySettings,
     channels,

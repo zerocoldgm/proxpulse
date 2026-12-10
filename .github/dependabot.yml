@@ -1,4 +1,4 @@
-# Aggiornamenti proposti da GitHub (Dependabot). Ogni lunedì mattina controlla librerie, immagini Docker
+# Aggiornamenti proposti da GitHub (Dependabot). Il primo giorno di ogni mese controlla librerie, immagini Docker
 # e azioni della CI: se c'è una versione nuova apre una richiesta di modifica, che la CI prova da sola.
 # Gli aggiornamenti piccoli arrivano raggruppati in una sola richiesta per tipo; i salti di versione
 # maggiore uno per volta, perché possono richiedere modifiche al codice.
@@ -7,8 +7,7 @@ updates:
   - package-ecosystem: npm
     directory: /
     schedule:
-      interval: weekly
-      day: monday
+      interval: monthly
       time: '06:00'
       timezone: Europe/Rome
     open-pull-requests-limit: 5
@@ -23,8 +22,7 @@ updates:
   - package-ecosystem: docker
     directory: /
     schedule:
-      interval: weekly
-      day: monday
+      interval: monthly
       time: '06:00'
       timezone: Europe/Rome
     ignore:
@@ -35,16 +33,14 @@ updates:
   - package-ecosystem: docker-compose
     directory: /
     schedule:
-      interval: weekly
-      day: monday
+      interval: monthly
       time: '06:00'
       timezone: Europe/Rome
 
   - package-ecosystem: github-actions
     directory: /
     schedule:
-      interval: weekly
-      day: monday
+      interval: monthly
       time: '06:00'
       timezone: Europe/Rome
     groups:

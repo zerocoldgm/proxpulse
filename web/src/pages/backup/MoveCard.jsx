@@ -3,7 +3,7 @@ import { MoveRight } from 'lucide-react';
 import { api } from '../../api.js';
 import { Card, CardHeader, Field } from '../../components/ui.jsx';
 import { ActionResult, useAction } from '../../components/feedback.jsx';
-import { PasswordField } from './PasswordField.jsx';
+import { PasswordField } from '../../components/PasswordField.jsx';
 
 export function MoveCard({ current, onChange }) {
   const [f, setF] = useState({ url: '', password: '' });

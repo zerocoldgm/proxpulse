@@ -45,15 +45,15 @@ export function parseAllowList(raw) {
 }
 
 /**
- * Lascia passare solo gli indirizzi ammessi (tutti, se non c'è un elenco). Agli altri risponde 403
- * dicendo solo da quale indirizzo arrivano: chi ha cambiato indirizzo sa cosa aggiungere all'elenco,
- * chi curiosa non vede né il login né l'interfaccia.
- * @param {ReturnType<typeof parseAllowList>} allow
+ * Lascia passare solo gli indirizzi per cui `allows` è vero. Agli altri risponde 403 dicendo solo
+ * da quale indirizzo arrivano: chi ha cambiato indirizzo sa cosa aggiungere all'elenco, chi curiosa
+ * non vede né il login né l'interfaccia.
+ * @param {(ip: unknown) => boolean} allows
  * @returns {import('express').RequestHandler}
  */
-export function onlyFrom(allow) {
+export function onlyFrom(allows) {
   return (req, res, next) => {
-    if (!allow || allow.allows(req.ip)) return next();
+    if (allows(req.ip)) return next();
     const error = `Accesso non consentito dall'indirizzo ${plain(req.ip) || 'sconosciuto'}.`;
     res.status(403).setHeader('Cache-Control', 'no-store');
     if (req.path.startsWith('/api/')) res.json({ error });

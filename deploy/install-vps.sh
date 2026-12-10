@@ -115,7 +115,7 @@ ask_allow_ips() {
   echo "Indirizzi IP da cui aprire il pannello, separati da virgola (anche reti, es. 203.0.113.0/24)."
   echo "Da ogni altro indirizzo il pannello non risponde; gli agent delle sedi non ne risentono."
   [ -n "$from" ] && echo "In questo momento sei collegato da: $from"
-  echo "Premi Invio per non mettere limiti: potrai farlo dopo con --allow-ip."
+  echo "Premi Invio per non mettere limiti: potrai sceglierli dopo dal pannello, pagina Sicurezza."
   read -r -p "Indirizzi ammessi: " ALLOW_IPS
   ALLOW_IPS_SET=1
 }
@@ -288,9 +288,9 @@ echo
 c_ok "ProxPulse è pronto: https://$DOMAIN"
 ALLOWED=$(env_get ADMIN_ALLOW_IPS)
 if [ -n "$ALLOWED" ]; then
-  echo "  Il pannello risponde solo a: ${ALLOWED//,/, }"
+  echo "  Indirizzi sempre ammessi al pannello: ${ALLOWED//,/, }"
 else
-  c_warn "Il pannello è raggiungibile da qualsiasi indirizzo (per limitarlo: --allow-ip)"
+  echo "  Per limitare il pannello ai tuoi indirizzi: pagina Sicurezza del pannello"
 fi
 echo "  (il certificato HTTPS viene emesso al primo accesso: può servire qualche secondo)"
 
@@ -310,5 +310,5 @@ fi
 echo
 echo "  Backup adesso:       bash deploy/backup.sh   (i backup automatici sono in $APP_DIR/data/backups)"
 echo "  Cambiare password:   bash deploy/install-vps.sh --reset-password"
-echo "  Indirizzi ammessi:   bash deploy/install-vps.sh --app-only --allow-ip 203.0.113.7   (\"any\" = tutti)"
+echo "  Indirizzi ammessi:   dal pannello (Sicurezza); dal server: bash deploy/install-vps.sh --app-only --allow-ip 203.0.113.7"
 echo "  Aggiornare:          bash deploy/update.sh"

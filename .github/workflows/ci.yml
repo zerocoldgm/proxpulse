@@ -3,10 +3,10 @@ on:
   push:
     branches: [main]
   pull_request:
-  # ogni lunedì mattina anche senza modifiche: una vulnerabilità scoperta nel frattempo in una libreria
-  # o nell'immagine Docker fa fallire l'esecuzione, e GitHub avvisa per email
+  # il primo giorno di ogni mese anche senza modifiche: una vulnerabilità scoperta nel frattempo in una
+  # libreria o nell'immagine Docker fa fallire l'esecuzione, e GitHub avvisa per email
   schedule:
-    - cron: '23 4 * * 1'
+    - cron: '23 4 1 * *'
 permissions:
   contents: read
 jobs:

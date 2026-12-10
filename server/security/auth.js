@@ -109,6 +109,12 @@ export async function createAuth(opts) {
     return null;
   }
 
+  function startSession(req, res) {
+    const id = sessions.create({ ip: req.ip });
+    log.security('login_ok', req.ip);
+    res.setHeader('Set-Cookie', cookie(id, sessionHours * 3600));
+  }
+
   return {
     isAuthenticated: (req) => disabled || Boolean(sessionOf(req)),
 
@@ -122,10 +128,20 @@ export async function createAuth(opts) {
         ? { status: 401, error: 'Password errata' }
         : await checkPassword(req, req.body?.password, 'login');
       if (failure) return res.status(failure.status).json({ error: failure.error });
-      const id = sessions.create({ ip: req.ip });
-      log.security('login_ok', req.ip);
-      res.setHeader('Set-Cookie', cookie(id, sessionHours * 3600));
+      startSession(req, res);
       res.json({ ok: true });
+    },
+
+    /**
+     * Accesso fuori dalla pagina di login (link di emergenza): stessa verifica e stesso limite di
+     * tentativi. Apre la sessione e restituisce null, oppure { status, error } se la password non va.
+     */
+    async loginWith(req, res, candidate, event) {
+      const failure = disabled
+        ? { status: 401, error: 'Password errata' }
+        : await checkPassword(req, candidate, event);
+      if (!failure) startSession(req, res);
+      return failure;
     },
 
     /**

@@ -13,6 +13,7 @@ import {
   FlaskConical,
   DatabaseBackup,
   Send,
+  ShieldCheck,
 } from 'lucide-react';
 import Logo from './Logo.jsx';
 import { ErrorBoundary } from './ErrorBoundary.jsx';
@@ -113,6 +114,7 @@ export default function Layout({ onLogout, demo }) {
         <NavItem to="/settings" icon={Server} label="Sedi e server" />
         <NavItem to="/notifications" icon={Send} label="Notifiche" />
         <NavItem to="/backup" icon={DatabaseBackup} label="Backup" />
+        <NavItem to="/security" icon={ShieldCheck} label="Sicurezza" />
       </nav>
       <div className="mt-6 px-5 text-[11px] font-medium uppercase tracking-wider text-faint">Sedi</div>
       <nav aria-label="Sedi" className="mt-2 flex-1 space-y-3 overflow-y-auto px-3 pb-3">

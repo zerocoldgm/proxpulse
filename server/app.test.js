@@ -287,19 +287,38 @@ test('5 password errate dallo stesso IP => blocco, anche con tante richieste ins
   assert.equal(res.status, 429);
 });
 
-test('pannello limitato ad alcuni indirizzi: gli altri non vedono nulla, gli agent passano', async () => {
-  const { parseAllowList } = await import('./security/allow-ips.js');
-  // come dietro Caddy: l'indirizzo del client è quello aggiunto dal proxy
-  const limited = {
-    ...services,
-    config: { ...services.config, trustProxy: 1, allowIps: parseAllowList('203.0.113.7, 2001:db8:1::/64') },
-  };
+/** Un'installazione a sé dietro un proxy (come con Caddy): `from(ip, …)` fa una richiesta da quell'indirizzo. */
+async function behindProxy(settings = {}) {
+  const own = testServices({ settings: { trustProxy: 1, ...settings } });
   const auth = await createAuth({ ...config.auth, password: PASSWORD, production: true, disabled: false });
-  const app = createApp({ auth, services: limited }).listen(0, '127.0.0.1');
+  const app = createApp({ auth, services: own }).listen(0, '127.0.0.1');
   await new Promise((r) => app.once('listening', r));
   const url = `http://127.0.0.1:${app.address().port}`;
-  const from = (ip, p, options = {}) =>
-    fetch(url + p, { ...options, headers: { ...options.headers, 'X-Forwarded-For': ip } });
+  const from = (ip, p, { body, headers, ...options } = {}) =>
+    fetch(url + p, {
+      redirect: 'manual',
+      ...options,
+      ...(body && typeof body !== 'string'
+        ? { method: options.method || 'POST', body: JSON.stringify(body) }
+        : { body }),
+      headers: {
+        ...(body && typeof body !== 'string' ? { 'Content-Type': 'application/json' } : {}),
+        ...headers,
+        'X-Forwarded-For': ip,
+      },
+    });
+  /** Accede da `ip` e restituisce il cookie di sessione. */
+  const login = async (ip) => {
+    const res = await from(ip, '/api/login', { body: { password: PASSWORD } });
+    assert.equal(res.status, 200);
+    return res.headers.get('set-cookie').split(';')[0];
+  };
+  return { services: own, from, login, close: () => app.close() };
+}
+
+test('pannello limitato ad alcuni indirizzi: gli altri non vedono nulla, gli agent passano', async () => {
+  const { parseAllowList } = await import('./security/allow-ips.js');
+  const { from, close } = await behindProxy({ allowIps: parseAllowList('203.0.113.7, 2001:db8:1::/64') });
 
   try {
     for (const ip of ['203.0.113.7', '2001:db8:1::42', '::ffff:203.0.113.7']) {
@@ -316,11 +335,7 @@ test('pannello limitato ad alcuni indirizzi: gli altri non vedono nulla, gli age
     assert.equal(api.status, 403);
     assert.match((await api.json()).error, /198\.51\.100\.9/);
     // la password giusta da un indirizzo non ammesso non serve a niente
-    const login = await from(stranger, '/api/login', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ password: PASSWORD }),
-    });
+    const login = await from(stranger, '/api/login', { body: { password: PASSWORD } });
     assert.equal(login.status, 403);
     assert.equal(login.headers.get('set-cookie'), null);
     // un indirizzo dichiarato dal client non conta: vale solo quello visto dal proxy
@@ -331,7 +346,124 @@ test('pannello limitato ad alcuni indirizzi: gli altri non vedono nulla, gli age
     const report = await from(stranger, '/api/agent/report', { method: 'POST', body: 'x' });
     assert.equal(report.status, 401); // arriva al controllo del token, non al blocco per indirizzo
   } finally {
-    app.close();
+    close();
+  }
+});
+
+test('indirizzi ammessi scelti dal pannello: serve la password e non ci si può chiudere fuori', async () => {
+  const { from, login, close } = await behindProxy();
+  const mine = '203.0.113.7';
+  const stranger = '198.51.100.9';
+
+  try {
+    const cookie = await login(mine);
+    const call = (p, options) => from(mine, p, { ...options, headers: { Cookie: cookie } });
+    const save = (entries, password = PASSWORD) =>
+      call('/api/access', { method: 'PUT', body: { entries, password } });
+
+    const before = await (await call('/api/access')).json();
+    assert.deepEqual(before, { restricted: false, mine, fixed: [], entries: [], recovery: null });
+
+    assert.equal((await save([mine], 'sbagliata')).status, 403);
+    const locked = await save(['198.51.100.0/24']);
+    assert.equal(locked.status, 400);
+    assert.match((await locked.json()).error, /resteresti fuori.*203\.0\.113\.7/);
+    const wrong = await save([mine, 'casa.example.it']);
+    assert.equal(wrong.status, 400);
+    assert.match((await wrong.json()).error, /^"casa\.example\.it" non è un indirizzo IP/);
+    assert.equal((await from(stranger, '/api/me')).status, 200); // nessun tentativo ha cambiato nulla
+
+    const saved = await save([mine, ' 10.0.0.0/8 ', mine]);
+    assert.equal(saved.status, 200);
+    assert.deepEqual((await saved.json()).entries, [mine, '10.0.0.0/8']);
+    assert.equal((await from(stranger, '/api/me')).status, 403); // subito, senza riavvio
+    assert.equal((await from('10.1.2.3', '/api/me')).status, 200);
+
+    assert.equal((await save([])).status, 200);
+    assert.equal((await from(stranger, '/api/me')).status, 200);
+  } finally {
+    close();
+  }
+});
+
+test('gli indirizzi scelti dal pannello restano dopo un riavvio e si sommano a quelli fissi', async () => {
+  const { parseAllowList } = await import('./security/allow-ips.js');
+  const { createAccess } = await import('./core/access.js');
+  const { settings } = testServices();
+  createAccess({ settings }).setEntries(['203.0.113.7'], '203.0.113.7');
+
+  const restarted = createAccess({ settings, fixed: parseAllowList('192.0.2.1') });
+  assert.equal(restarted.allows('203.0.113.7'), true);
+  assert.equal(restarted.allows('192.0.2.1'), true);
+  assert.equal(restarted.allows('198.51.100.9'), false);
+  // chi arriva da un indirizzo fisso può svuotare l'elenco del pannello senza restare fuori
+  restarted.setEntries([], '192.0.2.1');
+  assert.deepEqual(restarted.describe('192.0.2.1').fixed, ['192.0.2.1']);
+  assert.equal(restarted.allows('203.0.113.7'), false);
+});
+
+test('link di emergenza: chi è rimasto fuori rientra con codice e password, senza il codice non esiste', async () => {
+  const { services: own, from, login, close } = await behindProxy();
+  const mine = '203.0.113.7';
+  const moved = '2001:db8:9:1:aaaa:bbbb:cccc:dddd'; // il nuovo indirizzo dopo il cambio
+
+  try {
+    const cookie = await login(mine);
+    const call = (p, options) => from(mine, p, { ...options, headers: { Cookie: cookie } });
+    await call('/api/access', { method: 'PUT', body: { entries: [mine], password: PASSWORD } });
+
+    assert.equal((await call('/api/access/recovery', { body: { password: 'sbagliata' } })).status, 403);
+    const created = await (await call('/api/access/recovery', { body: { password: PASSWORD } })).json();
+    assert.match(created.link, /^http:\/\/127\.0\.0\.1:\d+\/sblocco\/[\w-]{43}$/);
+    assert.ok(created.recovery.createdAt);
+    const path = new URL(created.link).pathname;
+    // sul disco c'è solo l'impronta del codice
+    assert.ok(!JSON.stringify(own.settings.get('panelAccess')).includes(path.split('/')[2]));
+
+    // senza il codice giusto: lo stesso rifiuto di qualsiasi altra pagina
+    const guess = await from(moved, '/sblocco/' + 'A'.repeat(43));
+    assert.equal(guess.status, 403);
+    assert.equal(await guess.text(), `Accesso non consentito dall'indirizzo ${moved}.\n`);
+    assert.equal(
+      (await from(moved, '/sblocco/' + 'A'.repeat(43), { method: 'POST', body: 'x' })).status,
+      403,
+    );
+
+    // con il codice: la pagina che chiede la password, con il suo stile
+    const page = await from(moved, path);
+    assert.equal(page.status, 200);
+    assert.match(await page.text(), /Accesso di emergenza[\s\S]*2001:db8:9:1::\/64[\s\S]*name="password"/);
+    assert.equal(
+      (await from(moved, `${path}/stile.css`)).headers.get('content-type'),
+      'text/css; charset=utf-8',
+    );
+
+    const form = (password) =>
+      from(moved, path, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ password }).toString(),
+      });
+    const refused = await form('sbagliata');
+    assert.equal(refused.status, 401);
+    assert.match(await refused.text(), /role="alert">Password errata/);
+    assert.equal((await from(moved, '/api/me')).status, 403); // ancora fuori
+
+    const entered = await form(PASSWORD);
+    assert.equal(entered.status, 303);
+    assert.equal(entered.headers.get('location'), '/');
+    const session = entered.headers.get('set-cookie').split(';')[0];
+    const me = await from(moved, '/api/me', { headers: { Cookie: session } });
+    assert.equal((await me.json()).authenticated, true);
+    // è entrata la rete /64 del nuovo indirizzo; quello di prima resta ammesso
+    assert.deepEqual(own.access.describe(moved).entries, [mine, '2001:db8:9:1::/64']);
+    assert.equal((await from('2001:db8:9:1::5', '/api/me')).status, 200);
+
+    // disattivato o sostituito, il vecchio link non vale più
+    assert.equal((await call('/api/access/recovery', { method: 'DELETE' })).status, 200);
+    assert.equal((await from('198.51.100.9', path)).status, 403);
+  } finally {
+    close();
   }
 });
 

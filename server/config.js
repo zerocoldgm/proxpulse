@@ -42,8 +42,8 @@ export const config = {
   },
 
   /**
-   * Indirizzi IP e reti da cui si può aprire il pannello (null = da qualsiasi indirizzo).
-   * Gli agent delle sedi non ne risentono: i loro percorsi restano pubblici.
+   * Indirizzi IP e reti sempre ammessi al pannello, oltre a quelli scelti dal pannello stesso
+   * (vedi core/access.js). Gli agent delle sedi non ne risentono: i loro percorsi restano pubblici.
    */
   allowIps: parseAllowList(env.ADMIN_ALLOW_IPS),
 

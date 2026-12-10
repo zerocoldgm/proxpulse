@@ -10,9 +10,17 @@ import { createServices } from '../services.js';
  * un'installazione a sé, quindi i test non si influenzano e possono girare in parallelo.
  * Per default niente periodo di attesa degli avvisi all'avvio (startedAt: 0).
  *
- * `thresholds` e `backup` modificano solo le voci indicate; le altre opzioni vanno a createServices.
+ * `thresholds` e `backup` modificano solo le voci indicate, `settings` altre voci della configurazione
+ * (es. trustProxy, allowIps); le altre opzioni vanno a createServices.
  */
-export function testServices({ dataDir, appSecret, thresholds = {}, backup = {}, ...options } = {}) {
+export function testServices({
+  dataDir,
+  appSecret,
+  thresholds = {},
+  backup = {},
+  settings = {},
+  ...options
+} = {}) {
   const config = {
     ...envConfig,
     dataDir: dataDir || fs.mkdtempSync(path.join(os.tmpdir(), 'pp-test-')),
@@ -20,6 +28,7 @@ export function testServices({ dataDir, appSecret, thresholds = {}, backup = {},
     publicUrl: '',
     thresholds: { ...envConfig.thresholds, ...thresholds },
     backup: { ...envConfig.backup, ...backup },
+    ...settings,
   };
   return createServices({ config, startedAt: 0, ...options });
 }

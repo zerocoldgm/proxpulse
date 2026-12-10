@@ -4,7 +4,7 @@ import { api } from '../../api.js';
 import { dateTime } from '../../format.js';
 import { Card, CardHeader, Field } from '../../components/ui.jsx';
 import { ActionResult, useAction } from '../../components/feedback.jsx';
-import { PasswordField } from './PasswordField.jsx';
+import { PasswordField } from '../../components/PasswordField.jsx';
 
 /** Come sul server (server/core/backup.js): un backup vero pesa pochi kB. */
 const MAX_FILE_BYTES = 2 * 1024 * 1024;

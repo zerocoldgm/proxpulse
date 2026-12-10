@@ -7,6 +7,7 @@ for (const [path, heading] of [
   ['/settings', 'Sedi e server'],
   ['/notifications', 'Notifiche'],
   ['/backup', 'Backup e migrazione'],
+  ['/security', 'Sicurezza'],
 ]) {
   test(`la pagina ${path} si carica`, async ({ page }) => {
     await page.goto(path);

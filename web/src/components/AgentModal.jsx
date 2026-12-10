@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
-import { Copy, Check, Terminal, RotateCcw, Trash2, Loader2, CircleCheck, Info } from 'lucide-react';
+import { Terminal, RotateCcw, Trash2, Loader2, CircleCheck, Info } from 'lucide-react';
 import { api } from '../api.js';
+import { CodeLine } from './CodeLine.jsx';
 import { Drawer } from './Drawer.jsx';
 import { ActionResult, useAction } from './feedback.jsx';
 import { StatusBadge } from './ui.jsx';
@@ -23,54 +24,6 @@ export function agentBase(input) {
   } catch {
     return null;
   }
-}
-
-async function copyText(text) {
-  if (navigator.clipboard && window.isSecureContext) {
-    try {
-      return await navigator.clipboard.writeText(text);
-    } catch {
-      /* permesso negato: usa il metodo alternativo */
-    }
-  }
-  // http in LAN: l'API clipboard non è disponibile, usiamo il vecchio metodo
-  const ta = document.createElement('textarea');
-  ta.value = text;
-  ta.style.position = 'fixed';
-  ta.style.opacity = '0';
-  document.body.appendChild(ta);
-  ta.select();
-  document.execCommand('copy');
-  ta.remove();
-}
-
-function CodeLine({ code }) {
-  const [copied, setCopied] = useState(false);
-  const copy = async () => {
-    await copyText(code);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1800);
-  };
-  return (
-    <div className="group relative rounded-xl border border-line bg-bg/80">
-      <pre className="overflow-x-auto whitespace-pre-wrap break-words px-4 py-3 pr-24 font-mono text-[12px] leading-relaxed text-fg/90">
-        {code.split(/ (?=--)/).map((part, i) =>
-          i === 0 ? (
-            part
-          ) : (
-            <span key={i}>
-              {' '}
-              <span className="whitespace-nowrap">{part}</span>
-            </span>
-          ),
-        )}
-      </pre>
-      <button type="button" onClick={copy} className="btn-ghost absolute right-2 top-2 px-2.5 py-1.5 text-xs">
-        {copied ? <Check className="h-3.5 w-3.5 text-ok" /> : <Copy className="h-3.5 w-3.5" />}
-        {copied ? 'Copiato' : 'Copia'}
-      </button>
-    </div>
-  );
 }
 
 function Step({ n, title, children }) {
