@@ -1,5 +1,7 @@
 import { Router } from 'express';
 import { validateServer } from '../core/servers.js';
+import { agentFleet } from '../core/agents.js';
+import { AGENT_VERSION, isOutdated } from '../agent/report.js';
 
 const notFound = (res) => res.status(404).json({ error: 'Server non trovato' });
 
@@ -10,6 +12,7 @@ const agentNodes = (reports, id) =>
     receivedAt: r.receivedAt,
     stale: r.stale,
     agentVersion: r.agentVersion,
+    outdated: isOutdated(r.agentVersion),
     product: r.product,
     tools: r.hw.tools,
     controllers: r.hw.controllers.length,
@@ -146,8 +149,14 @@ export function serverRoutes({ config, servers, poller, reports, maintenance, me
     res.json({
       token: getAgentToken(server.id),
       nodes: agentNodes(reports, server.id),
+      latest: AGENT_VERSION,
       staleMin: config.thresholds.agentStaleMin,
     });
+  });
+
+  /** Stato e versione dell'agent su ogni nodo di ogni server. */
+  r.get('/agents', (_req, res) => {
+    res.json(agentFleet({ servers, poller, reports }));
   });
 
   r.post('/servers/:id/agent/token', (req, res) => {

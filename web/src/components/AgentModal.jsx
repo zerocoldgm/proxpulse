@@ -46,6 +46,9 @@ export default function AgentModal({ server, onClose }) {
   const { data, error, reload } = useApi(`/servers/${server.id}/agent`, { refreshMs: 4000 });
   const [url, setUrl] = useState(() => localStorage.getItem(URL_KEY) || window.location.origin);
   const [selfSigned, setSelfSigned] = useState(false);
+  // un Backup Server non fa parte di un cluster: l'opzione riguarda solo Proxmox VE
+  const clusterable = server.type === 'pve';
+  const [allNodes, setAllNodes] = useState(true);
   const [busy, result, run] = useAction();
   useEffect(() => localStorage.setItem(URL_KEY, url), [url]);
 
@@ -54,7 +57,7 @@ export default function AgentModal({ server, onClose }) {
   const insecure = https && selfSigned;
   const command =
     data && base
-      ? `curl -fsSL${insecure ? 'k' : ''} ${base}/agent/install.sh | bash -s -- --url ${base} --token ${data.token}${insecure ? ' --insecure' : ''}`
+      ? `curl -fsSL${insecure ? 'k' : ''} ${base}/agent/install.sh | bash -s -- --url ${base} --token ${data.token}${insecure ? ' --insecure' : ''}${clusterable && allNodes ? ' --all-nodes' : ''}`
       : '';
 
   const regenerate = () => {
@@ -104,7 +107,7 @@ export default function AgentModal({ server, onClose }) {
       {isAgent ? (
         <p className="text-sm text-muted">
           Installa l'agent su questo server Proxmox VE o Backup Server (in un cluster, su{' '}
-          <span className="text-fg">ogni nodo</span>). Ogni minuto invia a ProxPulse stato dei nodi, dischi
+          <span className="text-fg">tutti i nodi</span>). Ogni minuto invia a ProxPulse stato dei nodi, dischi
           SMART, ZFS, storage, backup e RAID hardware, con una connessione{' '}
           <span className="text-fg">in uscita</span> HTTPS: nella sede non serve aprire porte. Se l'agent
           smette di inviare, il server risulta offline.
@@ -144,7 +147,14 @@ export default function AgentModal({ server, onClose }) {
         )}
       </Step>
 
-      <Step n="2" title="Incolla questo comando nella shell di ogni nodo (come root)">
+      <Step
+        n="2"
+        title={
+          clusterable && allNodes
+            ? 'Incolla questo comando nella shell di un nodo (come root)'
+            : 'Incolla questo comando nella shell di ogni nodo (come root)'
+        }
+      >
         {!base ? (
           <p role="alert" className="text-sm text-warn">
             Scrivi qui sopra un indirizzo completo e senza spazi, ad esempio https://proxpulse.miodominio.it
@@ -161,13 +171,37 @@ export default function AgentModal({ server, onClose }) {
             • In Proxmox: seleziona il nodo → <span className="text-muted">Shell</span>, incolla e premi
             Invio.
           </li>
-          <li>• In un cluster ripeti lo stesso comando su ogni nodo: il token vale per tutto il cluster.</li>
+          {clusterable && allNodes ? (
+            <li>
+              • In un cluster basta un nodo: l'agent viene copiato sugli altri con il collegamento che i nodi
+              Proxmox hanno già tra loro. I nodi spenti vanno ripresi dopo, rieseguendo il comando.
+            </li>
+          ) : (
+            <li>
+              • In un cluster ripeti lo stesso comando su ogni nodo: il token vale per tutto il cluster.
+            </li>
+          )}
           <li>
             • Un altro Proxmox VE separato o un Backup Server della stessa sede va aggiunto come server a
             parte, con il suo comando: ProxPulse rifiuta i dati di un server con il comando sbagliato.
           </li>
-          <li>• Lo stesso comando serve anche per aggiornare l'agent.</li>
+          <li>
+            • Per aggiornare l'agent in seguito, su un nodo:{' '}
+            <span className="font-mono text-muted">proxpulse-agent update</span> (oppure di nuovo questo
+            comando).
+          </li>
         </ul>
+        {clusterable && (
+          <label className="mt-3 flex items-center gap-2 text-xs text-muted">
+            <input
+              type="checkbox"
+              className="accent-[var(--color-accent)]"
+              checked={allNodes}
+              onChange={(e) => setAllNodes(e.target.checked)}
+            />
+            Installa su tutti i nodi del cluster
+          </label>
+        )}
       </Step>
 
       <Step n="3" title="Verifica i nodi collegati">
@@ -183,6 +217,8 @@ export default function AgentModal({ server, onClose }) {
                 <div className="min-w-0 flex-1">
                   <div className="font-medium">{n.node}</div>
                   <div className="text-xs text-muted">
+                    agent versione {n.agentVersion}
+                    {n.outdated && <span className="text-info"> (da aggiornare alla {data.latest})</span>} ·
                     ultimo invio {ago(n.receivedAt)} ·{' '}
                     {n.tools.length ? (
                       <span className="font-mono">{n.tools.join(', ')}</span>
@@ -250,6 +286,10 @@ export default function AgentModal({ server, onClose }) {
         <p>
           <span className="font-mono text-fg/90">proxpulse-agent test</span> — invia subito un report e mostra
           cosa è stato rilevato
+        </p>
+        <p>
+          <span className="font-mono text-fg/90">proxpulse-agent update</span> — aggiorna l'agent all'ultima
+          versione su tutti i nodi del cluster
         </p>
         <p>
           <span className="font-mono text-fg/90">proxpulse-agent uninstall</span> — rimuove l'agent

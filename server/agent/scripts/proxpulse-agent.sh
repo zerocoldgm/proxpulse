@@ -10,31 +10,50 @@
 #
 # Uso:  proxpulse-agent            invia un report (lo fa il timer systemd ogni minuto)
 #       proxpulse-agent test       invia un report e mostra cosa è stato rilevato
+#       proxpulse-agent update     aggiorna l'agent all'ultima versione, su tutti i nodi del cluster
 #       proxpulse-agent uninstall  rimuove l'agent
 set -uo pipefail
 umask 077   # report, cache e file temporanei leggibili solo da root
 
-AGENT_VERSION=5
-CONF="${PROXPULSE_CONF:-/etc/proxpulse-agent.conf}"
-WORKDIR="${PROXPULSE_WORKDIR:-/var/lib/proxpulse-agent}"
+AGENT_VERSION=6
+ROOT="${PROXPULSE_ROOT:-}"   # cartella usata al posto di / : serve solo alle prove automatiche
+BIN="$ROOT/usr/local/bin/proxpulse-agent"
+CONF="$ROOT/etc/proxpulse-agent.conf"
+UNIT="$ROOT/etc/systemd/system/proxpulse-agent"
+WORKDIR="$ROOT/var/lib/proxpulse-agent"
 VERBOSE=0
+UPDATE=0
 
 case "${1:-}" in
   uninstall)
     systemctl disable --now proxpulse-agent.timer 2>/dev/null
-    rm -f /etc/systemd/system/proxpulse-agent.service /etc/systemd/system/proxpulse-agent.timer
+    rm -f "$UNIT.service" "$UNIT.timer"
     systemctl daemon-reload 2>/dev/null
-    rm -rf "$CONF" "$WORKDIR" /usr/local/bin/proxpulse-agent
+    rm -rf "$CONF" "$WORKDIR" "$BIN"
     echo "Agent ProxPulse rimosso."
     exit 0 ;;
+  update) UPDATE=1 ;;
   test|-v) VERBOSE=1 ;;
   "") ;;
-  *) echo "Uso: proxpulse-agent [test|uninstall]" >&2; exit 2 ;;
+  *) echo "Uso: proxpulse-agent [test|update|uninstall]" >&2; exit 2 ;;
 esac
 
 [ -r "$CONF" ] || { echo "Configurazione $CONF mancante: reinstalla l'agent dal pannello ProxPulse." >&2; exit 1; }
 # shellcheck disable=SC1090
 . "$CONF"
+
+# Aggiornamento: scarica da ProxPulse l'installazione e la esegue con l'indirizzo e il token già
+# salvati qui, su tutti i nodi del cluster. Parte solo a mano, da root su questo nodo: l'agent non
+# esegue mai nulla su richiesta del server.
+if [ "$UPDATE" = 1 ]; then
+  FETCH=(curl -fsSL --max-time 30)
+  [ "${PROXPULSE_INSECURE:-0}" = 1 ] && FETCH+=(-k)
+  if ! mkdir -p "$WORKDIR" || ! "${FETCH[@]}" "$PROXPULSE_URL/agent/install.sh" -o "$WORKDIR/install.sh"; then
+    echo "✗ Non riesco a scaricare l'aggiornamento da $PROXPULSE_URL" >&2
+    exit 1
+  fi
+  exec bash "$WORKDIR/install.sh" --all-nodes
+fi
 
 mkdir -p "$WORKDIR" && cd "$WORKDIR" || exit 1   # storcli/perccli scrivono il loro log nella cartella corrente
 OUT=$(mktemp)
@@ -121,7 +140,7 @@ latest_backups() {
 }
 
 if [ "$PRODUCT" = pve ]; then
-  log "• Proxmox VE, nodo $NODE"
+  log "• Agent versione $AGENT_VERSION su Proxmox VE, nodo $NODE"
   for p in /version /cluster/status /nodes /cluster/resources /cluster/tasks \
            "/nodes/$NODE/disks/list" "/nodes/$NODE/disks/zfs" "/nodes/$NODE/storage"; do
     api "$p"
@@ -131,7 +150,7 @@ if [ "$PRODUCT" = pve ]; then
   api /cluster/backup-info/not-backed-up
   for st in $(backup_storages); do cached "api /nodes/$NODE/storage/$st/content" 1800 latest_backups "$st"; done
 elif [ "$PRODUCT" = pbs ]; then
-  log "• Proxmox Backup Server, nodo $NODE"
+  log "• Agent versione $AGENT_VERSION su Proxmox Backup Server, nodo $NODE"
   for p in /version /nodes/localhost/status /nodes/localhost/disks/list /nodes/localhost/disks/zfs /status/datastore-usage; do
     api "$p"
   done
@@ -142,7 +161,7 @@ elif [ "$PRODUCT" = pbs ]; then
       timeout 120 proxmox-backup-debug api get "/admin/datastore/$store/groups" --output-format json
   done
 else
-  log "• Proxmox non rilevato: invio solo lo stato RAID"
+  log "• Agent versione $AGENT_VERSION, Proxmox non rilevato: invio solo lo stato RAID"
 fi
 
 # ---------------- RAID hardware e mdadm ----------------

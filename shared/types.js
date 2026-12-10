@@ -36,4 +36,24 @@
  * @typedef {Server & { status: Severity, issues: Issue[], pending?: boolean, reachable?: boolean }} ServerView
  */
 
+/**
+ * Agent di un nodo (pagina Agent): `missing` = nodo del cluster senza agent, `stale` = non invia
+ * più dati, `outdated` = versione precedente a quella distribuita da questo ProxPulse.
+ * @typedef {object} AgentNode
+ * @property {string} node
+ * @property {'ok' | 'outdated' | 'stale' | 'missing'} state
+ * @property {number | null} agentVersion
+ * @property {string | null} receivedAt   ultimo invio
+ * @property {string} system              versione di Proxmox dichiarata dal nodo
+ * @property {boolean} [off]              nodo senza agent che risulta spento: per ora non si può installare
+ */
+
+/**
+ * Agent di un server. `updateFrom`: nodo da cui `proxpulse-agent update` sistema tutto il server;
+ * `needsCommand`: c'è qualcosa da sistemare e serve il comando completo di installazione.
+ * @typedef {Server & { nodes: AgentNode[], updateFrom: string | null, needsCommand: boolean }} AgentServer
+ */
+
+/** @typedef {{ latest: number, servers: AgentServer[] }} AgentFleet  risposta di /api/agents */
+
 export {};

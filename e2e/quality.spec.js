@@ -5,7 +5,7 @@ import { test, expect, sidebarSites } from './fixtures.js';
 
 const axeSource = fs.readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8');
 const PHONE = { width: 390, height: 844 };
-const PAGES = ['/', '/disks', '/alerts', '/settings', '/notifications', '/backup', '/security'];
+const PAGES = ['/', '/disks', '/alerts', '/settings', '/agents', '/notifications', '/backup', '/security'];
 
 /** Indirizzi di tutte le pagine, comprese quelle dei server della demo. */
 async function allPages(page) {

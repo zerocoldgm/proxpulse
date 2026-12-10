@@ -44,6 +44,7 @@ alla VPS con una connessione HTTPS **in uscita**.
 
 - Nelle sedi **non serve aprire porte**, né VPN, né IP pubblici.
 - Non servono utenti o token Proxmox: l'agent si autentica a ProxPulse con un token per server.
+- L'agent invia soltanto: non esegue comandi su richiesta di ProxPulse (nemmeno gli aggiornamenti, che partono dal nodo).
 - Se un server smette di inviare per più di 3 minuti risulta **offline**.
 
 > Per server raggiungibili direttamente (es. nella stessa rete di ProxPulse) è disponibile anche la
@@ -107,20 +108,27 @@ Proxmox VE, un Proxmox VE singolo oppure un Proxmox Backup Server, e ha il suo c
 
 | Nella sede hai | In ProxPulse aggiungi |
 |---|---|
-| Un cluster Proxmox VE (più nodi) | **un server**: lo stesso comando su ogni nodo del cluster |
+| Un cluster Proxmox VE (più nodi) | **un server**: il comando, lanciato su un nodo, installa l'agent su tutto il cluster |
 | Più Proxmox VE separati (non in cluster) | **un server per ognuno** |
 | Uno o più Proxmox Backup Server | **un server per ognuno** |
 
 1. In ProxPulse: **Sedi e server → Aggiungi server**. Scrivi la **sede** (es. "Milano": se esiste già la trovi
    nei suggerimenti, altrimenti viene creata) e il **nome del server** (es. "Cluster produzione", "Backup"),
    poi premi **Crea e mostra il comando**. Per aggiungere un altro server a una sede c'è anche il pulsante **+ Server** sulla sede.
-2. Sul server (in un cluster, su **ogni nodo**) apri la **Shell** (in Proxmox: seleziona il nodo → *Shell*) e incolla il comando, del tipo:
+2. Sul server (in un cluster, su **un nodo qualsiasi**) apri la **Shell** (in Proxmox: seleziona il nodo → *Shell*) e incolla il comando, del tipo:
    ```bash
-   curl -fsSL https://proxpulse.tuodominio.it/agent/install.sh | bash -s -- --url https://proxpulse.tuodominio.it --token ppa_...
+   curl -fsSL https://proxpulse.tuodominio.it/agent/install.sh | bash -s -- --url https://proxpulse.tuodominio.it --token ppa_... --all-nodes
    ```
 3. Il terminale mostra subito cosa è stato rilevato (nodo, dischi, pool ZFS, controller RAID) e il server compare nella sua sede.
 
-Il tipo (Proxmox VE o Backup Server) viene riconosciuto da solo e lo stesso comando serve anche per aggiornare l'agent.
+Con `--all-nodes` (già nel comando che il pannello propone per un Proxmox VE) l'agent viene installato anche sugli
+**altri nodi del cluster**: i file vengono copiati con il collegamento SSH che i nodi di un cluster Proxmox hanno già
+tra loro, lo stesso che Proxmox usa per le migrazioni. Non si aprono porte, non servono password e il token non passa
+da nessuna riga di comando. Alla fine il terminale elenca i nodi fatti e quelli non raggiunti (per esempio spenti): per
+questi basta rieseguire il comando quando tornano. Togliendo la spunta **Installa su tutti i nodi del cluster** il
+comando installa solo sul nodo su cui lo lanci.
+
+Il tipo (Proxmox VE o Backup Server) viene riconosciuto da solo.
 Se usi per sbaglio il comando di un server su un altro (un Backup Server con il comando del cluster, o un Proxmox VE
 che non fa parte di quel cluster), ProxPulse **rifiuta i dati** e il terminale spiega cosa fare, invece di mescolare
 i dati dei due server.
@@ -133,9 +141,35 @@ L'installazione crea solo `/usr/local/bin/proxpulse-agent`, `/etc/proxpulse-agen
 Comandi utili sul nodo:
 
 ```bash
-proxpulse-agent test        # invia subito i dati e mostra cosa è stato rilevato
+proxpulse-agent test        # invia subito i dati e mostra cosa è stato rilevato (e la versione dell'agent)
+proxpulse-agent update      # aggiorna l'agent all'ultima versione, su tutti i nodi del cluster
 proxpulse-agent uninstall   # rimuove tutto
 ```
+
+### Stato e aggiornamento degli agent
+
+La pagina **Agent** del pannello elenca, sede per sede, ogni nodo con lo stato del suo agent, la versione installata
+e quella disponibile, l'ultimo invio e la versione di Proxmox:
+
+| Stato | Significato |
+|---|---|
+| Aggiornato | l'agent invia dati con l'ultima versione |
+| Da aggiornare | invia dati, ma con una versione precedente (accanto: versione installata → disponibile) |
+| Non risponde | l'agent c'è ma non invia più dati (nodo spento o senza connessione) |
+| Non installato | nodo del cluster su cui l'agent manca: i suoi dischi non vengono controllati |
+
+Accanto a ogni server c'è scritto come sistemarlo. Per aggiornare basta, nella shell di un nodo:
+
+```bash
+proxpulse-agent update
+```
+
+Scarica l'ultima versione da ProxPulse e la installa su tutti i nodi del cluster, con l'indirizzo e il token già
+salvati sul nodo. Il comando esiste dalla versione 6 dell'agent: dove c'è una versione precedente, o l'agent manca,
+si usa una volta il comando completo (pulsante **Comando** accanto al server).
+
+L'aggiornamento parte sempre **dal nodo**, lanciato da te: ProxPulse non può chiedere agli agent di eseguire comandi.
+Così, anche se qualcuno entrasse nel pannello, non avrebbe un modo per far girare comandi sui tuoi server Proxmox.
 
 Se rigeneri il token di un server dal pannello, i vecchi agent vengono rifiutati finché non riesegui il nuovo comando.
 
@@ -183,8 +217,8 @@ Nella pagina del server, riquadro **Backup delle VM/CT**, vedi l'elenco con la d
 vuoi salvare (test, template di lavoro…) si escludono con **Escludi**: non generano più avvisi.
 Le soglie si cambiano nel file `.env` (`GUEST_BACKUP_WARN_HOURS`, `GUEST_BACKUP_CRIT_HOURS`).
 
-> Serve l'agent versione 4: sui server già collegati esegui di nuovo il comando di installazione (pagina
-> **Sedi e server**, pulsante "Comando agent" del server). Finché non lo fai, il riquadro te lo ricorda e gli altri controlli continuano normalmente.
+> Serve l'agent versione 4 o successiva: la pagina **Agent** mostra la versione di ogni nodo e come aggiornarla.
+> Finché non lo fai, il riquadro te lo ricorda e gli altri controlli continuano normalmente.
 
 ### Andamento e previsioni
 
@@ -381,7 +415,7 @@ Per provare ProxPulse in LAN senza dominio: `cp .env.example .env`, imposta `ADM
 ```bash
 npm install
 npm run dev:demo   # dati simulati, nessun server reale necessario → http://localhost:5173
-npm test           # test (agent, parser RAID, sicurezza, regole di stato, finto server Proxmox HTTPS)
+npm test           # test (agent e suoi script su un finto cluster, parser RAID, sicurezza, regole di stato, finto server Proxmox HTTPS)
 npm run lint       # ESLint + Prettier
 npm run typecheck  # controllo dei tipi: tutta l'interfaccia, più server e regole comuni (file con // @ts-check)
 npm run build && npm run e2e   # test dell'interfaccia nel browser (Playwright) sulla demo

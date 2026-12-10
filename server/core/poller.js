@@ -4,7 +4,7 @@ import { collectPve } from '../collectors/pve.js';
 import { collectPbs } from '../collectors/pbs.js';
 import { createClient } from '../collectors/api-client.js';
 import { createReportApi } from '../agent/transport.js';
-import { AGENT_VERSION } from '../agent/report.js';
+import { isOutdated } from '../agent/report.js';
 import { log } from '../lib/log.js';
 
 const COLLECTORS = { pve: collectPve, pbs: collectPbs };
@@ -88,7 +88,7 @@ export function createPoller({
       stale,
       agentVersion,
     }));
-    snap.outdatedAgents = received.filter((r) => r.agentVersion < AGENT_VERSION).map((r) => r.node);
+    snap.outdatedAgents = received.filter((r) => isOutdated(r.agentVersion)).map((r) => r.node);
     if (!received.length) {
       snap.awaitingAgent = true;
       throw new Error("In attesa del primo invio: installa l'agent sul server della sede");

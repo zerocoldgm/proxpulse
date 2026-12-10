@@ -14,6 +14,7 @@ import {
   DatabaseBackup,
   Send,
   ShieldCheck,
+  CircuitBoard,
 } from 'lucide-react';
 import Logo from './Logo.jsx';
 import { ErrorBoundary } from './ErrorBoundary.jsx';
@@ -112,6 +113,7 @@ export default function Layout({ onLogout, demo }) {
         <NavItem to="/disks" icon={HardDrive} label="Dischi e RAID" />
         <NavItem to="/alerts" icon={BellRing} label="Avvisi" badge={alerts} />
         <NavItem to="/settings" icon={Server} label="Sedi e server" />
+        <NavItem to="/agents" icon={CircuitBoard} label="Agent" />
         <NavItem to="/notifications" icon={Send} label="Notifiche" />
         <NavItem to="/backup" icon={DatabaseBackup} label="Backup" />
         <NavItem to="/security" icon={ShieldCheck} label="Sicurezza" />

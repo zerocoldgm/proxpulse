@@ -342,8 +342,8 @@ const pbsRoma = () => ({
 
 /* ---------------- Costruzione dei report testuali (come li invia l'agent) ---------------- */
 
-function reportText({ host, product, api, extra = {} }) {
-  let out = `===PP:meta===\nagent_version=${AGENT_VERSION}\nhostname=${host}\nproduct=${product}\n${product}=${product === 'pve' ? 'pve-manager/8.3.2' : 'proxmox-backup-server 3.3.2'}\n`;
+function reportText({ host, product, api, extra = {}, agentVersion = AGENT_VERSION }) {
+  let out = `===PP:meta===\nagent_version=${agentVersion}\nhostname=${host}\nproduct=${product}\n${product}=${product === 'pve' ? 'pve-manager/8.3.2' : 'proxmox-backup-server 3.3.2'}\n`;
   for (const [p, data] of Object.entries(api)) out += `===PP:api ${p}===\n${JSON.stringify(data)}\n`;
   for (const [k, v] of Object.entries(extra)) out += `===PP:${k}===\n${v}\n`;
   return out;
@@ -373,7 +373,16 @@ const SERVERS = [
   {
     site: 'Roma',
     name: 'PVE laboratorio',
-    reports: () => [{ host: 'pve-roma', product: 'pve', api: romaLab(), extra: { mdstat: hw.mdstatOk } }],
+    // agent rimasto alla versione precedente: nella pagina Agent risulta da aggiornare
+    reports: () => [
+      {
+        host: 'pve-roma',
+        product: 'pve',
+        api: romaLab(),
+        extra: { mdstat: hw.mdstatOk },
+        agentVersion: AGENT_VERSION - 1,
+      },
+    ],
   },
   {
     site: 'Roma',

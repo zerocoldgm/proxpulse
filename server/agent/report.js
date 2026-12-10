@@ -3,7 +3,11 @@ import { parseHwRaid } from './hwraid.js';
 import { text } from '../lib/clean.js';
 
 /** Versione dell'agent distribuita da questo ProxPulse: se un nodo ne usa una precedente, suggeriamo l'aggiornamento. */
-export const AGENT_VERSION = 5;
+export const AGENT_VERSION = 6;
+/** Prima versione che sa aggiornarsi da sola sul nodo, con `proxpulse-agent update`. */
+export const SELF_UPDATE_SINCE = 6;
+/** @param {number} version versione dell'agent che ha inviato un report */
+export const isOutdated = (version) => version < AGENT_VERSION;
 
 /** Interpreta l'output JSON di pvesh / proxmox-backup-debug; gli errori restano come messaggio. */
 function parseApiSection(txt) {
