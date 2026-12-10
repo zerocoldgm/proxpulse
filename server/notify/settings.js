@@ -1,13 +1,10 @@
-import path from 'node:path';
-import { config } from '../config.js';
 import { encrypt, decrypt } from '../security/crypto.js';
-import { readJson, writeJsonAtomic } from '../lib/files.js';
+import { defineDocument } from '../lib/store.js';
 
 /**
  * Impostazioni delle notifiche (data/notifications.json), modificabili dal pannello.
  * Password SMTP e token Telegram sono salvati cifrati e non tornano mai al browser.
  */
-const file = () => path.join(config.dataDir, 'notifications.json');
 
 const DEFAULTS = {
   email: { enabled: false, host: '', port: 587, security: 'starttls', user: '', from: '', to: '' },
@@ -24,12 +21,9 @@ const DEFAULTS_WITH_SECRETS = {
 };
 export const CHANNELS = ['email', 'telegram', 'webhook'];
 
-let stored = null;
-const load = () => (stored ??= readJson(file(), {}));
-const save = (next) => {
-  writeJsonAtomic(file(), next);
-  stored = next;
-};
+const doc = defineDocument({ file: 'notifications.json', initial: () => ({}) });
+const load = () => doc.get();
+const save = (next) => doc.set(next);
 
 /* ---------------- Validazione ---------------- */
 
@@ -169,6 +163,3 @@ export function validateImportedSettings(input) {
   return value;
 }
 
-export function _resetForTests() {
-  stored = null;
-}

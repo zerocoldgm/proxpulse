@@ -1,8 +1,6 @@
 import crypto from 'node:crypto';
-import path from 'node:path';
-import { config } from '../config.js';
 import { encrypt, decrypt } from '../security/crypto.js';
-import { readJson, writeJsonAtomic } from '../lib/files.js';
+import { defineDocument } from '../lib/store.js';
 
 /**
  * Archivio dei server monitorati (data/servers.json, permessi 600).
@@ -18,14 +16,16 @@ export const MODES = ['agent', 'api'];
 export const TYPES = ['pve', 'pbs'];
 const AGENT_TOKEN_RE = /^ppa_[a-f0-9]{40}$/;
 
-const file = () => path.join(config.dataDir, 'servers.json');
-let servers = null;
-
-function load() {
-  if (!servers) servers = readJson(file(), []).map((s) => ({ mode: 'api', ...s }));
-  return servers;
-}
-const save = () => writeJsonAtomic(file(), servers);
+const doc = defineDocument({
+  file: 'servers.json',
+  initial: () => [],
+  migrate: {
+    // versione 1: i server registrati prima della modalità agent erano tutti a connessione diretta
+    1: (list) => list.map((s) => ({ mode: 'api', ...s })),
+  },
+});
+const load = () => doc.get();
+const save = () => doc.changed();
 const find = (id) => load().find((s) => s.id === id);
 const sha256 = (v) => crypto.createHash('sha256').update(v).digest('hex');
 
@@ -120,16 +120,17 @@ export function getServerWithSecret(id) {
 /* ---------------- Scrittura ---------------- */
 
 /** La stessa sede scritta in modo diverso ("milano", "Milano ") diventa quella già esistente. */
-function canonicalSite(name) {
+function canonicalSite(name, list) {
   const key = name.toLowerCase();
-  return load().find((s) => s.site && s.site.toLowerCase() === key)?.site || name;
+  return list.find((s) => s.site && s.site.toLowerCase() === key)?.site || name;
 }
 
-function applySecrets(target, value) {
+/** `list`: i server tra cui cercare la sede già esistente (di solito quelli salvati). */
+function applySecrets(target, value, list = load()) {
   const { tokenSecret, ...rest } = value;
   Object.assign(target, rest);
   if ('site' in rest) {
-    if (rest.site) target.site = canonicalSite(rest.site);
+    if (rest.site) target.site = canonicalSite(rest.site, list);
     else delete target.site;
   }
   if (tokenSecret) target.tokenSecretEnc = encrypt(tokenSecret);
@@ -283,7 +284,9 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 export function replaceServers(list) {
   if (!Array.isArray(list)) throw new Error('Backup senza elenco dei server');
   const seen = new Set();
-  const next = list.map((item, i) => {
+  // il ripristino non legge i server attuali: deve funzionare anche se servers.json è danneggiato
+  const next = [];
+  for (const [i, item] of list.entries()) {
     const label = `server ${i + 1}`;
     if (!UUID_RE.test(item?.id || '') || seen.has(item.id)) throw new Error(`${label}: id non valido`);
     seen.add(item.id);
@@ -295,19 +298,14 @@ export function replaceServers(list) {
     if (item.updatedAt) s.updatedAt = item.updatedAt;
     const ignore = cleanIgnore(item.backupIgnore);
     if (ignore.length) s.backupIgnore = ignore;
-    applySecrets(s, value);
+    applySecrets(s, value, next);
     if (item.agentToken) {
       s.agentTokenEnc = encrypt(item.agentToken);
       s.agentTokenHash = sha256(item.agentToken);
     } else issueAgentToken(s);
-    return s;
-  });
-  servers = next;
-  save();
+    next.push(s);
+  }
+  doc.set(next);
   return next.length;
 }
 
-/** Solo per i test: azzera la cache in memoria. */
-export function _resetForTests() {
-  servers = null;
-}

@@ -1,33 +1,20 @@
-import path from 'node:path';
 import { config } from '../config.js';
-import { readJson, writeJsonAtomic } from '../lib/files.js';
+import { defineDocument } from '../lib/store.js';
 import { hasHwRaid } from './hwraid.js';
 
 /**
  * Ultimo report ricevuto da ogni nodo: serverId -> Map(node -> report).
  * Salvato su disco (data/agent-state.json) così dopo un riavvio i dati restano visibili.
  */
-let reports = null;
-let saveTimer = null;
-const file = () => path.join(config.dataDir, 'agent-state.json');
-
-function load() {
-  if (reports) return reports;
-  reports = new Map();
-  const raw = readJson(file(), {});
-  for (const [id, nodes] of Object.entries(raw)) reports.set(id, new Map(Object.entries(nodes)));
-  return reports;
-}
-
-function scheduleSave() {
-  clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => {
-    const obj = {};
-    for (const [id, nodes] of load()) obj[id] = Object.fromEntries(nodes);
-    writeJsonAtomic(file(), obj);
-  }, 2000);
-  saveTimer.unref();
-}
+const doc = defineDocument({
+  file: 'agent-state.json',
+  delayMs: 2000,
+  initial: () => ({}),
+  decode: (raw) => new Map(Object.entries(raw).map(([id, nodes]) => [id, new Map(Object.entries(nodes))])),
+  encode: (map) => Object.fromEntries([...map].map(([id, nodes]) => [id, Object.fromEntries(nodes)])),
+});
+const load = () => doc.get();
+const scheduleSave = () => doc.changed();
 
 const isStale = (r) =>
   Date.now() - new Date(r.receivedAt).getTime() > config.thresholds.agentStaleMin * 60 * 1000;
@@ -107,5 +94,5 @@ export function forgetServerReports(serverId) {
 }
 
 export function _resetForTests() {
-  reports = null;
+  doc.reset();
 }

@@ -1,26 +1,16 @@
-import path from 'node:path';
-import { config } from '../config.js';
-import { readJson, writeJsonAtomic } from '../lib/files.js';
+import { defineDocument } from '../lib/store.js';
 
 /**
  * Impostazioni modificabili dal pannello (data/settings.json).
  * Non fanno parte del backup: riguardano solo questa installazione.
  */
-const file = () => path.join(config.dataDir, 'settings.json');
-let settings = null;
+const doc = defineDocument({ file: 'settings.json', initial: () => ({}) });
 
-const load = () => (settings ??= readJson(file(), {}));
-
-export const getSetting = (key) => load()[key] ?? null;
+export const getSetting = (key) => doc.get()[key] ?? null;
 
 export function setSetting(key, value) {
-  const next = { ...load() };
+  const next = { ...doc.get() };
   if (value === null || value === undefined) delete next[key];
   else next[key] = value;
-  writeJsonAtomic(file(), next);
-  settings = next;
-}
-
-export function _resetForTests() {
-  settings = null;
+  doc.set(next);
 }

@@ -1,18 +1,19 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-/** Scrittura atomica: un crash a metà non lascia mai un file JSON corrotto. */
+/**
+ * Scrittura atomica: file temporaneo, fsync, poi rename. Né un crash né un'interruzione di corrente
+ * lasciano un file JSON a metà: resta il vecchio contenuto oppure c'è il nuovo, completo.
+ */
 export function writeJsonAtomic(file, data, mode = 0o600) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(data), { mode });
-  fs.renameSync(tmp, file);
-}
-
-export function readJson(file, fallback) {
+  const fd = fs.openSync(tmp, 'w', mode);
   try {
-    return JSON.parse(fs.readFileSync(file, 'utf8'));
-  } catch {
-    return fallback;
+    fs.writeSync(fd, JSON.stringify(data));
+    fs.fsyncSync(fd);
+  } finally {
+    fs.closeSync(fd);
   }
+  fs.renameSync(tmp, file);
 }

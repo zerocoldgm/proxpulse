@@ -1,7 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { config } from '../config.js';
-import { readJson, writeJsonAtomic } from '../lib/files.js';
+import { writeJsonAtomic } from '../lib/files.js';
+import { readJsonStrict, onFlush } from '../lib/store.js';
+import { log } from '../lib/log.js';
 
 /**
  * Storico di spazio occupato e usura degli SSD, per i grafici e le previsioni.
@@ -22,9 +24,22 @@ const cache = new Map(); // serverId -> { series, savedAt, dirty }
 const dir = () => path.join(config.dataDir, 'metrics');
 const file = (id) => path.join(dir(), `${id}.json`);
 
+/**
+ * Storico di un server. Un file danneggiato non blocca ProxPulse: viene messo da parte
+ * (<id>.json.corrupt) e lo storico di quel server riparte da zero.
+ */
+function read(id) {
+  try {
+    return readJsonStrict(file(id))?.series || {};
+  } catch (err) {
+    log.warn(`[metriche] ${err.message}: storico di ${id} azzerato, copia in ${id}.json.corrupt`);
+    fs.renameSync(file(id), `${file(id)}.corrupt`);
+    return {};
+  }
+}
+
 function load(id) {
-  if (!cache.has(id))
-    cache.set(id, { series: readJson(file(id), {}).series || {}, savedAt: 0, dirty: false });
+  if (!cache.has(id)) cache.set(id, { series: read(id), savedAt: 0, dirty: false });
   return cache.get(id);
 }
 
@@ -214,10 +229,11 @@ export function getMetrics(serverId, range = '14d', now = Date.now()) {
   return out.sort((a, b) => order[a.kind] - order[b.kind] || a.label.localeCompare(b.label));
 }
 
-/** Scrive su disco le serie non ancora salvate (all'arresto). */
+/** Scrive su disco le serie non ancora salvate (all'arresto, con gli altri dati). */
 export function flushMetrics(now = Date.now()) {
   for (const [id, entry] of cache) if (entry.dirty) persist(id, entry, now);
 }
+onFlush(() => flushMetrics());
 
 /** Sede eliminata: via anche il suo storico. */
 export function forgetMetrics(serverId) {

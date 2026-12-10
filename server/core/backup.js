@@ -7,8 +7,8 @@ import { exportServers, replaceServers, listServers } from './servers.js';
 import { exportSettings, saveSettings, validateImportedSettings } from '../notify/settings.js';
 import { copyOffsite, emailReady, exportOffsite, saveOffsite, validateImportedOffsite } from './offsite.js';
 import { setSystemIssue } from './system-issues.js';
-import { forget, pollAll } from './poller.js';
-import { forgetServerReports } from '../agent/reports.js';
+import { pollAll } from './poller.js';
+import { afterServersReplaced } from './lifecycle.js';
 import { passwordProblems } from '../security/password.js';
 import { log } from '../lib/log.js';
 
@@ -165,11 +165,10 @@ export function applyBackup(backup) {
 export function restoreServers(backup) {
   const before = listServers().map((s) => s.id);
   const count = applyBackup(backup);
-  const after = new Set(backup.servers.map((s) => s.id));
-  for (const id of before) {
-    forget(id);
-    if (!after.has(id)) forgetServerReports(id);
-  }
+  afterServersReplaced(
+    before,
+    backup.servers.map((s) => s.id),
+  );
   pollAll();
   return count;
 }

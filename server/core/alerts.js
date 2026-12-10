@@ -1,6 +1,5 @@
-import path from 'node:path';
 import { config } from '../config.js';
-import { readJson, writeJsonAtomic } from '../lib/files.js';
+import { defineDocument } from '../lib/store.js';
 
 /**
  * Problemi attivi e storico degli eventi, salvati in data/alerts.json così un riavvio
@@ -20,25 +19,26 @@ import { readJson, writeJsonAtomic } from '../lib/files.js';
 const HISTORY_MAX = 500;
 const REMIND = new Set(['critical', 'offline']);
 const RANK = { info: 1, warning: 2, critical: 3, offline: 4 };
-const file = () => path.join(config.dataDir, 'alerts.json');
+const doc = defineDocument({
+  file: 'alerts.json',
+  delayMs: 1000,
+  initial: () => ({ active: [], history: [] }),
+  decode: (raw) => ({
+    active: new Map((raw.active || []).map((a) => [a.key, a])),
+    history: Array.isArray(raw.history) ? raw.history.slice(0, HISTORY_MAX) : [],
+  }),
+  encode: (state) => ({ active: [...state.active.values()], history: state.history }),
+});
 
-let active = null; // key -> problema
-let history = null;
+let active; // key -> problema
+let history;
 let startedAt = Date.now();
-let saveTimer = null;
 
 function load() {
-  if (active) return;
-  const raw = readJson(file(), {});
-  active = new Map((raw.active || []).map((a) => [a.key, a]));
-  history = Array.isArray(raw.history) ? raw.history.slice(0, HISTORY_MAX) : [];
+  ({ active, history } = doc.get());
 }
 
-function scheduleSave() {
-  clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => writeJsonAtomic(file(), { active: [...active.values()], history }), 1000);
-  saveTimer.unref();
-}
+const scheduleSave = () => doc.changed();
 
 const graceMs = () => (config.thresholds.agentStaleMin + 1) * 60 * 1000;
 export const inStartupGrace = () => Date.now() - startedAt < graceMs();
@@ -191,7 +191,7 @@ export function getHistory() {
 
 /** Solo per i test. */
 export function _resetForTests({ grace = false, clear = false } = {}) {
-  active = clear ? new Map() : null;
-  history = clear ? [] : null;
+  doc.reset();
+  if (clear) doc.set({ active: new Map(), history: [] });
   startedAt = grace ? Date.now() : 0;
 }

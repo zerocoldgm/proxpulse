@@ -1,7 +1,5 @@
-import path from 'node:path';
-import { config } from '../config.js';
 import { encrypt, decrypt } from '../security/crypto.js';
-import { readJson, writeJsonAtomic } from '../lib/files.js';
+import { defineDocument } from '../lib/store.js';
 import { getSetting, setSetting } from './settings.js';
 import { setSystemIssue } from './system-issues.js';
 import { getSettings as getNotifySettings } from '../notify/settings.js';
@@ -19,7 +17,6 @@ import { log } from '../lib/log.js';
  * I file sono già cifrati con BACKUP_PASSPHRASE: chi li legge senza passphrase non ricava nulla.
  * Impostazioni in data/offsite.json (password WebDAV cifrata), esito degli invii in settings.json.
  */
-const file = () => path.join(config.dataDir, 'offsite.json');
 const STATE_KEY = 'offsiteState';
 const TIMEOUT_MS = 60000;
 const DAY = 24 * 60 * 60 * 1000;
@@ -31,8 +28,8 @@ const DEFAULTS = {
   email: { enabled: false, everyDays: 7 },
 };
 
-let stored = null;
-const load = () => (stored ??= readJson(file(), {}));
+const doc = defineDocument({ file: 'offsite.json', initial: () => ({}) });
+const load = () => doc.get();
 
 /* ---------------- Impostazioni ---------------- */
 
@@ -92,8 +89,7 @@ export function saveOffsite(value) {
   const next = structuredClone(value);
   if (next.webdav.password) next.webdav.passwordEnc = encrypt(next.webdav.password);
   delete next.webdav.password;
-  writeJsonAtomic(file(), next);
-  stored = next;
+  doc.set(next);
 }
 
 /* ---------------- Backup di ProxPulse ---------------- */
@@ -263,7 +259,3 @@ export function clearDisabledIssues(value = getOffsite()) {
   for (const dest of DESTINATIONS) if (!value[dest].enabled) setSystemIssue(`offsite-${dest}`, null);
 }
 
-/** Solo per i test. */
-export function _resetForTests() {
-  stored = null;
-}

@@ -5,7 +5,6 @@ import {
   getServerWithSecret,
   createServer,
   updateServer,
-  deleteServer,
   validateServer,
   setBackupIgnore,
   renameSite,
@@ -13,9 +12,10 @@ import {
   regenerateAgentToken,
 } from '../core/servers.js';
 import { checkServer, getSnapshot, pollOne, forget } from '../core/poller.js';
-import { getNodeReports, removeNodeReport, forgetServerReports } from '../agent/reports.js';
+import { getNodeReports, removeNodeReport } from '../agent/reports.js';
 import { startMaintenance, endMaintenance, getMaintenance } from '../core/maintenance.js';
-import { getMetrics, forgetMetrics } from '../core/metrics.js';
+import { getMetrics } from '../core/metrics.js';
+import { removeServer } from '../core/lifecycle.js';
 import { config } from '../config.js';
 
 const notFound = (res) => res.status(404).json({ error: 'Server non trovato' });
@@ -74,11 +74,7 @@ export function serverRoutes() {
   });
 
   r.delete('/servers/:id', (req, res) => {
-    if (!deleteServer(req.params.id)) return notFound(res);
-    forget(req.params.id);
-    endMaintenance(req.params.id);
-    forgetMetrics(req.params.id);
-    forgetServerReports(req.params.id);
+    if (!removeServer(req.params.id)) return notFound(res);
     res.status(204).end();
   });
 
