@@ -3,19 +3,22 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { createStore, StoreError } from './store.js';
 
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pp-store-'));
-process.env.DATA_DIR = dir;
-process.env.APP_SECRET = 'f'.repeat(64);
-
-const { config } = await import('../config.js');
-const store = await import('./store.js');
-
-const onDisk = (name) => JSON.parse(fs.readFileSync(path.join(config.dataDir, name), 'utf8'));
-const write = (name, text) => fs.writeFileSync(path.join(config.dataDir, name), text);
+/** Un archivio su una cartella nuova, con due funzioni per leggere e scrivere i file a mano. */
+function setup() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pp-store-'));
+  return {
+    dir,
+    store: createStore({ dir }),
+    onDisk: (name) => JSON.parse(fs.readFileSync(path.join(dir, name), 'utf8')),
+    write: (name, text) => fs.writeFileSync(path.join(dir, name), text),
+  };
+}
 
 test('documento nuovo: contenuto iniziale, salvato con la versione del formato', () => {
-  const doc = store.defineDocument({ file: 'nuovo.json', version: 2, initial: () => ({ a: 1 }) });
+  const { dir, store, onDisk } = setup();
+  const doc = store.document({ file: 'nuovo.json', version: 2, initial: () => ({ a: 1 }) });
   assert.deepEqual(doc.get(), { a: 1 });
   assert.equal(fs.existsSync(path.join(dir, 'nuovo.json')), false, 'niente scritture inutili');
   doc.set({ a: 2 });
@@ -25,8 +28,9 @@ test('documento nuovo: contenuto iniziale, salvato con la versione del formato',
 });
 
 test('file di una versione precedente: migrato, salvato nel nuovo formato, originale conservato', () => {
+  const { store, onDisk, write } = setup();
   write('vecchio.json', JSON.stringify([{ name: 'x' }]));
-  const doc = store.defineDocument({
+  const doc = store.document({
     file: 'vecchio.json',
     version: 2,
     initial: () => [],
@@ -48,7 +52,8 @@ test('file di una versione precedente: migrato, salvato nel nuovo formato, origi
 });
 
 test('formato in memoria diverso da quello su disco (Map) e scritture raggruppate', async () => {
-  const doc = store.defineDocument({
+  const { dir, store, onDisk } = setup();
+  const doc = store.document({
     file: 'mappa.json',
     delayMs: 20,
     initial: () => [],
@@ -67,23 +72,38 @@ test('formato in memoria diverso da quello su disco (Map) e scritture raggruppat
   ]);
   doc.get().set('z', 3);
   doc.changed();
-  store.flushDocuments(); // all'arresto non si perde nulla
+  let flushed = false;
+  store.onFlush(() => (flushed = true));
+  store.flush(); // all'arresto non si perde nulla
   assert.equal(onDisk('mappa.json').data.length, 3);
+  assert.equal(flushed, true, 'anche gli altri dati (storico) vengono salvati');
 });
 
 test('file danneggiato o di una versione più recente: avvio fermato, file intatto', () => {
+  const { dir, store, onDisk, write } = setup();
   write('rotto.json', '{"version":1,"data":[{"id":');
   write('futuro.json', JSON.stringify({ version: 9, data: {} }));
-  const rotto = store.defineDocument({ file: 'rotto.json', initial: () => [] });
-  store.defineDocument({ file: 'futuro.json', initial: () => ({}) });
-  const errors = store.openDocuments();
+  const rotto = store.document({ file: 'rotto.json', initial: () => [] });
+  store.document({ file: 'futuro.json', initial: () => ({}) });
+  const errors = store.open();
   assert.equal(errors.length, 2);
   assert.match(errors[0], /rotto\.json: file danneggiato/);
   assert.match(errors[1], /futuro\.json: creato da una versione più recente/);
   assert.equal(fs.readFileSync(path.join(dir, 'rotto.json'), 'utf8'), '{"version":1,"data":[{"id":');
-  assert.throws(() => rotto.get(), store.StoreError);
+  assert.throws(() => rotto.get(), StoreError);
   // il ripristino da backup sostituisce il contenuto senza doverlo leggere
   rotto.set([{ id: 1 }]);
   assert.deepEqual(onDisk('rotto.json').data, [{ id: 1 }]);
-  assert.throws(() => store.defineDocument({ file: 'rotto.json', initial: () => [] }), /due volte/);
+  assert.throws(() => store.document({ file: 'rotto.json', initial: () => [] }), /due volte/);
+});
+
+test('due archivi sulla stessa cartella non condividono nulla in memoria', () => {
+  const { dir, store } = setup();
+  const other = createStore({ dir });
+  const a = store.document({ file: 'x.json', initial: () => ({ n: 0 }) });
+  const b = other.document({ file: 'x.json', initial: () => ({ n: 0 }) });
+  a.set({ n: 1 });
+  assert.deepEqual(b.get(), { n: 1 }, 'b legge dal disco quello che ha scritto a');
+  a.set({ n: 2 });
+  assert.deepEqual(b.get(), { n: 1 }, 'ma non vede la memoria di a');
 });

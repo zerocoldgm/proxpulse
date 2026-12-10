@@ -6,7 +6,7 @@ import { splitRecipients } from './settings.js';
  * ({ subject, text, events }) e lancia un errore leggibile se l'invio non riesce.
  */
 const TIMEOUT_MS = 20000;
-let telegramApi = 'https://api.telegram.org';
+const TELEGRAM_API = 'https://api.telegram.org';
 
 async function postJson(url, body) {
   let res;
@@ -63,39 +63,6 @@ function humanizeSmtp(err) {
 
 const TELEGRAM_MAX = 4000;
 
-export async function sendTelegram(cfg, msg) {
-  const text = `${msg.subject}\n\n${msg.text}`;
-  const { res, data } = await postJson(`${telegramApi}/bot${cfg.token}/sendMessage`, {
-    chat_id: cfg.chatId,
-    text: text.length > TELEGRAM_MAX ? `${text.slice(0, TELEGRAM_MAX)}\n…` : text,
-    disable_web_page_preview: true,
-  });
-  if (!res.ok || !data?.ok) {
-    if (res.status === 401) throw new Error('Telegram: token del bot non valido');
-    if (res.status === 400 && /chat not found/i.test(data?.description))
-      throw new Error('Telegram: chat non trovata. Scrivi prima un messaggio al bot, poi riprova');
-    throw new Error(`Telegram: ${data?.description || `errore HTTP ${res.status}`}`);
-  }
-}
-
-/**
- * Chat che hanno scritto di recente al bot: servono per trovare il chat ID senza strumenti esterni.
- */
-export async function telegramChats(token) {
-  const { res, data } = await postJson(`${telegramApi}/bot${token}/getUpdates`, { limit: 50 });
-  if (res.status === 401) throw new Error('Token del bot non valido');
-  if (!res.ok || !data?.ok) throw new Error(`Telegram: ${data?.description || `errore HTTP ${res.status}`}`);
-  const chats = new Map();
-  for (const u of data.result || []) {
-    const chat = (u.message || u.channel_post || u.my_chat_member)?.chat;
-    if (chat?.id === undefined) continue;
-    const name =
-      chat.title || [chat.first_name, chat.last_name].filter(Boolean).join(' ') || chat.username || '';
-    chats.set(String(chat.id), { id: String(chat.id), name, type: chat.type });
-  }
-  return [...chats.values()];
-}
-
 export async function sendWebhook(cfg, msg) {
   const { res } = await postJson(cfg.url, {
     source: 'proxpulse',
@@ -106,9 +73,48 @@ export async function sendWebhook(cfg, msg) {
   if (!res.ok) throw new Error(`Webhook: risposta HTTP ${res.status}`);
 }
 
-export const SENDERS = { email: sendEmail, telegram: sendTelegram, webhook: sendWebhook };
+/**
+ * Canali di invio: { email, telegram, webhook } più la ricerca delle chat Telegram.
+ * `telegramApi` cambia solo nei test, per puntare a un server finto.
+ */
+export function createChannels({ telegramApi = TELEGRAM_API } = {}) {
+  async function sendTelegram(cfg, msg) {
+    const text = `${msg.subject}\n\n${msg.text}`;
+    const { res, data } = await postJson(`${telegramApi}/bot${cfg.token}/sendMessage`, {
+      chat_id: cfg.chatId,
+      text: text.length > TELEGRAM_MAX ? `${text.slice(0, TELEGRAM_MAX)}\n…` : text,
+      disable_web_page_preview: true,
+    });
+    if (!res.ok || !data?.ok) {
+      if (res.status === 401) throw new Error('Telegram: token del bot non valido');
+      if (res.status === 400 && /chat not found/i.test(data?.description))
+        throw new Error('Telegram: chat non trovata. Scrivi prima un messaggio al bot, poi riprova');
+      throw new Error(`Telegram: ${data?.description || `errore HTTP ${res.status}`}`);
+    }
+  }
 
-/** Solo per i test: punta le chiamate Telegram a un server finto. */
-export function _setTelegramApiForTests(url) {
-  telegramApi = url;
+  /**
+   * Chat che hanno scritto di recente al bot: servono per trovare il chat ID senza strumenti esterni.
+   */
+  async function telegramChats(token) {
+    const { res, data } = await postJson(`${telegramApi}/bot${token}/getUpdates`, { limit: 50 });
+    if (res.status === 401) throw new Error('Token del bot non valido');
+    if (!res.ok || !data?.ok)
+      throw new Error(`Telegram: ${data?.description || `errore HTTP ${res.status}`}`);
+    const chats = new Map();
+    for (const u of data.result || []) {
+      const chat = (u.message || u.channel_post || u.my_chat_member)?.chat;
+      if (chat?.id === undefined) continue;
+      const name =
+        chat.title || [chat.first_name, chat.last_name].filter(Boolean).join(' ') || chat.username || '';
+      chats.set(String(chat.id), { id: String(chat.id), name, type: chat.type });
+    }
+    return [...chats.values()];
+  }
+
+  return {
+    senders: { email: sendEmail, telegram: sendTelegram, webhook: sendWebhook },
+    sendEmail,
+    telegramChats,
+  };
 }

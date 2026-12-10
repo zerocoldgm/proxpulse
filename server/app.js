@@ -2,7 +2,6 @@ import express from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { config } from './config.js';
 import { securityHeaders, requireSameOriginJson } from './security/http.js';
 import { authRoutes } from './routes/auth.js';
 import { agentScriptRoutes, agentReportRoutes } from './routes/agent.js';
@@ -10,7 +9,6 @@ import { serverRoutes } from './routes/servers.js';
 import { overviewRoutes } from './routes/overview.js';
 import { backupRoutes } from './routes/backup.js';
 import { notificationRoutes } from './routes/notifications.js';
-import { pollOne } from './core/poller.js';
 import { log } from './lib/log.js';
 
 const webDist = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../web/dist');
@@ -20,7 +18,8 @@ const webDist = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../w
  * header di sicurezza → endpoint pubblici (script e report agent) → controllo origine/JSON
  * → login → autenticazione → API protette → frontend.
  */
-export function createApp({ auth }) {
+export function createApp({ auth, services }) {
+  const { config, poller } = services;
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', config.trustProxy);
@@ -30,16 +29,19 @@ export function createApp({ auth }) {
 
   const api = express.Router();
   api.use(
-    agentReportRoutes({ onReport: (id) => pollOne(id).catch((err) => log.error('[agent]', err.message)) }),
+    agentReportRoutes({
+      ...services,
+      onReport: (id) => poller.pollOne(id).catch((err) => log.error('[agent]', err.message)),
+    }),
   );
   api.use(express.json({ limit: '100kb' }));
   api.use(requireSameOriginJson);
   api.use(authRoutes({ auth, demo: config.demoMode }));
   api.use(auth.requireAuth);
-  api.use(serverRoutes());
-  api.use(overviewRoutes());
-  api.use(backupRoutes({ auth }));
-  api.use(notificationRoutes());
+  api.use(serverRoutes(services));
+  api.use(overviewRoutes(services));
+  api.use(backupRoutes({ ...services, auth }));
+  api.use(notificationRoutes(services));
   api.use((_req, res) => res.status(404).json({ error: 'Endpoint inesistente' }));
   app.use('/api', api);
 

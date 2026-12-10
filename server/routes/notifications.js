@@ -1,21 +1,17 @@
 import { Router } from 'express';
-import {
-  CHANNELS,
-  TELEGRAM_TOKEN_RE,
-  getPublicSettings,
-  getSettings,
-  saveSettings,
-  validateSettings,
-} from '../notify/settings.js';
-import { getDeliveries, sendTest } from '../notify/index.js';
-import { telegramChats } from '../notify/channels.js';
-import { heartbeatStatus, testBeat } from '../notify/heartbeat.js';
+import { CHANNELS, TELEGRAM_TOKEN_RE } from '../notify/settings.js';
 
-export function notificationRoutes() {
+export function notificationRoutes({ notifySettings, notifier, channels, heartbeat }) {
   const r = Router();
+  const { getPublicSettings, getSettings, saveSettings, validate: validateSettings } = notifySettings;
+  const { heartbeatStatus, testBeat } = heartbeat;
 
   r.get('/notifications', (_req, res) => {
-    res.json({ settings: getPublicSettings(), deliveries: getDeliveries(), heartbeat: heartbeatStatus() });
+    res.json({
+      settings: getPublicSettings(),
+      deliveries: notifier.getDeliveries(),
+      heartbeat: heartbeatStatus(),
+    });
   });
 
   r.put('/notifications', (req, res) => {
@@ -32,7 +28,7 @@ export function notificationRoutes() {
     const { errors, value } = validateSettings({ [channel]: { ...req.body.config, enabled: true } });
     if (errors.length) return res.status(400).json({ error: errors.join('. ') });
     try {
-      await sendTest(channel, value[channel]);
+      await notifier.sendTest(channel, value[channel]);
       res.json({ ok: true });
     } catch (err) {
       res.status(502).json({ error: err.message });
@@ -56,7 +52,7 @@ export function notificationRoutes() {
     const token = String(req.body?.token || '').trim() || getSettings().telegram.token;
     if (!TELEGRAM_TOKEN_RE.test(token)) return res.status(400).json({ error: 'Inserisci il token del bot' });
     try {
-      res.json({ chats: await telegramChats(token) });
+      res.json({ chats: await channels.telegramChats(token) });
     } catch (err) {
       res.status(502).json({ error: err.message });
     }

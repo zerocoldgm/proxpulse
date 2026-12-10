@@ -26,6 +26,7 @@
  * @property {'info' | 'warning' | 'critical' | 'offline'} severity
  * @property {string} category        chiave di CATEGORY_LABEL
  * @property {string} message
+ * @property {string} [node]          nodo interessato, se il problema riguarda un nodo
  * @property {string} [id]            identificativo stabile, se il messaggio può cambiare
  * @property {boolean} [unverified]   dato non confermato (es. raccolta parziale)
  */

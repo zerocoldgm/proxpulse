@@ -2,9 +2,7 @@ import path from 'node:path';
 import { config } from './config.js';
 import { createAuth } from './security/auth.js';
 import { createApp } from './app.js';
-import { startPoller } from './core/poller.js';
-import { startAutoBackup } from './core/backup.js';
-import { openDocuments, flushDocuments } from './lib/store.js';
+import { createServices } from './services.js';
 import { log } from './lib/log.js';
 
 async function main() {
@@ -12,7 +10,8 @@ async function main() {
 
   // tutti i dati vengono letti (e se serve aggiornati di formato) prima di partire: con un file
   // danneggiato ProxPulse si ferma invece di ripartire vuoto e sovrascriverlo
-  const broken = openDocuments();
+  const services = createServices({ config });
+  const broken = services.store.open();
   if (broken.length) {
     for (const msg of broken) log.error(`Dati non leggibili: ${msg}`);
     log.error(
@@ -25,7 +24,7 @@ async function main() {
 
   if (config.demoMode) {
     const demo = await import('./demo/index.js');
-    demo.start();
+    demo.start(services);
     log.warn('MODALITÀ DEMO: dati simulati, nessuna connessione reale');
   }
 
@@ -35,20 +34,20 @@ async function main() {
     disabled: config.demoMode && !config.auth.password && !config.auth.passwordHash,
   });
 
-  const app = createApp({ auth });
+  const app = createApp({ auth, services });
   const server = app.listen(config.port, config.host, () => {
     log.info(
       `ProxPulse in ascolto su ${config.host}:${config.port} (controllo ogni ${config.pollIntervalSec}s)`,
     );
   });
-  const stopPoller = startPoller();
-  const stopBackups = startAutoBackup();
+  const stopPoller = services.poller.start();
+  const stopBackups = services.backups.start();
 
   const shutdown = (signal) => {
     log.info(`${signal} ricevuto, arresto…`);
     stopPoller();
     stopBackups();
-    flushDocuments();
+    services.store.flush();
     server.close(() => process.exit(0));
     setTimeout(() => process.exit(0), 5000).unref();
   };

@@ -1,0 +1,99 @@
+import path from 'node:path';
+import { config as envConfig } from './config.js';
+import { createStore } from './lib/store.js';
+import { createCrypto } from './security/crypto.js';
+import { createSettings } from './core/settings.js';
+import { createServers } from './core/servers.js';
+import { createAlerts } from './core/alerts.js';
+import { createMaintenance } from './core/maintenance.js';
+import { createSystemIssues } from './core/system-issues.js';
+import { createMetrics } from './core/metrics.js';
+import { createPoller } from './core/poller.js';
+import { createLifecycle } from './core/lifecycle.js';
+import { createOffsite } from './core/offsite.js';
+import { createBackups } from './core/backup.js';
+import { createReports } from './agent/reports.js';
+import { createNotifySettings } from './notify/settings.js';
+import { createChannels } from './notify/channels.js';
+import { createNotifier } from './notify/index.js';
+import { createHeartbeat } from './notify/heartbeat.js';
+
+/**
+ * Tutti i servizi di ProxPulse per una cartella dei dati, creati insieme all'avvio.
+ * Ognuno riceve ciò che gli serve: nessun modulo tiene dati in variabili globali, quindi due
+ * istanze (per esempio due test che girano in parallelo) non si vedono a vicenda.
+ *
+ * Opzioni usate solo dai test:
+ *   startedAt    avvio di ProxPulse (0 = nessun periodo di attesa per gli avvisi)
+ *   collectors   lettura dei server in modalità API (server Proxmox finti)
+ *   channels     canali di notifica (es. Telegram verso un server finto)
+ *   retryDelays  attese tra i tentativi di invio delle notifiche
+ */
+export function createServices({
+  config = envConfig,
+  startedAt = Date.now(),
+  collectors,
+  channels = createChannels(),
+  retryDelays,
+} = {}) {
+  const store = createStore({ dir: config.dataDir });
+  const crypto = createCrypto({ dataDir: config.dataDir, secret: config.appSecret });
+  const staleMin = config.thresholds.agentStaleMin;
+
+  const settings = createSettings({ store });
+  const servers = createServers({ store, crypto });
+  const notifySettings = createNotifySettings({ store, crypto });
+  const alerts = createAlerts({ store, staleMin, startedAt });
+  const reports = createReports({ store, staleMin });
+  const maintenance = createMaintenance({ settings });
+  const systemIssues = createSystemIssues({ settings, alerts });
+  const metrics = createMetrics({ dir: path.join(config.dataDir, 'metrics'), thresholds: config.thresholds });
+  store.onFlush(() => metrics.flushMetrics());
+
+  const notifier = createNotifier({ notifySettings, channels, publicUrl: config.publicUrl, retryDelays });
+  const heartbeat = createHeartbeat({ notifySettings });
+  const poller = createPoller({
+    config,
+    servers,
+    alerts,
+    maintenance,
+    systemIssues,
+    metrics,
+    reports,
+    notifySettings,
+    notifier,
+    heartbeat,
+    collectors,
+  });
+  const lifecycle = createLifecycle({ servers, poller, maintenance, metrics, reports });
+  const offsite = createOffsite({ store, crypto, settings, systemIssues, notifySettings, channels });
+  const backups = createBackups({
+    config,
+    servers,
+    notifySettings,
+    offsite,
+    systemIssues,
+    poller,
+    lifecycle,
+  });
+
+  return {
+    config,
+    store,
+    settings,
+    servers,
+    notifySettings,
+    channels,
+    notifier,
+    heartbeat,
+    alerts,
+    reports,
+    maintenance,
+    systemIssues,
+    metrics,
+    poller,
+    lifecycle,
+    offsite,
+    backups,
+  };
+}

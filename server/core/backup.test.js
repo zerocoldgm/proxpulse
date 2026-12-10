@@ -1,31 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
-
-const tmp = (name) => fs.mkdtempSync(path.join(os.tmpdir(), `pp-${name}-`));
-process.env.DATA_DIR = tmp('old');
-process.env.APP_SECRET = 'a'.repeat(64);
-
-const { config } = await import('../config.js');
-const servers = await import('./servers.js');
-const { _resetKeyForTests } = await import('../security/crypto.js');
-const backup = await import('./backup.js');
-const notifySettings = await import('../notify/settings.js');
-const { resetDocuments } = await import('../lib/store.js');
+import { testServices } from '../testing/services.js';
+import { openBackup } from './backup.js';
+import { validateSettings } from '../notify/settings.js';
 
 const PASS = 'Passphrase-Backup-Molto-Robusta-1';
 
-/** Simula il passaggio a un server nuovo: altra cartella dati, altra chiave di cifratura. */
-function moveToNewServer() {
-  config.dataDir = tmp('new');
-  config.appSecret = 'b'.repeat(64);
-  _resetKeyForTests();
-  resetDocuments();
-}
-
 test('backup e ripristino su un altro server: gli agent restano collegati', async () => {
+  const { servers, notifySettings, backups } = testServices();
   const site = servers.createServer({ mode: 'agent', name: 'Sede Milano', type: 'pve', enabled: true });
   const token = servers.getAgentToken(site.id);
   const direct = servers.createServer({
@@ -41,44 +25,51 @@ test('backup e ripristino su un altro server: gli agent restano collegati', asyn
 
   const tgToken = '123456:BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB';
   notifySettings.saveSettings(
-    notifySettings.validateSettings({ telegram: { enabled: true, token: tgToken, chatId: '42' } }).value,
+    validateSettings(
+      { telegram: { enabled: true, token: tgToken, chatId: '42' } },
+      notifySettings.getSettings(),
+    ).value,
   );
-  const text = await backup.createBackup(PASS, {
+  const text = await backups.createBackup(PASS, {
     env: { DOMAIN: 'pp.example.it', POLL_INTERVAL: '60', APP_SECRET: 'non-va-nel-backup' },
   });
   assert.ok(!text.includes(token), 'il token non deve comparire in chiaro nel file');
   assert.ok(!text.includes('segreto-proxmox') && !text.includes(tgToken));
 
-  moveToNewServer();
-  assert.equal(servers.listServers().length, 0);
+  // server nuovo: altra cartella dati, altra chiave di cifratura
+  const fresh = testServices();
+  assert.equal(fresh.servers.listServers().length, 0);
 
-  const opened = await backup.openBackup(text, PASS);
+  const opened = await openBackup(text, PASS);
   assert.deepEqual(opened.env, { DOMAIN: 'pp.example.it', POLL_INTERVAL: '60' });
-  assert.equal(backup.applyBackup(opened), 2);
-  assert.equal(notifySettings.getSettings().telegram.token, tgToken, 'notifiche ripristinate');
+  assert.equal(fresh.backups.applyBackup(opened), 2);
+  assert.equal(fresh.notifySettings.getSettings().telegram.token, tgToken, 'notifiche ripristinate');
 
-  assert.equal(servers.findServerByAgentToken(token)?.id, site.id);
-  assert.equal(servers.getServerWithSecret(direct.id).tokenSecret, 'segreto-proxmox');
-  const saved = fs.readFileSync(path.join(config.dataDir, 'servers.json'), 'utf8');
+  assert.equal(fresh.servers.findServerByAgentToken(token)?.id, site.id);
+  assert.equal(fresh.servers.getServerWithSecret(direct.id).tokenSecret, 'segreto-proxmox');
+  const saved = fs.readFileSync(path.join(fresh.config.dataDir, 'servers.json'), 'utf8');
   assert.ok(!saved.includes(token) && !saved.includes('segreto-proxmox'), 'su disco i segreti sono cifrati');
 });
 
 test('passphrase errata, file alterato e passphrase debole vengono rifiutati', async () => {
-  const text = await backup.createBackup(PASS);
-  await assert.rejects(backup.openBackup(text, 'Passphrase-Sbagliata-Davvero-1'), /Passphrase errata/);
+  const { backups } = testServices();
+  const text = await backups.createBackup(PASS);
+  await assert.rejects(openBackup(text, 'Passphrase-Sbagliata-Davvero-1'), /Passphrase errata/);
 
   const file = JSON.parse(text);
   const data = Buffer.from(file.data, 'base64');
   data[0] ^= 1;
   await assert.rejects(
-    backup.openBackup(JSON.stringify({ ...file, data: data.toString('base64') }), PASS),
+    openBackup(JSON.stringify({ ...file, data: data.toString('base64') }), PASS),
     /Passphrase errata oppure file/,
   );
-  await assert.rejects(backup.openBackup('{"hello":1}', PASS), /non è un backup/);
-  await assert.rejects(backup.createBackup('corta'), /troppo debole/);
+  await assert.rejects(openBackup('{"hello":1}', PASS), /non è un backup/);
+  await assert.rejects(backups.createBackup('corta'), /troppo debole/);
 });
 
 test('un backup con dati non validi non cambia le sedi esistenti', () => {
+  const { servers } = testServices();
+  servers.createServer({ mode: 'agent', name: 'Sede Milano', type: 'pve', enabled: true });
   const before = servers.listServers();
   assert.throws(
     () => servers.replaceServers([{ id: 'x', name: 'A', mode: 'agent', type: 'pve' }]),
@@ -101,13 +92,14 @@ test('un backup con dati non validi non cambia le sedi esistenti', () => {
 });
 
 test('backup automatici: nome, elenco e numero massimo di file', async () => {
-  config.backup.passphrase = PASS;
-  config.backup.keep = 2;
-  for (const minute of [1, 2, 3]) await backup.runAutoBackup({ now: new Date(2026, 11, 10, 3, minute) });
-  const files = backup.listBackupFiles();
+  const { servers, backups } = testServices({ backup: { passphrase: PASS, keep: 2 } });
+  servers.createServer({ mode: 'agent', name: 'Sede Milano', type: 'pve', enabled: true });
+  servers.createServer({ mode: 'agent', name: 'Backup', type: 'pbs', enabled: true });
+  for (const minute of [1, 2, 3]) await backups.runAutoBackup({ now: new Date(2026, 11, 10, 3, minute) });
+  const files = backups.listBackupFiles();
   assert.equal(files.length, 2);
   assert.ok(files.every((f) => /^proxpulse-2026-12-10-030[23]\.ppbak$/.test(f.name)));
-  assert.equal(backup.backupFilePath('../servers.json'), null);
-  const content = fs.readFileSync(backup.backupFilePath(files[0].name), 'utf8');
-  assert.equal((await backup.openBackup(content, PASS)).servers.length, 2);
+  assert.equal(backups.backupFilePath('../servers.json'), null);
+  const content = fs.readFileSync(backups.backupFilePath(files[0].name), 'utf8');
+  assert.equal((await openBackup(content, PASS)).servers.length, 2);
 });

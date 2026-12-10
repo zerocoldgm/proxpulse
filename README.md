@@ -349,6 +349,7 @@ Stack: Node.js 22 + Express 5, React 19 + Vite + Tailwind CSS 4, agent in bash. 
 
 ```
 server/
+  services.js   crea all'avvio tutti i servizi per la cartella dei dati (nessun dato in variabili globali)
   agent/        ricezione e lettura dei dati inviati dagli agent, parser RAID, script dell'agent
   collectors/   lettura dei dati Proxmox (dalle API o dai report degli agent)
   core/         sedi e server, ciclo di controllo, valutazione della salute, avvisi, backup;

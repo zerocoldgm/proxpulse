@@ -1,24 +1,6 @@
 import { Router } from 'express';
-import {
-  BackupError,
-  autoBackupStatus,
-  backupFileName,
-  backupFilePath,
-  createBackup,
-  listBackupFiles,
-  openBackup,
-  restoreServers,
-  runAutoBackup,
-} from '../core/backup.js';
-import {
-  clearDisabledIssues,
-  emailReady,
-  getPublicOffsite,
-  saveOffsite,
-  testWebdav,
-  validateOffsite,
-} from '../core/offsite.js';
-import { getSetting, setSetting } from '../core/settings.js';
+import { BackupError, backupFileName, openBackup } from '../core/backup.js';
+import { testWebdav } from '../core/offsite.js';
 import { log } from '../lib/log.js';
 
 export const AGENT_MOVE_KEY = 'agentMoveTo';
@@ -33,29 +15,32 @@ const fail = (res, err) => {
  * Backup, ripristino e spostamento degli agent su un nuovo indirizzo.
  * Le operazioni che leggono o cambiano i token chiedono di nuovo la password.
  */
-export function backupRoutes({ auth }) {
+export function backupRoutes({ auth, backups, offsite, settings }) {
   const r = Router();
+  const { autoBackupStatus, backupFilePath, createBackup, listBackupFiles, restoreServers, runAutoBackup } =
+    backups;
+  const offsiteView = () => ({ ...offsite.getPublicOffsite(), emailReady: offsite.isEmailReady() });
 
   r.get('/backup', (_req, res) => {
     res.json({
       auto: { ...autoBackupStatus(), files: listBackupFiles() },
-      offsite: { ...getPublicOffsite(), emailReady: emailReady() },
-      agentMoveTo: getSetting(AGENT_MOVE_KEY),
+      offsite: offsiteView(),
+      agentMoveTo: settings.get(AGENT_MOVE_KEY),
     });
   });
 
   /** Destinazioni della copia esterna (WebDAV, email). */
   r.put('/backup/offsite', (req, res) => {
-    const { errors, value } = validateOffsite(req.body);
+    const { errors, value } = offsite.validate(req.body);
     if (errors.length) return res.status(400).json({ error: errors.join('. ') });
-    saveOffsite(value);
-    clearDisabledIssues(value);
-    res.json({ offsite: { ...getPublicOffsite(), emailReady: emailReady() } });
+    offsite.saveOffsite(value);
+    offsite.clearDisabledIssues(value);
+    res.json({ offsite: offsiteView() });
   });
 
   /** Prova la cartella WebDAV con i dati del form (password vuota = quella salvata). */
   r.post('/backup/offsite/test', async (req, res) => {
-    const { errors, value } = validateOffsite({
+    const { errors, value } = offsite.validate({
       webdav: { ...req.body?.webdav, enabled: true },
       email: { enabled: false },
     });
@@ -121,13 +106,13 @@ export function backupRoutes({ auth }) {
       return res.status(400).json({ error: 'Indirizzo non valido (es. https://proxpulse.nuovodominio.it)' });
     if (!url.startsWith('https://') && req.body?.allowHttp !== true)
       return res.status(400).json({ error: 'Il nuovo indirizzo deve essere HTTPS' });
-    setSetting(AGENT_MOVE_KEY, url);
+    settings.set(AGENT_MOVE_KEY, url);
     log.security('agent_move_set', req.ip);
     res.json({ agentMoveTo: url });
   });
 
   r.delete('/backup/agent-move', (req, res) => {
-    setSetting(AGENT_MOVE_KEY, null);
+    settings.set(AGENT_MOVE_KEY, null);
     res.json({ agentMoveTo: null });
   });
 

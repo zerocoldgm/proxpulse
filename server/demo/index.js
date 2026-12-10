@@ -3,11 +3,8 @@
  * I report passano dallo stesso parser e dagli stessi collector usati in produzione.
  * Nessuna connessione verso l'esterno.
  */
-import { listServers, createServer } from '../core/servers.js';
 import { parseAgentReport, AGENT_VERSION } from '../agent/report.js';
-import { storeReport } from '../agent/reports.js';
-import { pollOne } from '../core/poller.js';
-import { samplesFrom, getMetrics, _setSeries } from '../core/metrics.js';
+import { samplesFrom } from '../core/metrics.js';
 import * as hw from '../fixtures/hwraid.js';
 
 const GB = 1024 ** 3;
@@ -411,10 +408,10 @@ const SERVERS = [
   },
 ];
 
-function seed() {
-  if (listServers().length) return;
+function seed({ servers }) {
+  if (servers.listServers().length) return;
   for (const d of SERVERS)
-    createServer({ mode: 'agent', type: d.type || 'pve', site: d.site, name: d.name, enabled: true });
+    servers.createServer({ mode: 'agent', type: d.type || 'pve', site: d.site, name: d.name, enabled: true });
 }
 
 /* ---------------- Storico simulato (ultimi 60 giorni) ---------------- */
@@ -440,15 +437,15 @@ function simulate(sample, at) {
 }
 
 /** Al primo avvio della demo: 60 giorni di storico coerenti con i valori attuali. */
-function seedHistory(serverId, snap) {
-  if (!snap?.reachable || getMetrics(serverId).some((s) => s.points.length > 1)) return;
+function seedHistory(metrics, serverId, snap) {
+  if (!snap?.reachable || metrics.getMetrics(serverId).some((s) => s.points.length > 1)) return;
   const nowH = Math.floor(Date.now() / HOUR) * HOUR;
   for (const sample of samplesFrom(snap)) {
     const daily = [];
     for (let d = 60; d > 14; d--) daily.push([nowH - d * DAY, ...simulate(sample, nowH - d * DAY)]);
     const hourly = [];
     for (let h = 14 * 24; h >= 1; h--) hourly.push([nowH - h * HOUR, ...simulate(sample, nowH - h * HOUR)]);
-    _setSeries(serverId, sample.key, {
+    metrics.setSeries(serverId, sample.key, {
       kind: sample.kind,
       label: sample.label,
       name: sample.name,
@@ -459,25 +456,22 @@ function seedHistory(serverId, snap) {
   }
 }
 
-let seeded = false;
-
-function sendAll() {
-  const first = !seeded;
-  seeded = true;
-  const servers = listServers();
+/** Invia i report di tutte le sedi simulate; la prima volta crea anche lo storico. */
+function sendAll({ servers, reports, poller, metrics }, first) {
+  const list = servers.listServers();
   for (const d of SERVERS) {
-    const server = servers.find((s) => s.site === d.site && s.name === d.name);
+    const server = list.find((s) => s.site === d.site && s.name === d.name);
     if (!server) continue;
     for (const r of d.reports()) {
       const at = d.offlineSinceMin ? new Date(Date.now() - d.offlineSinceMin * 60 * 1000) : new Date();
-      storeReport(server.id, parseAgentReport(reportText(r)), at);
+      reports.storeReport(server.id, parseAgentReport(reportText(r)), at);
     }
-    pollOne(server.id).then((snap) => first && seedHistory(server.id, snap));
+    poller.pollOne(server.id).then((snap) => first && seedHistory(metrics, server.id, snap));
   }
 }
 
-export function start() {
-  seed();
-  setTimeout(sendAll, 500);
-  setInterval(sendAll, 60 * 1000).unref();
+export function start(services) {
+  seed(services);
+  setTimeout(() => sendAll(services, true), 500);
+  setInterval(() => sendAll(services, false), 60 * 1000).unref();
 }

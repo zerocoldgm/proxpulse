@@ -2,13 +2,8 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
-import { config } from '../config.js';
-import { exportServers, replaceServers, listServers } from './servers.js';
-import { exportSettings, saveSettings, validateImportedSettings } from '../notify/settings.js';
-import { copyOffsite, emailReady, exportOffsite, saveOffsite, validateImportedOffsite } from './offsite.js';
-import { setSystemIssue } from './system-issues.js';
-import { pollAll } from './poller.js';
-import { afterServersReplaced } from './lifecycle.js';
+import { validateImportedSettings } from '../notify/settings.js';
+import { emailReady, validateImportedOffsite } from './offsite.js';
 import { passwordProblems } from '../security/password.js';
 import { log } from '../lib/log.js';
 
@@ -64,17 +59,10 @@ function envForBackup(env = process.env) {
   return out;
 }
 
-/** Crea il contenuto del file di backup (testo JSON con i dati cifrati). */
-export async function createBackup(passphrase, { env = process.env, now = new Date() } = {}) {
+/** Cifra il contenuto di un backup: restituisce il testo del file (JSON con i dati cifrati). */
+export async function sealBackup(payload, passphrase) {
   const problems = passphraseProblems(passphrase);
   if (problems.length) throw new BackupError(`Passphrase troppo debole: servono ${problems.join(', ')}`);
-  const payload = {
-    createdAt: now.toISOString(),
-    servers: exportServers(),
-    notifications: exportSettings(),
-    offsite: exportOffsite(),
-    env: envForBackup(env),
-  };
   const salt = crypto.randomBytes(16);
   const iv = crypto.randomBytes(12);
   const key = await deriveKey(passphrase, salt, KDF);
@@ -145,131 +133,171 @@ export async function openBackup(text, passphrase) {
   };
 }
 
-/** Applica sedi, notifiche e copia esterna del backup. Tutto viene controllato prima di cambiare qualcosa. */
-export function applyBackup(backup) {
-  try {
-    const notifications = backup.notifications ? validateImportedSettings(backup.notifications) : null;
-    const offsite = backup.offsite
-      ? validateImportedOffsite(backup.offsite, { emailConfigured: emailReady(notifications?.email || {}) })
-      : null;
-    const count = replaceServers(backup.servers);
-    if (notifications) saveSettings(notifications);
-    if (offsite) saveOffsite(offsite);
-    return count;
-  } catch (err) {
-    throw new BackupError(`Backup non valido: ${err.message}`, { cause: err });
-  }
-}
-
-/** Ripristino dal pannello: applica il backup e ricomincia i controlli. */
-export function restoreServers(backup) {
-  const before = listServers().map((s) => s.id);
-  const count = applyBackup(backup);
-  afterServersReplaced(
-    before,
-    backup.servers.map((s) => s.id),
-  );
-  pollAll();
-  return count;
-}
-
-/* ---------------- Backup automatici ---------------- */
-
 const FILE_RE = /^proxpulse-\d{4}-\d{2}-\d{2}-\d{4}\.ppbak$/;
 const DAY = 24 * 60 * 60 * 1000;
-export const backupDir = () => path.join(config.dataDir, 'backups');
-
 export function backupFileName(now = new Date()) {
   const p = (n) => String(n).padStart(2, '0');
   return `proxpulse-${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())}-${p(now.getHours())}${p(now.getMinutes())}.ppbak`;
 }
 
-export function listBackupFiles() {
-  let names;
-  try {
-    names = fs.readdirSync(backupDir());
-  } catch {
-    return [];
-  }
-  return names
-    .filter((n) => FILE_RE.test(n))
-    .map((name) => {
-      const st = fs.statSync(path.join(backupDir(), name));
-      return { name, size: st.size, createdAt: st.mtime.toISOString() };
-    })
-    .sort((a, b) => b.name.localeCompare(a.name)); // il nome contiene data e ora
-}
-
-/** Percorso di un backup automatico, solo se il nome è valido ed esiste. */
-export function backupFilePath(name) {
-  if (!FILE_RE.test(name || '')) return null;
-  const file = path.join(backupDir(), name);
-  return fs.existsSync(file) ? file : null;
-}
+/* ---------------- Servizio ---------------- */
 
 /**
- * Crea un backup in data/backups, tiene gli ultimi BACKUP_KEEP e lo copia sulle destinazioni esterne.
- * Se non riesce lo segnala tra gli avvisi. `force` manda anche l'email non ancora prevista.
+ * Backup di questa installazione: creazione, ripristino, backup automatici giornalieri in
+ * <cartella dati>/backups con copia esterna. `config` dà la cartella dei dati, la passphrase e quanti tenerne.
  */
-export async function runAutoBackup({ now = new Date(), force = false } = {}) {
-  if (!listServers().length) return null;
-  let name;
-  let content;
-  try {
-    fs.mkdirSync(backupDir(), { recursive: true, mode: 0o700 });
-    name = backupFileName(now);
-    content = await createBackup(config.backup.passphrase, { now });
-    const tmp = path.join(backupDir(), `.${name}.tmp`);
-    fs.writeFileSync(tmp, content, { mode: 0o600 });
-    fs.renameSync(tmp, path.join(backupDir(), name));
-    for (const old of listBackupFiles().slice(config.backup.keep))
-      fs.rmSync(path.join(backupDir(), old.name));
-  } catch (err) {
-    setSystemIssue('auto-backup', {
-      severity: 'critical',
-      message: `Backup automatico non riuscito: ${err.message}`,
-    });
-    throw err;
-  }
-  setSystemIssue('auto-backup', null);
-  log.info(`Backup automatico creato: ${name}`);
-  const offsite = await copyOffsite({ name, content, now, force, isBackupFile: (n) => FILE_RE.test(n) });
-  return { name, offsite };
-}
+export function createBackups({ config, servers, notifySettings, offsite, systemIssues, poller, lifecycle }) {
+  const backupDir = () => path.join(config.dataDir, 'backups');
 
-export function autoBackupStatus() {
-  const problems = config.backup.passphrase ? passphraseProblems(config.backup.passphrase) : [];
-  return {
-    enabled: Boolean(config.backup.passphrase) && !problems.length,
-    problems,
-    keep: config.backup.keep,
-  };
-}
-
-/** Un backup al giorno (controllo ogni ora). Restituisce la funzione di arresto. */
-export function startAutoBackup() {
-  const status = autoBackupStatus();
-  if (!config.backup.passphrase) {
-    log.info('Backup automatici disattivati (BACKUP_PASSPHRASE non impostata)');
-    return () => {};
-  }
-  if (!status.enabled) {
-    log.warn(
-      `Backup automatici disattivati: BACKUP_PASSPHRASE troppo debole (servono ${status.problems.join(', ')})`,
+  /** Crea il contenuto del file di backup con i dati attuali. */
+  function createBackup(passphrase, { env = process.env, now = new Date() } = {}) {
+    return sealBackup(
+      {
+        createdAt: now.toISOString(),
+        servers: servers.exportServers(),
+        notifications: notifySettings.getSettings(),
+        offsite: offsite.exportOffsite(),
+        env: envForBackup(env),
+      },
+      passphrase,
     );
-    return () => {};
   }
-  const tick = () => {
-    const last = listBackupFiles()[0];
-    if (last && Date.now() - new Date(last.createdAt).getTime() < DAY) return;
-    runAutoBackup().catch((err) => log.error('[backup]', err.message));
-  };
-  const first = setTimeout(tick, 60 * 1000);
-  const timer = setInterval(tick, 60 * 60 * 1000);
-  first.unref();
-  timer.unref();
-  return () => {
-    clearTimeout(first);
-    clearInterval(timer);
+
+  /** Applica sedi, notifiche e copia esterna del backup. Tutto viene controllato prima di cambiare qualcosa. */
+  function applyBackup(backup) {
+    try {
+      const notifications = backup.notifications ? validateImportedSettings(backup.notifications) : null;
+      const copies = backup.offsite
+        ? validateImportedOffsite(backup.offsite, {
+            emailConfigured: emailReady(notifications?.email || {}),
+          })
+        : null;
+      const count = servers.replaceServers(backup.servers);
+      if (notifications) notifySettings.saveSettings(notifications);
+      if (copies) offsite.saveOffsite(copies);
+      return count;
+    } catch (err) {
+      throw new BackupError(`Backup non valido: ${err.message}`, { cause: err });
+    }
+  }
+
+  /** Ripristino dal pannello: applica il backup e ricomincia i controlli. */
+  function restoreServers(backup) {
+    const before = servers.listServers().map((s) => s.id);
+    const count = applyBackup(backup);
+    lifecycle.afterServersReplaced(
+      before,
+      backup.servers.map((s) => s.id),
+    );
+    poller.pollAll();
+    return count;
+  }
+
+  function listBackupFiles() {
+    let names;
+    try {
+      names = fs.readdirSync(backupDir());
+    } catch {
+      return [];
+    }
+    return names
+      .filter((n) => FILE_RE.test(n))
+      .map((name) => {
+        const st = fs.statSync(path.join(backupDir(), name));
+        return { name, size: st.size, createdAt: st.mtime.toISOString() };
+      })
+      .sort((a, b) => b.name.localeCompare(a.name)); // il nome contiene data e ora
+  }
+
+  /** Percorso di un backup automatico, solo se il nome è valido ed esiste. */
+  function backupFilePath(name) {
+    if (!FILE_RE.test(name || '')) return null;
+    const file = path.join(backupDir(), name);
+    return fs.existsSync(file) ? file : null;
+  }
+
+  /**
+   * Crea un backup in data/backups, tiene gli ultimi BACKUP_KEEP e lo copia sulle destinazioni esterne.
+   * Se non riesce lo segnala tra gli avvisi. `force` manda anche l'email non ancora prevista.
+   */
+  async function runAutoBackup({ now = new Date(), force = false } = {}) {
+    if (!servers.listServers().length) return null;
+    let name;
+    let content;
+    try {
+      fs.mkdirSync(backupDir(), { recursive: true, mode: 0o700 });
+      name = backupFileName(now);
+      content = await createBackup(config.backup.passphrase, { now });
+      const tmp = path.join(backupDir(), `.${name}.tmp`);
+      fs.writeFileSync(tmp, content, { mode: 0o600 });
+      fs.renameSync(tmp, path.join(backupDir(), name));
+      for (const old of listBackupFiles().slice(config.backup.keep))
+        fs.rmSync(path.join(backupDir(), old.name));
+    } catch (err) {
+      systemIssues.setSystemIssue('auto-backup', {
+        severity: 'critical',
+        message: `Backup automatico non riuscito: ${err.message}`,
+      });
+      throw err;
+    }
+    systemIssues.setSystemIssue('auto-backup', null);
+    log.info(`Backup automatico creato: ${name}`);
+    const copies = await offsite.copyOffsite({
+      name,
+      content,
+      now,
+      force,
+      isBackupFile: (n) => FILE_RE.test(n),
+    });
+    return { name, offsite: copies };
+  }
+
+  function autoBackupStatus() {
+    const problems = config.backup.passphrase ? passphraseProblems(config.backup.passphrase) : [];
+    return {
+      enabled: Boolean(config.backup.passphrase) && !problems.length,
+      problems,
+      keep: config.backup.keep,
+    };
+  }
+
+  /** Un backup al giorno (controllo ogni ora). Restituisce la funzione di arresto. */
+  function start() {
+    const status = autoBackupStatus();
+    if (!config.backup.passphrase) {
+      log.info('Backup automatici disattivati (BACKUP_PASSPHRASE non impostata)');
+      return () => {};
+    }
+    if (!status.enabled) {
+      log.warn(
+        `Backup automatici disattivati: BACKUP_PASSPHRASE troppo debole (servono ${status.problems.join(', ')})`,
+      );
+      return () => {};
+    }
+    const tick = () => {
+      const last = listBackupFiles()[0];
+      if (last && Date.now() - new Date(last.createdAt).getTime() < DAY) return;
+      runAutoBackup().catch((err) => log.error('[backup]', err.message));
+    };
+    const first = setTimeout(tick, 60 * 1000);
+    const timer = setInterval(tick, 60 * 60 * 1000);
+    first.unref();
+    timer.unref();
+    return () => {
+      clearTimeout(first);
+      clearInterval(timer);
+    };
+  }
+
+  return {
+    createBackup,
+    applyBackup,
+    restoreServers,
+    listBackupFiles,
+    backupFilePath,
+    runAutoBackup,
+    autoBackupStatus,
+    start,
+    backupDir,
   };
 }

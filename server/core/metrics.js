@@ -1,8 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { config } from '../config.js';
 import { writeJsonAtomic } from '../lib/files.js';
-import { readJsonStrict, onFlush } from '../lib/store.js';
+import { readJsonStrict } from '../lib/store.js';
 import { log } from '../lib/log.js';
 
 /**
@@ -19,35 +18,6 @@ const HOURLY_DAYS = 14;
 const DAILY_DAYS = 400;
 const SAVE_EVERY_MS = 10 * 60 * 1000;
 const UUID_RE = /^[0-9a-f-]{36}$/;
-
-const cache = new Map(); // serverId -> { series, savedAt, dirty }
-const dir = () => path.join(config.dataDir, 'metrics');
-const file = (id) => path.join(dir(), `${id}.json`);
-
-/**
- * Storico di un server. Un file danneggiato non blocca ProxPulse: viene messo da parte
- * (<id>.json.corrupt) e lo storico di quel server riparte da zero.
- */
-function read(id) {
-  try {
-    return readJsonStrict(file(id))?.series || {};
-  } catch (err) {
-    log.warn(`[metriche] ${err.message}: storico di ${id} azzerato, copia in ${id}.json.corrupt`);
-    fs.renameSync(file(id), `${file(id)}.corrupt`);
-    return {};
-  }
-}
-
-function load(id) {
-  if (!cache.has(id)) cache.set(id, { series: read(id), savedAt: 0, dirty: false });
-  return cache.get(id);
-}
-
-function persist(id, entry, now) {
-  writeJsonAtomic(file(id), { v: 1, series: entry.series });
-  entry.savedAt = now;
-  entry.dirty = false;
-}
 
 /** Valori da registrare per uno snapshot: storage, pool ZFS, usura SSD. */
 export function samplesFrom(snap) {
@@ -88,25 +58,6 @@ export function samplesFrom(snap) {
     });
   }
   return out;
-}
-
-/** Aggiunge i valori attuali (un punto per ora: nella stessa ora vince l'ultimo). */
-export function record(serverId, snap, now = Date.now()) {
-  if (!UUID_RE.test(serverId) || !snap.reachable) return;
-  const entry = load(serverId);
-  const hour = Math.floor(now / HOUR) * HOUR;
-  for (const s of samplesFrom(snap)) {
-    const series = (entry.series[s.key] ??= { kind: s.kind, hourly: [], daily: [] });
-    Object.assign(series, { label: s.label, name: s.name, node: s.node });
-    const point = [hour, ...s.value];
-    const lastHour = series.hourly.at(-1)?.[0] ?? 0;
-    if (hour < lastHour) continue; // orologio tornato indietro: niente punti fuori ordine
-    if (lastHour === hour) series.hourly[series.hourly.length - 1] = point;
-    else series.hourly.push(point);
-    compact(series, now);
-    entry.dirty = true;
-  }
-  if (entry.dirty && now - entry.savedAt >= SAVE_EVERY_MS) persist(serverId, entry, now);
 }
 
 /** Sposta nei giornalieri i punti orari più vecchi di 14 giorni e scarta quelli oltre ~13 mesi. */
@@ -170,83 +121,137 @@ export function forecast(series, now = Date.now()) {
   };
 }
 
-/**
- * Storage e pool che si riempiranno: per ogni serie di spazio con una crescita chiara.
- * `alert` = entro FORECAST_DAYS giorni e ancora sotto la soglia di "attenzione" (sopra c'è già l'avviso).
- */
-export function spaceForecasts(serverId, now = Date.now()) {
-  if (!UUID_RE.test(serverId)) return [];
-  const t = config.thresholds;
-  const out = [];
-  for (const [key, series] of Object.entries(load(serverId).series)) {
-    if (series.kind !== 'space' || series.hourly.at(-1)?.[0] < now - 2 * HOUR) continue;
-    const f = forecast(series, now);
-    if (!f || f.daysToFull === null || f.daysToFull > 365) continue;
-    const pct = (f.used / f.total) * 100;
-    out.push({
-      key,
-      label: series.label,
-      name: series.name,
-      node: series.node,
-      pct: Math.round(pct),
-      daysToFull: f.daysToFull,
-      perDay: f.perDay,
-      alert: f.daysToFull <= t.forecastDays && f.r2 >= 0.6 && pct < t.storageWarn,
-    });
+/** Storico dei server nella cartella `dir` (data/metrics); `thresholds` per gli avvisi di riempimento. */
+export function createMetrics({ dir, thresholds }) {
+  const cache = new Map(); // serverId -> { series, savedAt, dirty }
+  const file = (id) => path.join(dir, `${id}.json`);
+
+  /**
+   * Storico di un server. Un file danneggiato non blocca ProxPulse: viene messo da parte
+   * (<id>.json.corrupt) e lo storico di quel server riparte da zero.
+   */
+  function read(id) {
+    try {
+      return readJsonStrict(file(id))?.series || {};
+    } catch (err) {
+      log.warn(`[metriche] ${err.message}: storico di ${id} azzerato, copia in ${id}.json.corrupt`);
+      fs.renameSync(file(id), `${file(id)}.corrupt`);
+      return {};
+    }
   }
-  return out.sort((a, b) => a.daysToFull - b.daysToFull);
-}
 
-/**
- * Serie per i grafici. range "14d": punti orari; "1y": punti giornalieri (anche dagli orari recenti).
- * Spazio in percentuale, con usato e totale per il dettaglio.
- */
-export function getMetrics(serverId, range = '14d', now = Date.now()) {
-  if (!UUID_RE.test(serverId)) return [];
-  const out = [];
-  for (const [key, series] of Object.entries(load(serverId).series)) {
-    let pts;
-    if (range === '1y') {
-      const byDay = new Map(series.daily.map((p) => [p[0], p]));
-      for (const p of series.hourly)
-        byDay.set(Math.floor(p[0] / DAY) * DAY, [Math.floor(p[0] / DAY) * DAY, ...p.slice(1)]);
-      pts = [...byDay.values()].filter((p) => p[0] >= now - 365 * DAY).sort((a, b) => a[0] - b[0]);
-    } else pts = series.hourly.filter((p) => p[0] >= now - HOURLY_DAYS * DAY);
-    if (!pts.length) continue;
-    out.push({
-      key,
-      kind: series.kind,
-      label: series.label,
-      node: series.node,
-      points:
-        series.kind === 'space'
-          ? pts.map(([t, used, total]) => [t, Number(((used / total) * 100).toFixed(2)), used, total])
-          : pts.map(([t, wear]) => [t, wear]),
-      forecast: forecast(series, now),
-    });
+  function load(id) {
+    if (!cache.has(id)) cache.set(id, { series: read(id), savedAt: 0, dirty: false });
+    return cache.get(id);
   }
-  const order = { space: 0, wear: 1 };
-  return out.sort((a, b) => order[a.kind] - order[b.kind] || a.label.localeCompare(b.label));
-}
 
-/** Scrive su disco le serie non ancora salvate (all'arresto, con gli altri dati). */
-export function flushMetrics(now = Date.now()) {
-  for (const [id, entry] of cache) if (entry.dirty) persist(id, entry, now);
-}
-onFlush(() => flushMetrics());
+  function persist(id, entry, now) {
+    writeJsonAtomic(file(id), { v: 1, series: entry.series });
+    entry.savedAt = now;
+    entry.dirty = false;
+  }
 
-/** Sede eliminata: via anche il suo storico. */
-export function forgetMetrics(serverId) {
-  cache.delete(serverId);
-  if (UUID_RE.test(serverId)) fs.rmSync(file(serverId), { force: true });
-}
+  /** Aggiunge i valori attuali (un punto per ora: nella stessa ora vince l'ultimo). */
+  function record(serverId, snap, now = Date.now()) {
+    if (!UUID_RE.test(serverId) || !snap.reachable) return;
+    const entry = load(serverId);
+    const hour = Math.floor(now / HOUR) * HOUR;
+    for (const s of samplesFrom(snap)) {
+      const series = (entry.series[s.key] ??= { kind: s.kind, hourly: [], daily: [] });
+      Object.assign(series, { label: s.label, name: s.name, node: s.node });
+      const point = [hour, ...s.value];
+      const lastHour = series.hourly.at(-1)?.[0] ?? 0;
+      if (hour < lastHour) continue; // orologio tornato indietro: niente punti fuori ordine
+      if (lastHour === hour) series.hourly[series.hourly.length - 1] = point;
+      else series.hourly.push(point);
+      compact(series, now);
+      entry.dirty = true;
+    }
+    if (entry.dirty && now - entry.savedAt >= SAVE_EVERY_MS) persist(serverId, entry, now);
+  }
 
-/** Solo per la demo e i test: sostituisce lo storico di una serie. */
-export function _setSeries(serverId, key, series) {
-  load(serverId).series[key] = series;
-  load(serverId).dirty = true;
-}
+  /**
+   * Storage e pool che si riempiranno: per ogni serie di spazio con una crescita chiara.
+   * `alert` = entro FORECAST_DAYS giorni e ancora sotto la soglia di "attenzione" (sopra c'è già l'avviso).
+   */
+  function spaceForecasts(serverId, now = Date.now()) {
+    if (!UUID_RE.test(serverId)) return [];
+    const t = thresholds;
+    const out = [];
+    for (const [key, series] of Object.entries(load(serverId).series)) {
+      if (series.kind !== 'space' || series.hourly.at(-1)?.[0] < now - 2 * HOUR) continue;
+      const f = forecast(series, now);
+      if (!f || f.daysToFull === null || f.daysToFull > 365) continue;
+      const pct = (f.used / f.total) * 100;
+      out.push({
+        key,
+        label: series.label,
+        name: series.name,
+        node: series.node,
+        pct: Math.round(pct),
+        daysToFull: f.daysToFull,
+        perDay: f.perDay,
+        alert: f.daysToFull <= t.forecastDays && f.r2 >= 0.6 && pct < t.storageWarn,
+      });
+    }
+    return out.sort((a, b) => a.daysToFull - b.daysToFull);
+  }
 
-export function _resetForTests() {
-  cache.clear();
+  /**
+   * Serie per i grafici. range "14d": punti orari; "1y": punti giornalieri (anche dagli orari recenti).
+   * Spazio in percentuale, con usato e totale per il dettaglio.
+   */
+  function getMetrics(serverId, range = '14d', now = Date.now()) {
+    if (!UUID_RE.test(serverId)) return [];
+    const out = [];
+    for (const [key, series] of Object.entries(load(serverId).series)) {
+      let pts;
+      if (range === '1y') {
+        const byDay = new Map(series.daily.map((p) => [p[0], p]));
+        for (const p of series.hourly)
+          byDay.set(Math.floor(p[0] / DAY) * DAY, [Math.floor(p[0] / DAY) * DAY, ...p.slice(1)]);
+        pts = [...byDay.values()].filter((p) => p[0] >= now - 365 * DAY).sort((a, b) => a[0] - b[0]);
+      } else pts = series.hourly.filter((p) => p[0] >= now - HOURLY_DAYS * DAY);
+      if (!pts.length) continue;
+      out.push({
+        key,
+        kind: series.kind,
+        label: series.label,
+        node: series.node,
+        points:
+          series.kind === 'space'
+            ? pts.map(([t, used, total]) => [t, Number(((used / total) * 100).toFixed(2)), used, total])
+            : pts.map(([t, wear]) => [t, wear]),
+        forecast: forecast(series, now),
+      });
+    }
+    const order = { space: 0, wear: 1 };
+    return out.sort((a, b) => order[a.kind] - order[b.kind] || a.label.localeCompare(b.label));
+  }
+
+  /** Scrive su disco le serie non ancora salvate (all'arresto, con gli altri dati). */
+  function flushMetrics(now = Date.now()) {
+    for (const [id, entry] of cache) if (entry.dirty) persist(id, entry, now);
+  }
+
+  /** Sede eliminata: via anche il suo storico. */
+  function forgetMetrics(serverId) {
+    cache.delete(serverId);
+    if (UUID_RE.test(serverId)) fs.rmSync(file(serverId), { force: true });
+  }
+
+  /** Sostituisce lo storico di una serie (storico simulato della demo, test). */
+  function setSeries(serverId, key, series) {
+    load(serverId).series[key] = series;
+    load(serverId).dirty = true;
+  }
+
+  return {
+    record,
+    spaceForecasts,
+    getMetrics,
+    flushMetrics,
+    forgetMetrics,
+    setSeries,
+  };
 }

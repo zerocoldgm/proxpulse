@@ -1,20 +1,20 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { PVE_API, PBS_API } from './fixtures/proxmox-api.js';
 
-// Configurazione prima di importare l'app (config legge l'ambiente all'import)
+// Come in produzione (cookie sicuri): config legge l'ambiente quando viene importato
 const PASSWORD = 'Test-Password-Robusta-2026!';
-process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'pp-app-'));
-process.env.ADMIN_PASSWORD = PASSWORD;
 process.env.NODE_ENV = 'production';
 
 const { createAuth } = await import('./security/auth.js');
 const { createApp } = await import('./app.js');
 const { config } = await import('./config.js');
+const { testServices } = await import('./testing/services.js');
+
+const services = testServices();
 
 let server;
 let base;
@@ -38,8 +38,8 @@ function agentReport(node, product, api) {
 }
 
 before(async () => {
-  const auth = await createAuth({ ...config.auth, production: true, disabled: false });
-  server = createApp({ auth }).listen(0, '127.0.0.1');
+  const auth = await createAuth({ ...config.auth, password: PASSWORD, production: true, disabled: false });
+  server = createApp({ auth, services }).listen(0, '127.0.0.1');
   await new Promise((r) => server.once('listening', r));
   base = `http://127.0.0.1:${server.address().port}`;
 });
@@ -211,7 +211,7 @@ test('segreti mai restituiti dalle API', async () => {
   const text = await (await req('/api/servers')).text();
   assert.ok(!text.includes('SEGRETO-123'));
   assert.ok(!/agentToken|tokenSecretEnc/.test(text));
-  const onDisk = fs.readFileSync(path.join(process.env.DATA_DIR, 'servers.json'), 'utf8');
+  const onDisk = fs.readFileSync(path.join(services.config.dataDir, 'servers.json'), 'utf8');
   assert.ok(!onDisk.includes('SEGRETO-123'));
 });
 

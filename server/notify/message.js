@@ -1,4 +1,3 @@
-import { config } from '../config.js';
 import { bySeverity } from '../../shared/severity.js';
 
 /** Testo delle notifiche: oggetto breve e un blocco per ogni evento, dal più grave. */
@@ -47,12 +46,12 @@ function subjectFor(events) {
   return `${icon(worst.severity)} ProxPulse: ${what} · ${where}`;
 }
 
-export function buildMessage(events, now = Date.now()) {
+export function buildMessage(events, now = Date.now(), publicUrl = '') {
   const sorted = [...events].sort((a, b) => KIND_ORDER[a.kind] - KIND_ORDER[b.kind] || bySeverity(a, b));
   const text = (e) =>
     e.kind === 'resolved' && e.id === 'offline' ? 'Di nuovo online: i dati arrivano regolarmente' : e.message;
   const blocks = sorted.map((e) => [headline(e), text(e), details(e, now)].join('\n'));
-  if (config.publicUrl) blocks.push(`Apri ProxPulse: ${config.publicUrl}/alerts`);
+  if (publicUrl) blocks.push(`Apri ProxPulse: ${publicUrl}/alerts`);
   return {
     subject: subjectFor(sorted).slice(0, 200),
     text: blocks.join('\n\n'),

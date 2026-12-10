@@ -1,6 +1,3 @@
-import { encrypt, decrypt } from '../security/crypto.js';
-import { defineDocument } from '../lib/store.js';
-
 /**
  * Impostazioni delle notifiche (data/notifications.json), modificabili dal pannello.
  * Password SMTP e token Telegram sono salvati cifrati e non tornano mai al browser.
@@ -20,10 +17,6 @@ const DEFAULTS_WITH_SECRETS = {
   telegram: { ...DEFAULTS.telegram, token: '' },
 };
 export const CHANNELS = ['email', 'telegram', 'webhook'];
-
-const doc = defineDocument({ file: 'notifications.json', initial: () => ({}) });
-const load = () => doc.get();
-const save = (next) => doc.set(next);
 
 /* ---------------- Validazione ---------------- */
 
@@ -94,7 +87,7 @@ const VALIDATORS = { email: validateEmail, telegram: validateTelegram, webhook: 
  * Valida le impostazioni inviate dal pannello. I segreti (password SMTP, token Telegram)
  * vuoti restano quelli salvati; `clear*: true` li cancella.
  */
-export function validateSettings(input, current = getSettings()) {
+export function validateSettings(input, current) {
   const src = input && typeof input === 'object' ? input : {};
   const errors = [];
   const out = {};
@@ -116,49 +109,66 @@ export function validateSettings(input, current = getSettings()) {
   return { errors, value: out };
 }
 
-/* ---------------- Lettura e scrittura ---------------- */
-
-/** Impostazioni complete con i segreti in chiaro: solo per l'invio delle notifiche. */
-export function getSettings() {
-  const raw = load();
-  const out = {};
-  for (const ch of [...CHANNELS, 'rules', 'heartbeat']) out[ch] = { ...DEFAULTS[ch], ...raw[ch] };
-  for (const [ch, secret] of Object.entries(SECRETS)) {
-    const enc = out[ch][`${secret}Enc`];
-    delete out[ch][`${secret}Enc`];
-    out[ch][secret] = enc ? decrypt(enc) : '';
-  }
-  return out;
-}
-
-/** Versione per il browser: al posto dei segreti solo "impostato sì/no". */
-export function getPublicSettings() {
-  const s = getSettings();
-  for (const [ch, secret] of Object.entries(SECRETS)) {
-    s[ch].hasSecret = Boolean(s[ch][secret]);
-    delete s[ch][secret];
-  }
-  return s;
-}
-
-export function saveSettings(value) {
-  const next = structuredClone(value);
-  for (const [ch, secret] of Object.entries(SECRETS)) {
-    if (next[ch][secret]) next[ch][`${secret}Enc`] = encrypt(next[ch][secret]);
-    delete next[ch][secret];
-  }
-  save(next);
-}
-
-export const reminderHours = () => getSettings().rules.reminderHours;
-
 /* ---------------- Backup ---------------- */
-
-export const exportSettings = () => getSettings();
 
 /** Valida le impostazioni arrivate da un backup (non le salva). */
 export function validateImportedSettings(input) {
   const { errors, value } = validateSettings(input, structuredClone(DEFAULTS_WITH_SECRETS));
   if (errors.length) throw new Error(`notifiche: ${errors.join(', ')}`);
   return value;
+}
+
+/** Impostazioni delle notifiche salvate in notifications.json, segreti cifrati da `crypto`. */
+export function createNotifySettings({ store, crypto }) {
+  const { encrypt, decrypt } = crypto;
+  const doc = store.document({ file: 'notifications.json', initial: () => ({}) });
+  const load = () => doc.get();
+  const save = (next) => doc.set(next);
+
+  /* ---------------- Lettura e scrittura ---------------- */
+
+  /** Impostazioni complete con i segreti in chiaro: solo per l'invio delle notifiche. */
+  function getSettings() {
+    const raw = load();
+    const out = {};
+    for (const ch of [...CHANNELS, 'rules', 'heartbeat']) out[ch] = { ...DEFAULTS[ch], ...raw[ch] };
+    for (const [ch, secret] of Object.entries(SECRETS)) {
+      const enc = out[ch][`${secret}Enc`];
+      delete out[ch][`${secret}Enc`];
+      out[ch][secret] = enc ? decrypt(enc) : '';
+    }
+    return out;
+  }
+
+  /** Versione per il browser: al posto dei segreti solo "impostato sì/no". */
+  function getPublicSettings() {
+    const s = getSettings();
+    for (const [ch, secret] of Object.entries(SECRETS)) {
+      s[ch].hasSecret = Boolean(s[ch][secret]);
+      delete s[ch][secret];
+    }
+    return s;
+  }
+
+  function saveSettings(value) {
+    const next = structuredClone(value);
+    for (const [ch, secret] of Object.entries(SECRETS)) {
+      if (next[ch][secret]) next[ch][`${secret}Enc`] = encrypt(next[ch][secret]);
+      delete next[ch][secret];
+    }
+    save(next);
+  }
+
+  const reminderHours = () => getSettings().rules.reminderHours;
+
+  /** Valida le impostazioni dal pannello rispetto a quelle salvate. */
+  const validate = (input) => validateSettings(input, getSettings());
+
+  return {
+    getSettings,
+    getPublicSettings,
+    saveSettings,
+    reminderHours,
+    validate,
+  };
 }

@@ -1,17 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
-
-process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'pp-sites-'));
-process.env.APP_SECRET = 'e'.repeat(64);
-
-const servers = await import('./servers.js');
-const alerts = await import('./alerts.js');
-const reports = await import('../agent/reports.js');
-const { fullName } = await import('../../shared/servers.js');
-const { parseAgentReport } = await import('../agent/report.js');
+import { testServices } from '../testing/services.js';
+import { validateServer } from './servers.js';
+import { fullName } from '../../shared/servers.js';
+import { parseAgentReport } from '../agent/report.js';
 
 const report = (node, product, nodes) =>
   parseAgentReport(
@@ -20,8 +12,9 @@ const report = (node, product, nodes) =>
   );
 
 test('sedi: più server nella stessa sede, nome normalizzato, rinomina e backup', () => {
+  const { servers } = testServices();
   const add = (name, site, type = 'pve') => {
-    const { errors, value } = servers.validateServer({ name, site, type, mode: 'agent' });
+    const { errors, value } = validateServer({ name, site, type, mode: 'agent' });
     assert.deepEqual(errors, []);
     return servers.createServer(value);
   };
@@ -36,13 +29,10 @@ test('sedi: più server nella stessa sede, nome normalizzato, rinomina e backup'
   assert.equal(fullName(loose), 'Vecchio server');
 
   // modifica senza il campo sede: resta dov'era; con il campo vuoto: esce dalla sede
-  const keep = servers.validateServer({ name: 'Cluster 1' }, cluster).value;
+  const keep = validateServer({ name: 'Cluster 1' }, cluster).value;
   assert.equal(servers.updateServer(cluster.id, keep).site, 'Milano');
-  assert.equal(
-    servers.updateServer(roma.id, servers.validateServer({ site: '' }, roma).value).site,
-    undefined,
-  );
-  servers.updateServer(roma.id, servers.validateServer({ site: 'Roma' }, roma).value);
+  assert.equal(servers.updateServer(roma.id, validateServer({ site: '' }, roma).value).site, undefined);
+  servers.updateServer(roma.id, validateServer({ site: 'Roma' }, roma).value);
 
   assert.equal(servers.renameSite('Milano', 'Milano Centro'), 2);
   assert.deepEqual(
@@ -66,7 +56,7 @@ test('sedi: più server nella stessa sede, nome normalizzato, rinomina e backup'
 });
 
 test('avvisi e notifiche usano il nome completo "Sede · Server"', () => {
-  alerts._resetForTests({ clear: true });
+  const { alerts } = testServices();
   const issue = { severity: 'critical', category: 'disk', message: 'Disco guasto', node: 'pve1' };
   const [open] = alerts.trackIssues({ id: 's1', name: 'Milano · Cluster' }, [issue]);
   assert.equal(open.server, 'Milano · Cluster');
@@ -76,7 +66,7 @@ test('avvisi e notifiche usano il nome completo "Sede · Server"', () => {
 });
 
 test('comando usato sul server sbagliato: dati rifiutati invece di mescolarli', () => {
-  reports._resetForTests();
+  const { reports } = testServices();
   // cluster: i nodi dello stesso cluster sono accettati
   reports.storeReport('c1', report('pve1', 'pve', ['pve1', 'pve2']));
   assert.equal(reports.reportConflict('c1', report('pve2', 'pve', ['pve1', 'pve2'])), null);

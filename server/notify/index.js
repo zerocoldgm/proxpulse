@@ -1,5 +1,4 @@
-import { getSettings, CHANNELS } from './settings.js';
-import { SENDERS } from './channels.js';
+import { CHANNELS } from './settings.js';
 import { buildMessage } from './message.js';
 import { log } from '../lib/log.js';
 
@@ -10,15 +9,8 @@ import { log } from '../lib/log.js';
  */
 const RETRY_MS = [30 * 1000, 2 * 60 * 1000];
 const LOG_MAX = 50;
-const deliveries = [];
-let retryDelays = RETRY_MS;
 
 export const CHANNEL_LABEL = { email: 'Email', telegram: 'Telegram', webhook: 'Webhook' };
-
-function record(entry) {
-  deliveries.unshift({ at: new Date().toISOString(), ...entry });
-  deliveries.length = Math.min(deliveries.length, LOG_MAX);
-}
 
 /** Eventi da notificare secondo le regole scelte nel pannello (mai quelli delle sedi in manutenzione). */
 export function selectEvents(events, rules) {
@@ -28,48 +20,61 @@ export function selectEvents(events, rules) {
   );
 }
 
-function deliver(channel, cfg, msg, attempt = 0) {
-  return SENDERS[channel](cfg, msg).then(
-    () => record({ channel, ok: true, subject: msg.subject, attempt: attempt + 1 }),
-    (err) => {
-      const retryIn = retryDelays[attempt];
-      record({ channel, ok: false, subject: msg.subject, attempt: attempt + 1, error: err.message, retryIn });
-      log.warn(`[notifiche] ${CHANNEL_LABEL[channel]}: invio fallito (${err.message})`);
-      if (retryIn !== undefined) setTimeout(() => deliver(channel, cfg, msg, attempt + 1), retryIn).unref();
-    },
-  );
-}
+/**
+ * Servizio di invio. `retryDelays` cambia solo nei test; `publicUrl` finisce nel testo come link al pannello.
+ */
+export function createNotifier({ notifySettings, channels, publicUrl = '', retryDelays = RETRY_MS }) {
+  const deliveries = [];
 
-export async function notify(events) {
-  if (!events.length) return;
-  const settings = getSettings();
-  const selected = selectEvents(events, settings.rules);
-  const channels = CHANNELS.filter((ch) => settings[ch].enabled);
-  if (!selected.length || !channels.length) return;
-  const msg = buildMessage(selected);
-  await Promise.all(channels.map((ch) => deliver(ch, settings[ch], msg)));
-}
-
-/** Messaggio di prova su un canale, con la configurazione indicata. Lancia l'errore se fallisce. */
-export async function sendTest(channel, cfg) {
-  const msg = {
-    subject: '✅ ProxPulse: notifica di prova',
-    text: `Se leggi questo messaggio, le notifiche via ${CHANNEL_LABEL[channel]} funzionano.\nRiceverai un avviso quando una sede va offline, un disco si guasta o un RAID si degrada.`,
-    events: [],
-  };
-  try {
-    await SENDERS[channel](cfg, msg);
-    record({ channel, ok: true, subject: msg.subject, attempt: 1, test: true });
-  } catch (err) {
-    record({ channel, ok: false, subject: msg.subject, attempt: 1, test: true, error: err.message });
-    throw err;
+  function record(entry) {
+    deliveries.unshift({ at: new Date().toISOString(), ...entry });
+    deliveries.length = Math.min(deliveries.length, LOG_MAX);
   }
-}
 
-export const getDeliveries = () => deliveries;
+  function deliver(channel, cfg, msg, attempt = 0) {
+    return channels.senders[channel](cfg, msg).then(
+      () => record({ channel, ok: true, subject: msg.subject, attempt: attempt + 1 }),
+      (err) => {
+        const retryIn = retryDelays[attempt];
+        record({
+          channel,
+          ok: false,
+          subject: msg.subject,
+          attempt: attempt + 1,
+          error: err.message,
+          retryIn,
+        });
+        log.warn(`[notifiche] ${CHANNEL_LABEL[channel]}: invio fallito (${err.message})`);
+        if (retryIn !== undefined) setTimeout(() => deliver(channel, cfg, msg, attempt + 1), retryIn).unref();
+      },
+    );
+  }
 
-/** Solo per i test. */
-export function _setRetryDelaysForTests(delays) {
-  retryDelays = delays;
-  deliveries.length = 0;
+  async function notify(events) {
+    if (!events.length) return;
+    const settings = notifySettings.getSettings();
+    const selected = selectEvents(events, settings.rules);
+    const active = CHANNELS.filter((ch) => settings[ch].enabled);
+    if (!selected.length || !active.length) return;
+    const msg = buildMessage(selected, Date.now(), publicUrl);
+    await Promise.all(active.map((ch) => deliver(ch, settings[ch], msg)));
+  }
+
+  /** Messaggio di prova su un canale, con la configurazione indicata. Lancia l'errore se fallisce. */
+  async function sendTest(channel, cfg) {
+    const msg = {
+      subject: '✅ ProxPulse: notifica di prova',
+      text: `Se leggi questo messaggio, le notifiche via ${CHANNEL_LABEL[channel]} funzionano.\nRiceverai un avviso quando una sede va offline, un disco si guasta o un RAID si degrada.`,
+      events: [],
+    };
+    try {
+      await channels.senders[channel](cfg, msg);
+      record({ channel, ok: true, subject: msg.subject, attempt: 1, test: true });
+    } catch (err) {
+      record({ channel, ok: false, subject: msg.subject, attempt: 1, test: true, error: err.message });
+      throw err;
+    }
+  }
+
+  return { notify, sendTest, getDeliveries: () => deliveries };
 }

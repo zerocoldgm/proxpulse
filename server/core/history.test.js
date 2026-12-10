@@ -4,16 +4,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'pp-history-'));
-process.env.APP_SECRET = 'e'.repeat(64);
-
-const { config } = await import('../config.js');
-const { evaluate } = await import('./health.js');
-const alerts = await import('./alerts.js');
-const metrics = await import('./metrics.js');
-const { collectPveBackups, collectPbsBackups } = await import('../collectors/backups.js');
-const { parseAgentReport } = await import('../agent/report.js');
-const { createReportApi } = await import('../agent/transport.js');
+import { config } from '../config.js';
+import { evaluate } from './health.js';
+import { createMetrics } from './metrics.js';
+import { testServices } from '../testing/services.js';
+import { collectPveBackups, collectPbsBackups } from '../collectors/backups.js';
+import { parseAgentReport } from '../agent/report.js';
+import { createReportApi } from '../agent/transport.js';
 
 const HOUR = 3600 * 1000;
 const DAY = 24 * HOUR;
@@ -136,7 +133,7 @@ test('backup PBS: avviso se un datastore non riceve nuovi backup', async () => {
 });
 
 test('avvisi: un problema che peggiora viene notificato di nuovo, senza falso "risolto"', () => {
-  alerts._resetForTests({ clear: true });
+  const { alerts } = testServices();
   const site = { id: 's1', name: 'Sede' };
   const issue = (severity) => ({ severity, category: 'backup', id: 'bk-old|102', message: 'VM 102 vecchio' });
   assert.equal(alerts.trackIssues(site, [issue('warning')]).length, 1);
@@ -150,6 +147,12 @@ test('avvisi: un problema che peggiora viene notificato di nuovo, senza falso "r
 
 /* ---------------- Storico e previsioni ---------------- */
 
+/** Storico in una cartella nuova; `forecastDays` cambia solo per questa istanza. */
+function newMetrics(thresholds = {}) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pp-metrics-'));
+  return { dir, metrics: createMetrics({ dir, thresholds: { ...config.thresholds, ...thresholds } }) };
+}
+
 /** Snapshot con uno storage che cresce di 50 GB al giorno e un SSD che si consuma. */
 const GB = 1024 ** 3;
 const snapAt = (day) => ({
@@ -161,7 +164,7 @@ const snapAt = (day) => ({
 });
 
 test("storico: un punto all'ora, poi un punto al giorno; previsione di riempimento", () => {
-  metrics._resetForTests();
+  const { metrics } = newMetrics();
   const start = Date.now() - 60 * DAY;
   for (let h = 0; h <= 60 * 24; h++) metrics.record(ID, snapAt(h / 24), start + h * HOUR);
   const now = start + 60 * 24 * HOUR;
@@ -188,7 +191,7 @@ test("storico: un punto all'ora, poi un punto al giorno; previsione di riempimen
 });
 
 test('previsioni: avviso se lo storage si riempirà entro 14 giorni e non è già in "attenzione"', () => {
-  metrics.forgetMetrics(ID);
+  const { metrics } = newMetrics();
   const start = Date.now() - 4 * DAY;
   // 1400 GB su 2000, +50 GB al giorno: pieno tra 12 giorni (70% oggi)
   const at = (d) => ({
@@ -206,17 +209,20 @@ test('previsioni: avviso se lo storage si riempirà entro 14 giorni e non è gi�
     issues.map((i) => `${i.severity} ${i.id}: ${i.message}`),
     [`warning forecast|${fc.key}: Storage data si riempirà in circa 12 giorni (al ritmo attuale)`],
   );
-  config.thresholds.forecastDays = 7;
-  assert.equal(metrics.spaceForecasts(ID, now)[0].alert, false);
-  config.thresholds.forecastDays = 14;
+  // con FORECAST_DAYS=7 la stessa previsione non è un avviso
+  const week = newMetrics({ forecastDays: 7 });
+  for (let h = 0; h <= 4 * 24; h++) week.metrics.record(ID, at(h / 24), start + h * HOUR);
+  assert.equal(week.metrics.spaceForecasts(ID, now)[0].alert, false);
 });
 
 test('storico: salvato su disco e cancellato con la sede', () => {
+  const { dir, metrics } = newMetrics();
+  metrics.record(ID, snapAt(0));
   metrics.flushMetrics();
-  const file = path.join(config.dataDir, 'metrics', `${ID}.json`);
+  const file = path.join(dir, `${ID}.json`);
   assert.ok(fs.existsSync(file));
-  metrics._resetForTests();
-  assert.ok(metrics.getMetrics(ID).length > 0, 'ricaricato dal file');
+  const restarted = createMetrics({ dir, thresholds: config.thresholds });
+  assert.ok(restarted.getMetrics(ID).length > 0, 'ricaricato dal file');
   metrics.forgetMetrics(ID);
   assert.ok(!fs.existsSync(file));
   metrics.record('../../etc', snapAt(0));

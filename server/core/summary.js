@@ -1,7 +1,7 @@
 import { config } from '../config.js';
 
 /** Totali per la panoramica: server, nodi, dischi (Proxmox + RAID hardware), RAID (ZFS + hardware), guest. */
-export function summarize(snaps) {
+export function summarize(snaps, thresholds = config.thresholds) {
   const s = {
     servers: { total: snaps.length, online: 0, offline: 0, warning: 0, critical: 0 },
     nodes: { total: 0, online: 0 },
@@ -24,7 +24,7 @@ export function summarize(snaps) {
       if (d.health === 'FAILED') s.disks.failed++;
       else if (d.health === 'PASSED') s.disks.ok++;
       else s.disks.unknown++;
-      if (d.wearout !== null && d.wearout <= config.thresholds.wearoutWarn) s.disks.worn++;
+      if (d.wearout !== null && d.wearout <= thresholds.wearoutWarn) s.disks.worn++;
     }
     for (const p of x.pools) {
       s.pools.total++;

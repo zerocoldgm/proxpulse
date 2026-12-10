@@ -1,19 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
-
-process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'pp-notify-'));
-process.env.APP_SECRET = 'c'.repeat(64);
-
-const { config } = await import('../config.js');
-const alerts = await import('../core/alerts.js');
-const settings = await import('./settings.js');
-const channels = await import('./channels.js');
-const { notify, sendTest, getDeliveries, _setRetryDelaysForTests } = await import('./index.js');
-const { buildMessage } = await import('./message.js');
-const { fakeHttp, fakeSmtp } = await import('../testing/fakes.js');
+import { testServices } from '../testing/services.js';
+import { createChannels } from './channels.js';
+import { buildMessage } from './message.js';
+import { fakeHttp, fakeSmtp } from '../testing/fakes.js';
 
 const SITE = { id: 's1', name: 'Sede Milano' };
 const DISK = {
@@ -24,9 +16,41 @@ const DISK = {
 };
 const OFFLINE = { severity: 'offline', category: 'server', id: 'offline', message: 'Sede offline' };
 const FULL = { severity: 'warning', category: 'storage', message: "Storage local pieno all'87%" };
+const TG_TOKEN = '123456:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
 
-test('avvisi: nuovo problema, nessun doppione, risolto; stato salvato su disco', () => {
-  alerts._resetForTests();
+/** Email (server finto), Telegram (server finto) e webhook configurati; `rules` e canali modificabili. */
+function withChannels({
+  smtpPort = 25,
+  telegramApi,
+  webhook,
+  email = {},
+  rules = {},
+  retryDelays = [],
+} = {}) {
+  const app = testServices({ channels: createChannels({ telegramApi }), retryDelays });
+  const { errors, value } = app.notifySettings.validate({
+    email: {
+      enabled: true,
+      host: '127.0.0.1',
+      port: smtpPort,
+      from: 'pp@example.it',
+      to: 'a@example.it, b@example.it',
+      user: 'alert@example.it',
+      password: 'smtp-pass',
+      security: 'none',
+      ...email,
+    },
+    telegram: { enabled: true, token: TG_TOKEN, chatId: '42' },
+    webhook: webhook || { enabled: false, url: '' },
+    rules: { warnings: true, resolved: true, reminderHours: 24, ...rules },
+  });
+  assert.deepEqual(errors, []);
+  app.notifySettings.saveSettings(value);
+  return app;
+}
+
+test('avvisi: nuovo problema, nessun doppione, risolto', () => {
+  const { alerts } = testServices();
   const open = alerts.trackIssues(SITE, [DISK, FULL]);
   assert.deepEqual(
     open.map((e) => e.kind),
@@ -45,17 +69,22 @@ test('avvisi: nuovo problema, nessun doppione, risolto; stato salvato su disco',
 });
 
 test('avvisi: dopo un riavvio nessun falso allarme e i problemi già noti non si ripetono', async () => {
-  await new Promise((r) => setTimeout(r, 1200)); // salvataggio differito
-  alerts._resetForTests({ grace: true });
-  // subito dopo l'avvio la sede sembra offline (gli agent non hanno ancora inviato): ignorato
-  assert.deepEqual(alerts.trackIssues(SITE, [OFFLINE]), []);
-  assert.equal(alerts.getActiveIssues().length, 1, 'il disco guasto è stato ricaricato da disco');
-  alerts._resetForTests();
-  assert.deepEqual(alerts.trackIssues(SITE, [DISK]), [], 'il disco guasto era già stato notificato');
+  const before = testServices();
+  before.alerts.trackIssues(SITE, [DISK]);
+  await new Promise((r) => setTimeout(r, 1200)); // salvataggio differito, senza flush esplicito
+  const { dataDir, appSecret } = before.config;
+
+  // riavvio: subito dopo, la sede sembra offline (gli agent non hanno ancora inviato): ignorato
+  const restarted = testServices({ dataDir, appSecret, startedAt: Date.now() });
+  assert.deepEqual(restarted.alerts.trackIssues(SITE, [OFFLINE]), []);
+  assert.equal(restarted.alerts.getActiveIssues().length, 1, 'il disco guasto è stato ricaricato da disco');
+  // finito il periodo di attesa: il disco guasto era già stato notificato
+  const later = testServices({ dataDir, appSecret });
+  assert.deepEqual(later.alerts.trackIssues(SITE, [DISK]), []);
 });
 
 test('avvisi: con la sede offline i problemi dei dischi restano aperti', () => {
-  alerts._resetForTests({ clear: true });
+  const { alerts } = testServices();
   alerts.trackIssues(SITE, [DISK]);
   const offline = alerts.trackIssues(SITE, [OFFLINE], { unseen: (e) => e.id !== 'offline' });
   assert.deepEqual(
@@ -72,7 +101,7 @@ test('avvisi: con la sede offline i problemi dei dischi restano aperti', () => {
 });
 
 test('avvisi: promemoria per i problemi critici ancora aperti', () => {
-  alerts._resetForTests({ clear: true });
+  const { alerts } = testServices();
   alerts.trackIssues(SITE, [DISK, FULL]);
   const later = new Date(Date.now() + 25 * 3600 * 1000);
   const due = alerts.dueReminders(24, later);
@@ -97,7 +126,8 @@ test('messaggio: oggetto chiaro e eventi dal più grave', () => {
 });
 
 test('impostazioni: segreti cifrati su disco e mai restituiti, validazione', () => {
-  const { errors, value } = settings.validateSettings({
+  const { config, notifySettings: settings } = testServices();
+  const { errors, value } = settings.validate({
     email: {
       enabled: true,
       host: '127.0.0.1',
@@ -108,7 +138,7 @@ test('impostazioni: segreti cifrati su disco e mai restituiti, validazione', () 
       password: 'smtp-pass',
       security: 'none',
     },
-    telegram: { enabled: true, token: '123456:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA', chatId: '42' },
+    telegram: { enabled: true, token: TG_TOKEN, chatId: '42' },
     webhook: { enabled: false, url: '' },
     rules: { warnings: true, resolved: true, reminderHours: 24 },
   });
@@ -122,10 +152,10 @@ test('impostazioni: segreti cifrati su disco e mai restituiti, validazione', () 
   assert.equal(pub.telegram.token, undefined);
 
   // salvando senza segreti restano quelli di prima
-  const again = settings.validateSettings({ ...pub, email: { ...pub.email, password: '' } });
+  const again = settings.validate({ ...pub, email: { ...pub.email, password: '' } });
   assert.equal(again.value.email.password, 'smtp-pass');
 
-  const bad = settings.validateSettings({
+  const bad = settings.validate({
     email: { enabled: true, host: 'smtp example', from: 'x', to: '' },
     telegram: { enabled: true, token: 'nope', chatId: 'abc' },
     webhook: { enabled: true, url: 'ftp://x' },
@@ -139,16 +169,13 @@ test('invio su email, Telegram e webhook, rispettando le regole', async (t) => {
   const tg = await fakeHttp(() => [200, { ok: true }]);
   const hook = await fakeHttp(() => [204, {}]);
   t.after(() => [smtp, tg, hook].forEach((s) => s.close()));
-  channels._setTelegramApiForTests(tg.url);
-  _setRetryDelaysForTests([]);
-
-  const s = settings.getSettings();
-  settings.saveSettings({
-    ...s,
-    email: { ...s.email, port: smtp.port },
+  const { notifier, notifySettings: settings } = withChannels({
+    smtpPort: smtp.port,
+    telegramApi: tg.url,
     webhook: { enabled: true, url: `${hook.url}/hook` },
-    rules: { warnings: false, resolved: true, reminderHours: 24 },
+    rules: { warnings: false },
   });
+  const { notify, sendTest, getDeliveries } = notifier;
   const now = new Date().toISOString();
   await notify([
     { ...DISK, kind: 'open', server: 'Sede Milano', at: now },
@@ -176,8 +203,8 @@ test('invio su email, Telegram e webhook, rispettando le regole', async (t) => {
 test('errori di invio leggibili e registrati, nuovi tentativi', async (t) => {
   const tg = await fakeHttp(() => [400, { ok: false, description: 'Bad Request: chat not found' }]);
   t.after(() => tg.close());
-  channels._setTelegramApiForTests(tg.url);
-  _setRetryDelaysForTests([10]);
+  const { notifier, notifySettings: settings } = withChannels({ telegramApi: tg.url, retryDelays: [10] });
+  const { notify, sendTest, getDeliveries } = notifier;
   const s = settings.getSettings();
   await assert.rejects(sendTest('telegram', s.telegram), /chat non trovata/);
   await assert.rejects(
@@ -206,8 +233,8 @@ test('Telegram: trova il chat ID dalle chat che hanno scritto al bot', async (t)
     },
   ]);
   t.after(() => tg.close());
-  channels._setTelegramApiForTests(tg.url);
-  assert.deepEqual(await channels.telegramChats('123456:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'), [
+  const channels = createChannels({ telegramApi: tg.url });
+  assert.deepEqual(await channels.telegramChats(TG_TOKEN), [
     { id: '987', name: 'Mario Rossi', type: 'private' },
   ]);
 });

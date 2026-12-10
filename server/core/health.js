@@ -39,11 +39,11 @@ const fmtTime = (iso) =>
 const pct = (used, total) => (total ? (used / total) * 100 : 0);
 
 /** Calcola problemi e stato complessivo di uno snapshot. */
-export function evaluate(snapshot) {
+export function evaluate(snapshot, thresholds = config.thresholds) {
   const issues = [];
   const add = (severity, category, message, extra = {}) =>
     issues.push({ severity, category, message, ...extra });
-  const t = config.thresholds;
+  const t = thresholds;
 
   if (snapshot.awaitingAgent) {
     add('info', 'agent', snapshot.error);

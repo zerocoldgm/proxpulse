@@ -13,7 +13,7 @@
     "dev:demo": "concurrently -k -n api,web -c blue,magenta \"DEMO_MODE=1 node --watch server/index.js\" \"vite\"",
     "build": "vite build",
     "start": "node server/index.js",
-    "test": "node --test --test-concurrency=1 \"server/**/*.test.js\"",
+    "test": "node --test \"server/**/*.test.js\"",
     "lint": "eslint . && prettier --check .",
     "format": "prettier --write .",
     "hash-password": "node server/cli/hash-password.js",

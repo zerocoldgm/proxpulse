@@ -1,9 +1,3 @@
-import { encrypt, decrypt } from '../security/crypto.js';
-import { defineDocument } from '../lib/store.js';
-import { getSetting, setSetting } from './settings.js';
-import { setSystemIssue } from './system-issues.js';
-import { getSettings as getNotifySettings } from '../notify/settings.js';
-import { sendEmail } from '../notify/channels.js';
 import { log } from '../lib/log.js';
 
 /**
@@ -28,39 +22,16 @@ const DEFAULTS = {
   email: { enabled: false, everyDays: 7 },
 };
 
-const doc = defineDocument({ file: 'offsite.json', initial: () => ({}) });
-const load = () => doc.get();
-
-/* ---------------- Impostazioni ---------------- */
-
-/** Impostazioni complete, con la password WebDAV in chiaro: solo per l'invio. */
-export function getOffsite() {
-  const raw = load();
-  const webdav = { ...DEFAULTS.webdav, ...raw.webdav };
-  webdav.password = webdav.passwordEnc ? decrypt(webdav.passwordEnc) : '';
-  delete webdav.passwordEnc;
-  return { webdav, email: { ...DEFAULTS.email, ...raw.email } };
-}
-
-/** Versione per il browser: niente password, solo se è impostata. Con l'esito degli ultimi invii. */
-export function getPublicOffsite() {
-  const s = getOffsite();
-  s.webdav.hasSecret = Boolean(s.webdav.password);
-  delete s.webdav.password;
-  return { ...s, state: getSetting(STATE_KEY) || {} };
-}
-
 const URL_RE = /^https:\/\/[A-Za-z0-9.-]{1,253}(:\d{1,5})?(\/[^\s"'<>\\]*)?$/;
 const str = (v, max = 300) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 
 /** Email configurata nella pagina Notifiche (serve per spedire i backup in allegato). */
-export const emailReady = (email = getNotifySettings().email) =>
-  Boolean(email.host && email.from && email.to);
+export const emailReady = (email) => Boolean(email.host && email.from && email.to);
 
 /**
  * Valida le impostazioni dal pannello. Password vuota = resta quella salvata, `clearSecret` la cancella.
  */
-export function validateOffsite(input, current = getOffsite(), { emailConfigured = emailReady() } = {}) {
+export function validateOffsite(input, current, { emailConfigured }) {
   const src = input && typeof input === 'object' ? input : {};
   const w = src.webdav && typeof src.webdav === 'object' ? src.webdav : current.webdav;
   const e = src.email && typeof src.email === 'object' ? src.email : current.email;
@@ -85,16 +56,7 @@ export function validateOffsite(input, current = getOffsite(), { emailConfigured
   return { errors, value: { webdav, email } };
 }
 
-export function saveOffsite(value) {
-  const next = structuredClone(value);
-  if (next.webdav.password) next.webdav.passwordEnc = encrypt(next.webdav.password);
-  delete next.webdav.password;
-  doc.set(next);
-}
-
 /* ---------------- Backup di ProxPulse ---------------- */
-
-export const exportOffsite = () => getOffsite();
 
 /** Valida le impostazioni arrivate da un backup (non le salva). */
 export function validateImportedOffsite(input, { emailConfigured }) {
@@ -180,81 +142,134 @@ export async function testWebdav(cfg) {
 
 const fmtDate = (d) => d.toLocaleDateString('it-IT', { timeZone: 'Europe/Rome' });
 
-async function mail(name, content, now) {
-  const email = getNotifySettings().email;
-  if (!emailReady(email)) throw new Error('canale Email non configurato nella pagina Notifiche');
-  await sendEmail(email, {
-    subject: `💾 ProxPulse: backup del ${fmtDate(now)}`,
-    text: [
-      `In allegato il backup di ProxPulse (${name}).`,
-      '',
-      'Contiene le sedi con i loro collegamenti e le impostazioni. È cifrato con la passphrase dei backup',
-      '(BACKUP_PASSPHRASE): senza di essa non si può aprire.',
-      '',
-      'Per ripristinarlo su un server nuovo: bash deploy/install-vps.sh --restore <file>',
-      'oppure dal pannello, pagina Backup → Ripristina. Le sedi restano collegate senza toccare i nodi.',
-    ].join('\n'),
-    attachments: [{ filename: name, content, contentType: 'application/octet-stream' }],
-  });
-}
+/** Impostazioni (offsite.json) e invio delle copie esterne. */
+export function createOffsite({ store, crypto, settings, systemIssues, notifySettings, channels }) {
+  const { encrypt, decrypt } = crypto;
+  const doc = store.document({ file: 'offsite.json', initial: () => ({}) });
+  const load = () => doc.get();
 
-/* ---------------- Copia ---------------- */
+  /* ---------------- Impostazioni ---------------- */
 
-function remember(dest, at, err, name) {
-  const state = { ...(getSetting(STATE_KEY) || {}) };
-  const prev = state[dest] || {};
-  state[dest] = err
-    ? { ...prev, lastErrorAt: at, lastError: err.message }
-    : { lastOkAt: at, lastFile: name, lastError: null };
-  setSetting(STATE_KEY, state);
-  setSystemIssue(
-    `offsite-${dest}`,
-    err
-      ? {
-          message: `Copia esterna del backup (${DEST_LABEL[dest]}) non riuscita: ${err.message.replace(/^WebDAV: /, '')}`,
-        }
-      : null,
-  );
-}
+  /** Impostazioni complete, con la password WebDAV in chiaro: solo per l'invio. */
+  function getOffsite() {
+    const raw = load();
+    const webdav = { ...DEFAULTS.webdav, ...raw.webdav };
+    webdav.password = webdav.passwordEnc ? decrypt(webdav.passwordEnc) : '';
+    delete webdav.passwordEnc;
+    return { webdav, email: { ...DEFAULTS.email, ...raw.email } };
+  }
 
-function emailDue(cfg, now) {
-  const last = getSetting(STATE_KEY)?.email?.lastOkAt;
-  // un'ora di margine: i backup automatici non partono sempre alla stessa ora
-  return !last || now.getTime() - new Date(last).getTime() >= cfg.everyDays * DAY - 60 * 60 * 1000;
-}
+  /** Versione per il browser: niente password, solo se è impostata. Con l'esito degli ultimi invii. */
+  function getPublicOffsite() {
+    const s = getOffsite();
+    s.webdav.hasSecret = Boolean(s.webdav.password);
+    delete s.webdav.password;
+    return { ...s, state: settings.get(STATE_KEY) || {} };
+  }
 
-/**
- * Copia un backup appena creato sulle destinazioni attive.
- * `force` manda anche l'email se non è ancora il giorno previsto (pulsante "Esegui ora").
- * Non lancia errori: l'esito va nello stato e, se fallisce, tra gli avvisi.
- */
-export async function copyOffsite({ name, content, isBackupFile, now = new Date(), force = false }) {
-  const cfg = getOffsite();
-  const results = {};
-  const run = async (dest, fn) => {
-    const at = new Date().toISOString();
-    try {
-      await fn();
-      remember(dest, at, null, name);
-      results[dest] = { ok: true };
-      log.info(`[copia esterna] ${DEST_LABEL[dest]}: ${name} copiato`);
-    } catch (err) {
-      remember(dest, at, err);
-      results[dest] = { ok: false, error: err.message };
-      log.warn(`[copia esterna] ${DEST_LABEL[dest]}: ${err.message}`);
-    }
-  };
-  if (cfg.webdav.enabled)
-    await run('webdav', async () => {
-      await upload(cfg.webdav, name, content);
-      await prune(cfg.webdav, isBackupFile);
+  /** Email configurata nella pagina Notifiche (serve per spedire i backup in allegato). */
+  const isEmailReady = () => emailReady(notifySettings.getSettings().email);
+
+  /** Valida le impostazioni dal pannello rispetto a quelle salvate. */
+  const validate = (input) => validateOffsite(input, getOffsite(), { emailConfigured: isEmailReady() });
+
+  const exportOffsite = () => getOffsite();
+
+  function saveOffsite(value) {
+    const next = structuredClone(value);
+    if (next.webdav.password) next.webdav.passwordEnc = encrypt(next.webdav.password);
+    delete next.webdav.password;
+    doc.set(next);
+  }
+
+  async function mail(name, content, now) {
+    const email = notifySettings.getSettings().email;
+    if (!emailReady(email)) throw new Error('canale Email non configurato nella pagina Notifiche');
+    await channels.sendEmail(email, {
+      subject: `💾 ProxPulse: backup del ${fmtDate(now)}`,
+      text: [
+        `In allegato il backup di ProxPulse (${name}).`,
+        '',
+        'Contiene le sedi con i loro collegamenti e le impostazioni. È cifrato con la passphrase dei backup',
+        '(BACKUP_PASSPHRASE): senza di essa non si può aprire.',
+        '',
+        'Per ripristinarlo su un server nuovo: bash deploy/install-vps.sh --restore <file>',
+        'oppure dal pannello, pagina Backup → Ripristina. Le sedi restano collegate senza toccare i nodi.',
+      ].join('\n'),
+      attachments: [{ filename: name, content, contentType: 'application/octet-stream' }],
     });
-  if (cfg.email.enabled && (force || emailDue(cfg.email, now)))
-    await run('email', () => mail(name, content, now));
-  return results;
-}
+  }
 
-/** Destinazioni disattivate: i loro vecchi errori non devono restare tra gli avvisi. */
-export function clearDisabledIssues(value = getOffsite()) {
-  for (const dest of DESTINATIONS) if (!value[dest].enabled) setSystemIssue(`offsite-${dest}`, null);
+  /* ---------------- Copia ---------------- */
+
+  function remember(dest, at, err, name) {
+    const state = { ...(settings.get(STATE_KEY) || {}) };
+    const prev = state[dest] || {};
+    state[dest] = err
+      ? { ...prev, lastErrorAt: at, lastError: err.message }
+      : { lastOkAt: at, lastFile: name, lastError: null };
+    settings.set(STATE_KEY, state);
+    systemIssues.setSystemIssue(
+      `offsite-${dest}`,
+      err
+        ? {
+            message: `Copia esterna del backup (${DEST_LABEL[dest]}) non riuscita: ${err.message.replace(/^WebDAV: /, '')}`,
+          }
+        : null,
+    );
+  }
+
+  function emailDue(cfg, now) {
+    const last = settings.get(STATE_KEY)?.email?.lastOkAt;
+    // un'ora di margine: i backup automatici non partono sempre alla stessa ora
+    return !last || now.getTime() - new Date(last).getTime() >= cfg.everyDays * DAY - 60 * 60 * 1000;
+  }
+
+  /**
+   * Copia un backup appena creato sulle destinazioni attive.
+   * `force` manda anche l'email se non è ancora il giorno previsto (pulsante "Esegui ora").
+   * Non lancia errori: l'esito va nello stato e, se fallisce, tra gli avvisi.
+   */
+  async function copyOffsite({ name, content, isBackupFile, now = new Date(), force = false }) {
+    const cfg = getOffsite();
+    const results = {};
+    const run = async (dest, fn) => {
+      const at = new Date().toISOString();
+      try {
+        await fn();
+        remember(dest, at, null, name);
+        results[dest] = { ok: true };
+        log.info(`[copia esterna] ${DEST_LABEL[dest]}: ${name} copiato`);
+      } catch (err) {
+        remember(dest, at, err);
+        results[dest] = { ok: false, error: err.message };
+        log.warn(`[copia esterna] ${DEST_LABEL[dest]}: ${err.message}`);
+      }
+    };
+    if (cfg.webdav.enabled)
+      await run('webdav', async () => {
+        await upload(cfg.webdav, name, content);
+        await prune(cfg.webdav, isBackupFile);
+      });
+    if (cfg.email.enabled && (force || emailDue(cfg.email, now)))
+      await run('email', () => mail(name, content, now));
+    return results;
+  }
+
+  /** Destinazioni disattivate: i loro vecchi errori non devono restare tra gli avvisi. */
+  function clearDisabledIssues(value = getOffsite()) {
+    for (const dest of DESTINATIONS)
+      if (!value[dest].enabled) systemIssues.setSystemIssue(`offsite-${dest}`, null);
+  }
+
+  return {
+    getOffsite,
+    getPublicOffsite,
+    isEmailReady,
+    validate,
+    exportOffsite,
+    saveOffsite,
+    copyOffsite,
+    clearDisabledIssues,
+  };
 }

@@ -1,15 +1,9 @@
 import { Router } from 'express';
-import { listServers } from '../core/servers.js';
-import { getSnapshot } from '../core/poller.js';
-import { getActiveIssues, getHistory, acknowledge, withAlertState } from '../core/alerts.js';
-import { getMaintenance } from '../core/maintenance.js';
 import { bySeverity } from '../../shared/severity.js';
 import { summarize } from '../core/summary.js';
-import { getHwRaid } from '../agent/reports.js';
-import { config } from '../config.js';
 
 /** Server non ancora controllato (appena aggiunto o disattivato). */
-const placeholder = (s) => ({
+const placeholder = (s, hwraid) => ({
   id: s.id,
   name: s.name,
   type: s.type,
@@ -24,25 +18,31 @@ const placeholder = (s) => ({
   disks: [],
   pools: [],
   storages: [],
-  hwraid: getHwRaid(s.id),
+  hwraid,
   issues: [],
 });
 
-export function overviewRoutes() {
+export function overviewRoutes({ config, servers, poller, alerts, maintenance, reports }) {
   const r = Router();
+  const { getActiveIssues, getHistory, acknowledge, withAlertState } = alerts;
 
   r.get('/overview', (_req, res) => {
-    const snaps = listServers().map((s) => getSnapshot(s.id) || placeholder(s));
-    const maintenance = getMaintenance();
+    const snaps = servers
+      .listServers()
+      .map((s) => poller.getSnapshot(s.id) || placeholder(s, reports.getHwRaid(s.id)));
+    const inMaintenance = maintenance.getMaintenance();
     res.json({
       generatedAt: new Date().toISOString(),
       pollIntervalSec: config.pollIntervalSec,
       thresholds: config.thresholds,
-      summary: summarize(snaps.filter((s) => !s.pending)),
+      summary: summarize(
+        snaps.filter((s) => !s.pending),
+        config.thresholds,
+      ),
       servers: snaps.map((s) => ({
         ...s,
         issues: s.pending ? s.issues : withAlertState(s.id, s.issues),
-        maintenanceUntil: maintenance[s.id]?.until || null,
+        maintenanceUntil: inMaintenance[s.id]?.until || null,
       })),
       issues: getActiveIssues().sort(bySeverity),
     });

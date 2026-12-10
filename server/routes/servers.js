@@ -1,28 +1,11 @@
 import { Router } from 'express';
-import {
-  listServers,
-  getServer,
-  getServerWithSecret,
-  createServer,
-  updateServer,
-  validateServer,
-  setBackupIgnore,
-  renameSite,
-  getAgentToken,
-  regenerateAgentToken,
-} from '../core/servers.js';
-import { checkServer, getSnapshot, pollOne, forget } from '../core/poller.js';
-import { getNodeReports, removeNodeReport } from '../agent/reports.js';
-import { startMaintenance, endMaintenance, getMaintenance } from '../core/maintenance.js';
-import { getMetrics } from '../core/metrics.js';
-import { removeServer } from '../core/lifecycle.js';
-import { config } from '../config.js';
+import { validateServer } from '../core/servers.js';
 
 const notFound = (res) => res.status(404).json({ error: 'Server non trovato' });
 
 /** Nodi che inviano report (per la colonna "Agent" e il pannello di collegamento). */
-function agentNodes(id) {
-  return getNodeReports(id).map((r) => ({
+const agentNodes = (reports, id) =>
+  reports.getNodeReports(id).map((r) => ({
     node: r.node,
     receivedAt: r.receivedAt,
     stale: r.stale,
@@ -34,13 +17,25 @@ function agentNodes(id) {
     problems: [...r.hw.arrays, ...r.hw.drives, ...r.hw.controllers].filter((x) => x.health !== 'ok').length,
     missingTools: r.hw.missingTools,
   }));
-}
 
-export function serverRoutes() {
+export function serverRoutes({ config, servers, poller, reports, maintenance, metrics, lifecycle }) {
   const r = Router();
+  const {
+    listServers,
+    getServer,
+    getServerWithSecret,
+    createServer,
+    updateServer,
+    setBackupIgnore,
+    renameSite,
+    getAgentToken,
+    regenerateAgentToken,
+  } = servers;
+  const { checkServer, getSnapshot, pollOne, forget } = poller;
+  const { startMaintenance, endMaintenance, getMaintenance } = maintenance;
 
   r.get('/servers', (_req, res) => {
-    res.json(listServers().map((s) => ({ ...s, agentNodes: agentNodes(s.id) })));
+    res.json(listServers().map((s) => ({ ...s, agentNodes: agentNodes(reports, s.id) })));
   });
 
   r.get('/servers/:id', (req, res) => {
@@ -74,7 +69,7 @@ export function serverRoutes() {
   });
 
   r.delete('/servers/:id', (req, res) => {
-    if (!removeServer(req.params.id)) return notFound(res);
+    if (!lifecycle.removeServer(req.params.id)) return notFound(res);
     res.status(204).end();
   });
 
@@ -97,7 +92,7 @@ export function serverRoutes() {
   r.get('/servers/:id/metrics', (req, res) => {
     if (!getServer(req.params.id)) return notFound(res);
     const range = req.query.range === '1y' ? '1y' : '14d';
-    res.json({ range, series: getMetrics(req.params.id, range), thresholds: config.thresholds });
+    res.json({ range, series: metrics.getMetrics(req.params.id, range), thresholds: config.thresholds });
   });
 
   /** Esclude o riammette una VM/CT dal controllo dei backup. */
@@ -150,7 +145,7 @@ export function serverRoutes() {
     if (!server) return notFound(res);
     res.json({
       token: getAgentToken(server.id),
-      nodes: agentNodes(server.id),
+      nodes: agentNodes(reports, server.id),
       staleMin: config.thresholds.agentStaleMin,
     });
   });
@@ -163,7 +158,7 @@ export function serverRoutes() {
 
   r.delete('/servers/:id/agent/nodes/:node', (req, res) => {
     if (!getServer(req.params.id)) return notFound(res);
-    removeNodeReport(req.params.id, req.params.node);
+    reports.removeNodeReport(req.params.id, req.params.node);
     pollOne(req.params.id);
     res.status(204).end();
   });

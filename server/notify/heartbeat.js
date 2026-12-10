@@ -1,4 +1,3 @@
-import { getSettings } from './settings.js';
 import { log } from '../lib/log.js';
 
 /**
@@ -8,9 +7,6 @@ import { log } from '../lib/log.js';
  */
 const MIN_INTERVAL_MS = 60 * 1000;
 const TIMEOUT_MS = 15000;
-let lastAttempt = 0;
-const status = { lastOkAt: null, lastErrorAt: null, lastError: null };
-
 async function ping(url) {
   let res;
   try {
@@ -25,41 +21,42 @@ async function ping(url) {
   if (!res.ok) throw new Error(`risposta HTTP ${res.status}`);
 }
 
-function remember(err) {
-  const at = new Date().toISOString();
-  if (!err) Object.assign(status, { lastOkAt: at, lastError: null });
-  else Object.assign(status, { lastErrorAt: at, lastError: err.message });
-}
+export function createHeartbeat({ notifySettings }) {
+  let lastAttempt = 0;
+  const status = { lastOkAt: null, lastErrorAt: null, lastError: null };
 
-/** Chiamato alla fine di ogni ciclo di controllo; al massimo una chiamata al minuto. */
-export async function beat(now = Date.now()) {
-  const { enabled, url } = getSettings().heartbeat;
-  if (!enabled || !url || now - lastAttempt < MIN_INTERVAL_MS) return;
-  lastAttempt = now;
-  try {
-    await ping(url);
-    remember(null);
-  } catch (err) {
-    if (!status.lastError) log.warn(`[controllo esterno] chiamata non riuscita: ${err.message}`);
-    remember(err);
+  function remember(err) {
+    const at = new Date().toISOString();
+    if (!err) Object.assign(status, { lastOkAt: at, lastError: null });
+    else Object.assign(status, { lastErrorAt: at, lastError: err.message });
   }
-}
 
-/** Prova dal pannello, con l'indirizzo del form. Lancia l'errore se non riesce. */
-export async function testBeat(url) {
-  try {
-    await ping(url);
-    remember(null);
-  } catch (err) {
-    remember(err);
-    throw err;
+  /** Chiamato alla fine di ogni ciclo di controllo; al massimo una chiamata al minuto. */
+  async function beat(now = Date.now()) {
+    const { enabled, url } = notifySettings.getSettings().heartbeat;
+    if (!enabled || !url || now - lastAttempt < MIN_INTERVAL_MS) return;
+    lastAttempt = now;
+    try {
+      await ping(url);
+      remember(null);
+    } catch (err) {
+      if (!status.lastError) log.warn(`[controllo esterno] chiamata non riuscita: ${err.message}`);
+      remember(err);
+    }
   }
-}
 
-export const heartbeatStatus = () => ({ ...status });
+  /** Prova dal pannello, con l'indirizzo del form. Lancia l'errore se non riesce. */
+  async function testBeat(url) {
+    try {
+      await ping(url);
+      remember(null);
+    } catch (err) {
+      remember(err);
+      throw err;
+    }
+  }
 
-/** Solo per i test. */
-export function _resetHeartbeatForTests() {
-  lastAttempt = 0;
-  Object.assign(status, { lastOkAt: null, lastErrorAt: null, lastError: null });
+  const heartbeatStatus = () => ({ ...status });
+
+  return { beat, testBeat, heartbeatStatus };
 }
