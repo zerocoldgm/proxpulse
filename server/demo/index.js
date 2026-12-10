@@ -3,7 +3,11 @@
  * I report passano dallo stesso parser e dagli stessi collector usati in produzione.
  * Nessuna connessione verso l'esterno.
  */
+import fs from 'node:fs';
 import { parseAgentReport, AGENT_VERSION } from '../agent/report.js';
+import { AGENT_SCRIPT } from '../agent/scripts.js';
+import { SIGN_NAMESPACE } from '../core/agent-updates.js';
+import { demoSigner } from './signing.js';
 import { samplesFrom } from '../core/metrics.js';
 import { log } from '../lib/log.js';
 import * as hw from '../fixtures/hwraid.js';
@@ -342,8 +346,11 @@ const pbsRoma = () => ({
 
 /* ---------------- Costruzione dei report testuali (come li invia l'agent) ---------------- */
 
-function reportText({ host, product, api, extra = {}, agentVersion = AGENT_VERSION }) {
-  let out = `===PP:meta===\nagent_version=${agentVersion}\nhostname=${host}\nproduct=${product}\n${product}=${product === 'pve' ? 'pve-manager/8.3.2' : 'proxmox-backup-server 3.3.2'}\n`;
+/** Chiave con cui i nodi simulati accettano gli aggiornamenti dal pannello (creata a ogni avvio). */
+const signer = demoSigner();
+
+function reportText({ host, product, api, extra = {}, agentVersion = AGENT_VERSION, remoteUpdate = true }) {
+  let out = `===PP:meta===\nagent_version=${agentVersion}\n${remoteUpdate ? `update_key=${signer.key}\n` : ''}hostname=${host}\nproduct=${product}\n${product}=${product === 'pve' ? 'pve-manager/8.3.2' : 'proxmox-backup-server 3.3.2'}\n`;
   for (const [p, data] of Object.entries(api)) out += `===PP:api ${p}===\n${JSON.stringify(data)}\n`;
   for (const [k, v] of Object.entries(extra)) out += `===PP:${k}===\n${v}\n`;
   return out;
@@ -388,7 +395,8 @@ const SERVERS = [
     site: 'Roma',
     name: 'Backup',
     type: 'pbs',
-    reports: () => [{ host: 'pbs-roma', product: 'pbs', api: pbsRoma() }],
+    // su questo server l'aggiornamento dal pannello non è stato attivato: resta manuale
+    reports: () => [{ host: 'pbs-roma', product: 'pbs', api: pbsRoma(), remoteUpdate: false }],
   },
   {
     site: 'Milano',
@@ -485,6 +493,9 @@ function sendAll({ servers, reports, poller, metrics }, first) {
 
 export function start(services) {
   seed(services);
+  // l'agent di questa versione risulta firmato: dalla pagina Agent si può chiedere l'aggiornamento
+  services.agentUpdates.setKey(signer.key);
+  services.agentUpdates.setSignature(signer.sign(fs.readFileSync(AGENT_SCRIPT), SIGN_NAMESPACE));
   setTimeout(() => sendAll(services, true), 500);
   setInterval(() => sendAll(services, false), 60 * 1000).unref();
 }

@@ -4,15 +4,17 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { validateImportedSettings } from '../notify/settings.js';
 import { emailReady, validateImportedOffsite } from './offsite.js';
+import { validateImportedSigning } from './agent-updates.js';
 import { passwordProblems } from '../security/password.js';
 import { log } from '../lib/log.js';
 
 /**
  * Backup e ripristino.
  *
- * Il backup contiene le sedi con i loro token (agent e API), notifiche, copia esterna e le impostazioni del file .env
- * che servono per ripartire su un altro server: password di accesso (hash), dominio, notifiche,
- * soglie. Ripristinandolo, gli agent delle sedi continuano a funzionare senza toccare i nodi.
+ * Il backup contiene le sedi con i loro token (agent e API), notifiche, copia esterna, la chiave pubblica con cui
+ * si firmano gli aggiornamenti degli agent e le impostazioni del file .env che servono per ripartire su un altro
+ * server: password di accesso (hash), dominio, notifiche, soglie. Ripristinandolo, gli agent delle sedi continuano
+ * a funzionare senza toccare i nodi.
  *
  * Il file è cifrato con AES-256-GCM; la chiave deriva dalla passphrase con scrypt.
  * Non contiene l'ultimo stato ricevuto dagli agent: arriva di nuovo entro un minuto.
@@ -133,6 +135,7 @@ export async function openBackup(text, passphrase) {
     servers: payload.servers,
     notifications: payload.notifications,
     offsite: payload.offsite,
+    agentSigning: payload.agentSigning,
     env,
   };
 }
@@ -150,7 +153,16 @@ export function backupFileName(now = new Date()) {
  * Backup di questa installazione: creazione, ripristino, backup automatici giornalieri in
  * <cartella dati>/backups con copia esterna. `config` dà la cartella dei dati, la passphrase e quanti tenerne.
  */
-export function createBackups({ config, servers, notifySettings, offsite, systemIssues, poller, lifecycle }) {
+export function createBackups({
+  config,
+  servers,
+  notifySettings,
+  offsite,
+  agentUpdates,
+  systemIssues,
+  poller,
+  lifecycle,
+}) {
   const backupDir = () => path.join(config.dataDir, 'backups');
 
   /** Crea il contenuto del file di backup con i dati attuali. */
@@ -161,13 +173,17 @@ export function createBackups({ config, servers, notifySettings, offsite, system
         servers: servers.exportServers(),
         notifications: notifySettings.getSettings(),
         offsite: offsite.exportOffsite(),
+        agentSigning: agentUpdates.exportSigning(),
         env: envForBackup(env),
       },
       passphrase,
     );
   }
 
-  /** Applica sedi, notifiche e copia esterna del backup. Tutto viene controllato prima di cambiare qualcosa. */
+  /**
+   * Applica sedi, notifiche, copia esterna e chiave di firma degli agent del backup.
+   * Tutto viene controllato prima di cambiare qualcosa.
+   */
   function applyBackup(backup) {
     try {
       const notifications = backup.notifications ? validateImportedSettings(backup.notifications) : null;
@@ -176,9 +192,11 @@ export function createBackups({ config, servers, notifySettings, offsite, system
             emailConfigured: emailReady(notifications?.email || {}),
           })
         : null;
+      const signing = backup.agentSigning ? validateImportedSigning(backup.agentSigning) : null;
       const count = servers.replaceServers(backup.servers);
       if (notifications) notifySettings.saveSettings(notifications);
       if (copies) offsite.saveOffsite(copies);
+      if (signing) agentUpdates.restoreSigning(signing);
       return count;
     } catch (err) {
       throw new BackupError(`Backup non valido: ${err.message}`, { cause: err });

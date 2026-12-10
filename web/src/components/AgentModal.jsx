@@ -49,15 +49,18 @@ export default function AgentModal({ server, onClose }) {
   // un Backup Server non fa parte di un cluster: l'opzione riguarda solo Proxmox VE
   const clusterable = server.type === 'pve';
   const [allNodes, setAllNodes] = useState(true);
+  // possibile solo dopo aver impostato una chiave di firma nella pagina Agent
+  const [remoteUpdate, setRemoteUpdate] = useState(true);
   const [busy, result, run] = useAction();
   useEffect(() => localStorage.setItem(URL_KEY, url), [url]);
 
   const base = agentBase(url);
   const https = Boolean(base?.startsWith('https://'));
   const insecure = https && selfSigned;
+  const updateKey = remoteUpdate ? data?.updateKey : null;
   const command =
     data && base
-      ? `curl -fsSL${insecure ? 'k' : ''} ${base}/agent/install.sh | bash -s -- --url ${base} --token ${data.token}${insecure ? ' --insecure' : ''}${clusterable && allNodes ? ' --all-nodes' : ''}`
+      ? `curl -fsSL${insecure ? 'k' : ''} ${base}/agent/install.sh | bash -s -- --url ${base} --token ${data.token}${insecure ? ' --insecure' : ''}${updateKey ? ` --update-key ${updateKey}` : ''}${clusterable && allNodes ? ' --all-nodes' : ''}`
       : '';
 
   const regenerate = () => {
@@ -201,6 +204,29 @@ export default function AgentModal({ server, onClose }) {
             />
             Installa su tutti i nodi del cluster
           </label>
+        )}
+        {data?.updateKey ? (
+          <label className="mt-2 flex items-start gap-2 text-xs text-muted">
+            <input
+              type="checkbox"
+              className="mt-0.5 accent-[var(--color-accent)]"
+              checked={remoteUpdate}
+              onChange={(e) => setRemoteUpdate(e.target.checked)}
+            />
+            <span>
+              Consenti l'aggiornamento dal pannello
+              <span className="block text-[11px] text-faint">
+                L'agent installerà da solo le nuove versioni, ma solo se firmate con la tua chiave. Senza la
+                spunta su questi nodi si aggiorna solo a mano.
+              </span>
+            </span>
+          </label>
+        ) : (
+          data && (
+            <p className="mt-2 text-[11px] text-faint">
+              Per aggiornare gli agent dal pannello imposta prima una chiave di firma nella pagina Agent.
+            </p>
+          )
         )}
       </Step>
 

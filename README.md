@@ -44,7 +44,8 @@ alla VPS con una connessione HTTPS **in uscita**.
 
 - Nelle sedi **non serve aprire porte**, né VPN, né IP pubblici.
 - Non servono utenti o token Proxmox: l'agent si autentica a ProxPulse con un token per server.
-- L'agent invia soltanto: non esegue comandi su richiesta di ProxPulse (nemmeno gli aggiornamenti, che partono dal nodo).
+- L'agent invia soltanto: ProxPulse non può fargli eseguire comandi. L'unica cosa che può proporgli, e solo sui nodi
+  dove lo hai consentito tu, è una nuova versione dell'agent **firmata con una chiave che sta sul tuo computer**, non sulla VPS.
 - Se un server smette di inviare per più di 3 minuti risulta **offline**.
 
 > Per server raggiungibili direttamente (es. nella stessa rete di ProxPulse) è disponibile anche la
@@ -158,7 +159,12 @@ e quella disponibile, l'ultimo invio e la versione di Proxmox:
 | Non risponde | l'agent c'è ma non invia più dati (nodo spento o senza connessione) |
 | Non installato | nodo del cluster su cui l'agent manca: i suoi dischi non vengono controllati |
 
-Accanto a ogni server c'è scritto come sistemarlo. Per aggiornare basta, nella shell di un nodo:
+Accanto a ogni server c'è scritto come sistemarlo. Gli agent si aggiornano in due modi: dal nodo, con un comando, oppure
+dal pannello, con un clic, se hai impostato una chiave di firma (vedi sotto).
+
+#### Dal nodo
+
+Nella shell di un nodo:
 
 ```bash
 proxpulse-agent update
@@ -168,8 +174,70 @@ Scarica l'ultima versione da ProxPulse e la installa su tutti i nodi del cluster
 salvati sul nodo. Il comando esiste dalla versione 6 dell'agent: dove c'è una versione precedente, o l'agent manca,
 si usa una volta il comando completo (pulsante **Comando** accanto al server).
 
-L'aggiornamento parte sempre **dal nodo**, lanciato da te: ProxPulse non può chiedere agli agent di eseguire comandi.
-Così, anche se qualcuno entrasse nel pannello, non avrebbe un modo per far girare comandi sui tuoi server Proxmox.
+#### Dal pannello, con firma (facoltativo)
+
+Senza una chiave di firma l'aggiornamento parte solo dal nodo, lanciato da te. Se vuoi aggiornare con un clic, i nodi
+devono poter distinguere una versione **approvata da te** da una qualsiasi cosa arrivi dalla VPS: per questo ogni
+versione dell'agent va firmata con una chiave che resta **sul tuo computer**. La VPS conosce solo la parte pubblica
+della chiave: anche se qualcuno entrasse nel pannello o nella VPS, non potrebbe far installare ai nodi uno script suo.
+
+**Una volta sola**
+
+1. Sul tuo computer (Windows 10 aggiornato, Windows 11, macOS e Linux hanno già `ssh-keygen`; serve OpenSSH 8.1 o
+   successivo, si vede con `ssh -V`) crea la chiave. Alla domanda scegli una
+   passphrase: protegge la chiave se qualcuno copia il file.
+   ```bash
+   ssh-keygen -t ed25519 -C proxpulse-firma -f "$HOME/proxpulse-firma"
+   ```
+   Nascono due file nella tua cartella personale: `proxpulse-firma` (la chiave privata: **non va mai copiata sulla VPS**,
+   tienine una copia al sicuro) e `proxpulse-firma.pub` (la parte pubblica).
+2. Nel pannello, pagina **Agent → Aggiornamento dal pannello**: incolla il contenuto di `proxpulse-firma.pub` e conferma
+   con la password di accesso.
+3. Attiva l'aggiornamento sui nodi: da quel momento il comando di installazione (pulsante **Comando**) contiene anche
+   `--update-key …` con la tua chiave pubblica. Lancialo una volta su ogni server, come per una normale installazione:
+   con `--all-nodes` la chiave arriva a tutti i nodi del cluster. Nella colonna **Dal pannello** della pagina Agent i
+   nodi passano ad **Attivo**. Togliendo la spunta **Consenti l'aggiornamento dal pannello** il comando lascia il nodo
+   com'è oggi: si aggiorna solo a mano.
+
+**A ogni nuova versione dell'agent** (la pagina Agent mostra *Versione N da firmare*, con i comandi pronti da copiare
+per Windows e per Mac/Linux)
+
+1. Scarica lo script dell'agent **da GitHub**, non dalla VPS: così firmi il codice pubblicato, che puoi leggere e
+   confrontare, e non quello che la VPS dice di avere.
+   ```bash
+   curl -fsSLo "$HOME/proxpulse-agent.sh" https://raw.githubusercontent.com/zerocoldgm/proxpulse/main/server/agent/scripts/proxpulse-agent.sh
+   ```
+   In PowerShell su Windows il comando è `curl.exe` invece di `curl`.
+2. Firmalo:
+   ```bash
+   ssh-keygen -Y sign -n proxpulse-agent -f "$HOME/proxpulse-firma" "$HOME/proxpulse-agent.sh"
+   ```
+3. Incolla nel pannello il contenuto di `proxpulse-agent.sh.sig` e premi **Carica la firma**. ProxPulse controlla che
+   la firma corrisponda allo script che distribuisce: se la VPS non è aggiornata all'ultima versione, o il file è
+   diverso, la rifiuta e lo dice.
+4. Accanto ai server con nodi da aggiornare compare il pulsante **Aggiorna**. I nodi ricevono la proposta al primo
+   invio (entro un minuto) e la pagina mostra il risultato nodo per nodo.
+
+Cosa controlla **il nodo**, prima di sostituire l'agent (è qui che sta la sicurezza, non sulla VPS):
+
+- la firma deve essere valida per la chiave ricevuta con `--update-key`: uno script modificato, firmato con un'altra
+  chiave o firmato per un altro scopo viene scartato;
+- la versione deve essere **successiva** a quella installata: una vecchia versione, anche se firmata da te, non può
+  essere rimessa;
+- lo script deve essere sintatticamente valido.
+
+Se uno di questi controlli fallisce l'agent resta quello di prima, continua a inviare i dati, riprova al massimo una
+volta all'ora e la pagina Agent mostra **Aggiornamento rifiutato** con il motivo.
+
+Da sapere:
+
+- un nodo senza `--update-key` ignora del tutto le proposte: non scarica nulla;
+- chi entrasse nella VPS potrebbe solo riproporre ai nodi una versione che hai già firmato tu;
+- cambiare la chiave nel pannello richiede la password e **non cambia** quella dei nodi già installati (colonna
+  *Altra chiave*): accettano la nuova solo dopo che hai rilanciato il comando sul nodo;
+- sui nodi serve OpenSSH 8.1 o successivo (Proxmox VE 7 e Backup Server 2 in poi lo hanno);
+- la funzione esiste dalla versione 7 dell'agent: la prima volta i nodi vanno portati alla 7 con il comando completo;
+- se perdi la chiave privata, creane una nuova, impostala nel pannello e rilancia il comando sui nodi.
 
 Se rigeneri il token di un server dal pannello, i vecchi agent vengono rifiutati finché non riesegui il nuovo comando.
 
@@ -275,7 +343,7 @@ Va bene anche [Uptime Kuma](https://github.com/louislam/uptime-kuma) (monitor di
 
 ## Backup e cambio server
 
-Il backup contiene **sedi e server con i loro token**, le notifiche, la copia esterna, la password di accesso (come hash) e le impostazioni (dominio, soglie).
+Il backup contiene **sedi e server con i loro token**, le notifiche, la copia esterna, la chiave pubblica di firma degli agent, la password di accesso (come hash) e le impostazioni (dominio, soglie).
 Ripristinandolo su un altro server gli agent continuano a funzionare: **sui nodi non si tocca nulla**.
 Il file è cifrato (AES-256-GCM, chiave derivata dalla passphrase con scrypt): senza passphrase non si apre.
 
@@ -334,12 +402,15 @@ impostazioni del server restano quelle attuali.
 - **Password** salvata solo come hash scrypt (`ADMIN_PASSWORD_HASH`), minimo 16 caratteri con almeno 3 tipi di carattere
 - **Blocco dei tentativi**: dopo 5 password errate l'indirizzo è bloccato per 15 minuti (per IPv6 l'intera rete /64);
   ogni tentativo viene contato prima di controllare la password, quindi molti tentativi insieme non aggirano il limite
-- **Operazioni delicate** (backup, ripristino, spostamento degli agent) richiedono di nuovo la password
+- **Operazioni delicate** (backup, ripristino, spostamento degli agent, chiave di firma degli agent) richiedono di nuovo la password
 - **Sessioni** lato server con cookie `__Host-` `HttpOnly`, `Secure`, `SameSite=Strict`, scadenza per inattività (2 ore) e assoluta (12 ore)
 - **Protezione CSRF** (controllo dell'origine e di `Sec-Fetch-Site` + solo JSON) e intestazioni di sicurezza (CSP restrittiva, HSTS, `X-Frame-Options`, …)
 - **Token degli agent** diversi per ogni server, salvati cifrati e confrontati in tempo costante. Il token viene controllato
   prima di leggere i dati inviati; token sbagliati ripetuti bloccano l'indirizzo, mentre un agent con il token giusto non viene mai bloccato.
   Sui nodi il token sta in un file leggibile solo da root e non compare nell'elenco dei processi
+- **Nessun comando verso i nodi**: ProxPulse non può far eseguire nulla agli agent. L'aggiornamento dal pannello è
+  facoltativo, si attiva nodo per nodo e installa solo script firmati (Ed25519) con una chiave che sta sul tuo computer:
+  la firma la controlla il nodo, quindi nemmeno chi avesse il controllo della VPS può far girare codice suo sui Proxmox
 - **Dati ricevuti dall'esterno** (report degli agent, risposte delle API Proxmox, file di backup) trattati come non affidabili:
   dimensioni limitate, ogni campo controllato e ripulito prima dell'uso, un report malformato non può bloccare il server
 - Eventuali token API Proxmox (connessione diretta) cifrati con AES-256-GCM, mai inviati al browser
@@ -415,7 +486,7 @@ Per provare ProxPulse in LAN senza dominio: `cp .env.example .env`, imposta `ADM
 ```bash
 npm install
 npm run dev:demo   # dati simulati, nessun server reale necessario → http://localhost:5173
-npm test           # test (agent e suoi script su un finto cluster, parser RAID, sicurezza, regole di stato, finto server Proxmox HTTPS)
+npm test           # test (agent e suoi script su un finto cluster, aggiornamenti firmati e server ostile, parser RAID, sicurezza, regole di stato, finto server Proxmox HTTPS)
 npm run lint       # ESLint + Prettier
 npm run typecheck  # controllo dei tipi: tutta l'interfaccia, più server e regole comuni (file con // @ts-check)
 npm run build && npm run e2e   # test dell'interfaccia nel browser (Playwright) sulla demo
@@ -445,7 +516,7 @@ server/
   lib/          store.js: tutti i file di data/ (formato con versione, migrazioni, scrittura atomica);
                 clean.js: pulizia dei valori che arrivano dall'esterno (agent, API Proxmox)
   notify/       notifiche: impostazioni, email, Telegram, webhook
-  security/     password, sessioni, limiti tentativi, intestazioni HTTP, cifratura
+  security/     password, sessioni, limiti tentativi, intestazioni HTTP, cifratura, firme degli aggiornamenti (sshsig.js)
   routes/       API HTTP
 shared/         regole comuni a server e interfaccia: gravità e ordinamento, nomi, etichette, tipi;
                 health.js: quando un disco, un pool, uno storage o un backup è un problema (il server
@@ -470,6 +541,7 @@ Variabili d'ambiente: vedi [`.env.example`](.env.example).
 - [x] Notifiche email, Telegram e webhook
 - [x] Backup mancanti delle VM/CT
 - [x] Storico metriche, grafici e previsioni
+- [x] Stato degli agent nodo per nodo e aggiornamento dal pannello con firma
 - [ ] Multi-utente
 
 ## Licenza

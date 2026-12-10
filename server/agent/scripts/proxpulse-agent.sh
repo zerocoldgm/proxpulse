@@ -7,6 +7,8 @@
 #  - RAID hardware (Dell PERC, Broadcom/LSI MegaRAID, HPE Smart Array, Adaptec) e mdadm
 #
 # Esegue SOLO letture: nessuna modifica a VM, storage, controller o dischi.
+# Da ProxPulse accetta soltanto, e solo se attivato all'installazione, una nuova versione di questo
+# script firmata con la chiave salvata sul nodo (vedi self_update).
 #
 # Uso:  proxpulse-agent            invia un report (lo fa il timer systemd ogni minuto)
 #       proxpulse-agent test       invia un report e mostra cosa è stato rilevato
@@ -15,7 +17,7 @@
 set -uo pipefail
 umask 077   # report, cache e file temporanei leggibili solo da root
 
-AGENT_VERSION=6
+AGENT_VERSION=7
 ROOT="${PROXPULSE_ROOT:-}"   # cartella usata al posto di / : serve solo alle prove automatiche
 BIN="$ROOT/usr/local/bin/proxpulse-agent"
 CONF="$ROOT/etc/proxpulse-agent.conf"
@@ -93,6 +95,8 @@ section meta
   echo "hostname=$NODE"
   echo "product=$PRODUCT"
   echo "kernel=$(uname -r)"
+  [ -n "${PROXPULSE_UPDATE_KEY:-}" ] && echo "update_key=$PROXPULSE_UPDATE_KEY"
+  [ -s "$WORKDIR/update-failed" ] && echo "update_error=$(head -c 20 "$WORKDIR/update-failed" | tr -cd 'a-z')"
   [ "$PRODUCT" = pve ] && echo "pve=$(pveversion 2>/dev/null | head -1)"
   [ "$PRODUCT" = pbs ] && echo "pbs=$(proxmox-backup-manager version 2>/dev/null | head -1)"
 } >> "$OUT"
@@ -202,7 +206,11 @@ else
   BODY_OPTS+=(--data-binary "@$OUT")
 fi
 
-# send URL INSECURE: invia il report; imposta CODE, BODY e MOVE_TO (nuovo indirizzo indicato dal server).
+# Valore di un'intestazione nella risposta di ProxPulse (maiuscole e minuscole non contano).
+header() { tr -d '\r' < "$OUT.hdr" | sed -n "s/^$1: *//Ip" | tail -n1; }
+
+# send URL INSECURE: invia il report; imposta CODE, BODY, MOVE_TO (nuovo indirizzo indicato dal server)
+# e UPDATE_TO (versione che il pannello propone di installare).
 # Il token passa a curl dallo standard input (-K -), non dalla riga di comando: non compare in "ps".
 send() {
   local opts=(-sS --max-time 60 -X POST -K - "${BODY_OPTS[@]}" -D "$OUT.hdr" -w '\n%{http_code}')
@@ -213,7 +221,8 @@ send() {
     curl "${opts[@]}" "$1/api/agent/report" 2>&1)
   CODE=$(printf '%s' "$resp" | tail -n1)
   BODY=$(printf '%s' "$resp" | sed '$d')
-  MOVE_TO=$(tr -d '\r' < "$OUT.hdr" | sed -n 's/^[Xx]-[Pp]rox[Pp]ulse-[Mm]ove-[Tt]o: *//p' | tail -n1)
+  MOVE_TO=$(header X-ProxPulse-Move-To)
+  UPDATE_TO=$(header X-ProxPulse-Update)
 }
 
 # ProxPulse è stato spostato su un nuovo indirizzo: l'agent lo prova e, se il nuovo server
@@ -234,9 +243,51 @@ move_to() {
   echo "Agent spostato sul nuovo indirizzo di ProxPulse: $new"
 }
 
+# Aggiornamento proposto dal pannello ProxPulse. Vale solo se all'installazione su questo nodo è stata
+# indicata una chiave di firma (PROXPULSE_UPDATE_KEY). Il nuovo script viene installato soltanto se è
+# firmato con quella chiave ed è una versione successiva a questa: chi controlla ProxPulse può
+# riproporre una versione che hai firmato tu, non far eseguire codice suo né tornare a una vecchia.
+# Dopo un rifiuto si riprova al massimo una volta l'ora; il motivo viene comunicato a ProxPulse.
+self_update() {
+  local offered=$1 new="$WORKDIR/update" failed="$WORKDIR/update-failed" why="" version=""
+  [ -n "${PROXPULSE_UPDATE_KEY:-}" ] || return 0
+  [[ "$offered" =~ ^[0-9]{1,4}$ ]] || return 0
+  [ "$offered" -gt "$AGENT_VERSION" ] || return 0
+  if [ -e "$failed" ] && [ $(($(date +%s) - $(stat -c %Y "$failed"))) -lt 3600 ]; then return 0; fi
+
+  local fetch=(curl -fsSL --max-time 30 --max-filesize 1000000)
+  [ "${PROXPULSE_INSECURE:-0}" = 1 ] && fetch+=(-k)
+  printf 'proxpulse ssh-ed25519 %s\n' "$PROXPULSE_UPDATE_KEY" > "$new.signers"
+  if ! "${fetch[@]}" "$PROXPULSE_URL/agent/proxpulse-agent.sh" -o "$new" 2>/dev/null ||
+    ! "${fetch[@]}" "$PROXPULSE_URL/agent/proxpulse-agent.sh.sig" -o "$new.sig" 2>/dev/null; then
+    why=download
+  elif ! ssh-keygen -Y verify -f "$new.signers" -I proxpulse -n proxpulse-agent -s "$new.sig" < "$new" >/dev/null 2>&1; then
+    why=signature
+  else
+    version=$(sed -n 's/^AGENT_VERSION=\([0-9]\{1,4\}\)$/\1/p' "$new" | head -n1)
+    if [ "${version:-0}" -le "$AGENT_VERSION" ] || ! bash -n "$new" 2>/dev/null; then why=version; fi
+  fi
+
+  if [ -z "$why" ] && cp "$new" "$BIN.new" && chmod 755 "$BIN.new" && mv "$BIN.new" "$BIN"; then
+    rm -f "$failed"
+    echo "Agent aggiornato dalla versione $AGENT_VERSION alla $version (firma verificata)."
+  else
+    echo "${why:-download}" > "$failed"
+    echo "✗ Aggiornamento proposto da ProxPulse non installato (${why:-download})." >&2
+  fi
+  rm -f "$new" "$new.sig" "$new.signers"
+}
+
 send "$PROXPULSE_URL" "${PROXPULSE_INSECURE:-0}"
+OFFERED=$UPDATE_TO
 case "$CODE" in
-  200) log "$BODY"; [ -n "$MOVE_TO" ] && move_to "$MOVE_TO"; exit 0 ;;
+  200)
+    log "$BODY"
+    if [ -n "${PROXPULSE_UPDATE_KEY:-}" ]; then log "• Aggiornamento dal pannello: attivo, solo versioni firmate con la chiave di questo nodo"
+    else log "• Aggiornamento dal pannello: non attivo su questo nodo"; fi
+    [ -n "$MOVE_TO" ] && move_to "$MOVE_TO"
+    [ -n "$OFFERED" ] && self_update "$OFFERED"
+    exit 0 ;;
   429) log "Report ignorato: troppo ravvicinato al precedente."; exit 0 ;;
   *) echo "✗ Invio a $PROXPULSE_URL fallito (HTTP ${CODE:-?}): $BODY" >&2; exit 1 ;;
 esac

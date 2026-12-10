@@ -4,14 +4,26 @@ import { AGENT_VERSION, SELF_UPDATE_SINCE, isOutdated } from '../agent/report.js
 /** @typedef {import('../../shared/types.js').AgentNode} AgentNode */
 /** @typedef {import('../../shared/types.js').AgentFleet} AgentFleet */
 
+/** Cosa ha detto il nodo dell'ultimo aggiornamento proposto dal pannello e rifiutato. */
+const UPDATE_ERROR = {
+  download: 'il nodo non è riuscito a scaricare la nuova versione',
+  signature: 'firma non valida per la chiave del nodo (o OpenSSH del nodo precedente alla 8.1)',
+  version: 'la versione proposta non è successiva a quella installata',
+};
+
 /** @returns {AgentNode} */
-const installed = (r) => ({
-  node: r.node,
-  state: r.stale ? 'stale' : isOutdated(r.agentVersion) ? 'outdated' : 'ok',
-  agentVersion: r.agentVersion,
-  receivedAt: r.receivedAt,
-  system: r.system || '',
-});
+const installed = (r, signingKey) => {
+  const state = r.stale ? 'stale' : isOutdated(r.agentVersion) ? 'outdated' : 'ok';
+  return {
+    node: r.node,
+    state,
+    agentVersion: r.agentVersion,
+    receivedAt: r.receivedAt,
+    system: r.system || '',
+    remote: !r.updateKey ? 'off' : r.updateKey === signingKey ? 'on' : 'other-key',
+    updateError: (state === 'outdated' && UPDATE_ERROR[r.updateError]) || '',
+  };
+};
 
 /** @returns {AgentNode} */
 const missing = (n) => ({
@@ -24,8 +36,8 @@ const missing = (n) => ({
 });
 
 /**
- * Come si sistema un server con agent vecchi o mancanti: da un nodo che sa aggiornarsi da solo
- * (`proxpulse-agent update` raggiunge anche gli altri nodi del cluster), altrimenti con il comando
+ * Come si sistema a mano un server con agent vecchi o mancanti: da un nodo che sa aggiornarsi da
+ * solo (`proxpulse-agent update` raggiunge anche gli altri nodi del cluster), altrimenti con il comando
  * completo di installazione. Su un nodo spento o che non risponde non c'è nulla da lanciare adesso.
  * @param {AgentNode[]} nodes
  */
@@ -42,16 +54,26 @@ function howToFix(nodes) {
  * l'agent è il collegamento: con la connessione diretta è facoltativo (serve al RAID hardware).
  * @returns {AgentFleet}
  */
-export function agentFleet({ servers, reports, poller }) {
+export function agentFleet({ servers, reports, poller, agentUpdates }) {
+  const signing = agentUpdates.describe();
   const list = servers.listServers().map((s) => {
+    const received = reports.getNodeReports(s.id);
     /** @type {AgentNode[]} */
-    const nodes = reports.getNodeReports(s.id).map(installed);
+    const nodes = received.map((r) => installed(r, signing.key));
     if (s.mode === 'agent') {
       const seen = new Set(nodes.map((n) => n.node));
       const cluster = poller.getSnapshot(s.id)?.nodes || [];
       for (const n of cluster) if (!seen.has(n.name)) nodes.push(missing(n));
     }
-    return { ...s, nodes, ...howToFix(nodes) };
+    // dal pannello si aggiornano i nodi che stanno inviando dati e accettano la chiave impostata qui
+    const canUpdate = received.some((r) => !r.stale && agentUpdates.accepts(r));
+    return {
+      ...s,
+      nodes,
+      ...howToFix(nodes),
+      canUpdate,
+      updateRequestedAt: canUpdate ? agentUpdates.requestedAt(s.id) : null,
+    };
   });
-  return { latest: AGENT_VERSION, servers: list };
+  return { latest: AGENT_VERSION, signing, servers: list };
 }

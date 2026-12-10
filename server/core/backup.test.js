@@ -5,11 +5,17 @@ import path from 'node:path';
 import { testServices } from '../testing/services.js';
 import { openBackup } from './backup.js';
 import { validateSettings } from '../notify/settings.js';
+import { AGENT_SCRIPT } from '../agent/scripts.js';
+import { SIGN_NAMESPACE } from './agent-updates.js';
+import { demoSigner } from '../demo/signing.js';
 
 const PASS = 'Passphrase-Backup-Molto-Robusta-1';
 
 test('backup e ripristino su un altro server: gli agent restano collegati', async () => {
-  const { servers, notifySettings, backups } = testServices();
+  const { servers, notifySettings, backups, agentUpdates } = testServices();
+  const signer = demoSigner();
+  agentUpdates.setKey(signer.key);
+  agentUpdates.setSignature(signer.sign(fs.readFileSync(AGENT_SCRIPT), SIGN_NAMESPACE));
   const site = servers.createServer({ mode: 'agent', name: 'Sede Milano', type: 'pve', enabled: true });
   const token = servers.getAgentToken(site.id);
   const direct = servers.createServer({
@@ -44,6 +50,10 @@ test('backup e ripristino su un altro server: gli agent restano collegati', asyn
   assert.deepEqual(opened.env, { DOMAIN: 'pp.example.it', POLL_INTERVAL: '60' });
   assert.equal(fresh.backups.applyBackup(opened), 2);
   assert.equal(fresh.notifySettings.getSettings().telegram.token, tgToken, 'notifiche ripristinate');
+  // i nodi accettano solo la chiave ricevuta all'installazione: deve restare quella, con la sua firma
+  assert.equal(fresh.agentUpdates.key(), agentUpdates.key());
+  assert.equal(fresh.agentUpdates.signature(), agentUpdates.signature());
+  assert.ok(fresh.agentUpdates.describe().signed);
 
   assert.equal(fresh.servers.findServerByAgentToken(token)?.id, site.id);
   assert.equal(fresh.servers.getServerWithSecret(direct.id).tokenSecret, 'segreto-proxmox');

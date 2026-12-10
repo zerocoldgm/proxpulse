@@ -1,13 +1,17 @@
 import { splitSections, parseKeyValues } from './sections.js';
 import { parseHwRaid } from './hwraid.js';
 import { text } from '../lib/clean.js';
+import { parsePublicKey } from '../security/sshsig.js';
 
 /** Versione dell'agent distribuita da questo ProxPulse: se un nodo ne usa una precedente, suggeriamo l'aggiornamento. */
-export const AGENT_VERSION = 6;
+export const AGENT_VERSION = 7;
 /** Prima versione che sa aggiornarsi da sola sul nodo, con `proxpulse-agent update`. */
 export const SELF_UPDATE_SINCE = 6;
 /** @param {number} version versione dell'agent che ha inviato un report */
 export const isOutdated = (version) => version < AGENT_VERSION;
+
+/** Motivi per cui un nodo può rifiutare un aggiornamento proposto dal pannello. */
+const UPDATE_ERRORS = ['download', 'signature', 'version'];
 
 /** Interpreta l'output JSON di pvesh / proxmox-backup-debug; gli errori restano come messaggio. */
 function parseApiSection(txt) {
@@ -48,6 +52,9 @@ export function parseAgentReport(text) {
     agentVersion: Math.min(Math.trunc(Number(meta.get('agent_version'))) || 1, 9999),
     product,
     system: meta.get('pve') || meta.get('pbs') || '',
+    // chiave con cui il nodo accetta aggiornamenti dal pannello ('' = solo aggiornamento manuale)
+    updateKey: parsePublicKey(meta.get('update_key')) || '',
+    updateError: UPDATE_ERRORS.includes(meta.get('update_error')) ? meta.get('update_error') : '',
     api: product ? api : null,
     hw: parseHwRaid(sections),
   };

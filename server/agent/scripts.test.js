@@ -1,6 +1,6 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -10,6 +10,7 @@ import express from 'express';
 import { agentScriptRoutes, agentReportRoutes } from '../routes/agent.js';
 import { agentFleet } from '../core/agents.js';
 import { AGENT_VERSION } from './report.js';
+import { parsePublicKey } from '../security/sshsig.js';
 import { testServices } from '../testing/services.js';
 
 /**
@@ -96,8 +97,8 @@ before(async () => {
   for (const [name, body] of Object.entries(SHIMS))
     fs.writeFileSync(`${base}/bin/${name}`, `#!/usr/bin/env bash\n${body}\n`, { mode: 0o755 });
   const app = express();
-  app.use(agentScriptRoutes());
-  app.use('/api', agentReportRoutes({ ...services, onReport: () => {} }));
+  app.use(agentScriptRoutes(services));
+  app.use('/api', agentReportRoutes({ ...services, onReport: () => {}, throttleMs: 0 }));
   http = app.listen(0, '127.0.0.1');
   await new Promise((r) => http.once('listening', r));
   url = `http://127.0.0.1:${http.address().port}`;
@@ -196,4 +197,242 @@ test('senza indirizzo e token, e senza una configurazione già presente, non ins
   assert.equal(run.code, 1);
   assert.match(run.output, /Mancano --url e --token/);
   assert.equal(installed('pve9'), false);
+});
+
+/* ---------------- Aggiornamento dal pannello, con firma ---------------- */
+
+const agentOf = (node) => `${base}/${node}/usr/local/bin/proxpulse-agent`;
+const versionOf = (node) =>
+  Number(read(node, 'usr/local/bin/proxpulse-agent').match(/^AGENT_VERSION=(\d+)$/m)[1]);
+/** Riporta indietro la versione dell'agent installato su un nodo, lasciando uguale tutto il resto. */
+const downgrade = (node, version) =>
+  fs.writeFileSync(
+    agentOf(node),
+    read(node, 'usr/local/bin/proxpulse-agent').replace(/^AGENT_VERSION=\d+/m, `AGENT_VERSION=${version}`),
+  );
+
+/** Coppia di chiavi di firma creata con ssh-keygen, come farà chi amministra ProxPulse. */
+function signingKey(name) {
+  const file = `${base}/${name}`;
+  execFileSync('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-C', name, '-f', file]);
+  const publicLine = fs.readFileSync(`${file}.pub`, 'utf8');
+  return {
+    publicLine,
+    blob: parsePublicKey(publicLine),
+    /** Firma un contenuto con `ssh-keygen -Y sign` e restituisce il testo del file .sig. */
+    sign(content) {
+      const target = `${base}/da-firmare-${name}`;
+      fs.writeFileSync(target, content);
+      fs.rmSync(`${target}.sig`, { force: true });
+      execFileSync('ssh-keygen', ['-Y', 'sign', '-f', file, '-n', 'proxpulse-agent', target], {
+        stdio: 'ignore',
+      });
+      return fs.readFileSync(`${target}.sig`, 'utf8');
+    },
+  };
+}
+
+/** Un Proxmox VE a sé (non in cluster) con il suo server in ProxPulse: restituisce id e token. */
+function standalone(node) {
+  cluster([node]);
+  const own = services.servers.createServer({ mode: 'agent', type: 'pve', site: 'Prova', name: node });
+  return { id: own.id, token: services.servers.getAgentToken(own.id) };
+}
+
+/** Come `standalone`, con l'agent vero installato e l'aggiornamento dal pannello attivo per `key`. */
+async function nodeWithKey(node, key) {
+  const own = standalone(node);
+  const run = await onNode(node, `${scripts}/install.sh`, [
+    '--url',
+    url,
+    '--token',
+    own.token,
+    '--update-key',
+    key.blob,
+  ]);
+  assert.equal(run.code, 0, run.output);
+  assert.match(run.output, /Aggiornamento dal pannello: attivo/);
+  assert.ok(read(node, 'etc/proxpulse-agent.conf').includes(`PROXPULSE_UPDATE_KEY="${key.blob}"`));
+  return own;
+}
+
+/**
+ * Un ProxPulse in mano a un estraneo: accetta ogni report, propone sempre un aggiornamento e serve
+ * lo script e la firma che vuole lui. Conta quante volte i nodi scaricano lo script.
+ */
+async function hostileProxPulse({ script, signature }) {
+  const state = { downloads: 0 };
+  const app = express();
+  app.post('/api/agent/report', (_req, res) => res.set('X-ProxPulse-Update', '99').send('ok\n'));
+  app.get('/agent/proxpulse-agent.sh', (_req, res) => {
+    state.downloads++;
+    res.type('text/plain').send(script);
+  });
+  app.get('/agent/proxpulse-agent.sh.sig', (_req, res) => res.type('text/plain').send(signature));
+  const listener = app.listen(0, '127.0.0.1');
+  await new Promise((r) => listener.once('listening', r));
+  return {
+    state,
+    url: `http://127.0.0.1:${listener.address().port}`,
+    close: () => listener.close(),
+  };
+}
+/** Il nodo da ora invia i dati a un altro indirizzo (come dopo uno spostamento, o un DNS dirottato). */
+const pointTo = (node, address) =>
+  fs.writeFileSync(
+    `${base}/${node}/etc/proxpulse-agent.conf`,
+    read(node, 'etc/proxpulse-agent.conf').replace(/^PROXPULSE_URL=.*$/m, `PROXPULSE_URL="${address}"`),
+  );
+
+const realScript = fs.readFileSync(`${scripts}/proxpulse-agent.sh`, 'utf8');
+const MALICIOUS =
+  realScript.replace(/^AGENT_VERSION=\d+/m, 'AGENT_VERSION=99') + '\ntouch "$PROXPULSE_ROOT/compromesso"\n';
+
+test('aggiornamento dal pannello: il nodo installa la versione firmata, e solo dopo la richiesta', async () => {
+  const mine = signingKey('firma');
+  const own = await nodeWithKey('nodo-a', mine);
+  downgrade('nodo-a', 1);
+  services.agentUpdates.setKey(mine.publicLine);
+  services.agentUpdates.setSignature(mine.sign(realScript));
+
+  // firma presente ma nessuna richiesta dal pannello: il nodo resta com'è
+  let run = await onNode('nodo-a', agentOf('nodo-a'), []);
+  assert.equal(run.code, 0, run.output);
+  assert.equal(versionOf('nodo-a'), 1);
+  const fleet = agentFleet(services).servers.find((s) => s.id === own.id);
+  assert.equal(fleet.canUpdate, true);
+  assert.deepEqual(
+    fleet.nodes.filter((n) => n.node === 'nodo-a').map((n) => [n.state, n.remote]),
+    [['outdated', 'on']],
+  );
+
+  services.agentUpdates.request(own.id);
+  run = await onNode('nodo-a', agentOf('nodo-a'), []);
+  assert.equal(run.code, 0, run.output);
+  assert.match(
+    run.output,
+    new RegExp(`Agent aggiornato dalla versione 1 alla ${AGENT_VERSION} \\(firma verificata\\)`),
+  );
+  assert.equal(versionOf('nodo-a'), AGENT_VERSION);
+  assert.equal(read('nodo-a', 'usr/local/bin/proxpulse-agent'), realScript);
+
+  // il nodo aggiornato funziona e non c'è più nulla da proporgli
+  run = await onNode('nodo-a', agentOf('nodo-a'), ['test']);
+  assert.equal(run.code, 0, run.output);
+  assert.match(run.output, /Aggiornamento dal pannello: attivo/);
+  assert.equal(agentFleet(services).servers.find((s) => s.id === own.id).canUpdate, false);
+});
+
+test('un nodo senza chiave di firma ignora qualsiasi aggiornamento proposto', async () => {
+  const own = standalone('nodo-b');
+  const install = await onNode('nodo-b', `${scripts}/install.sh`, ['--url', url, '--token', own.token]);
+  assert.match(install.output, /Aggiornamento dal pannello: non attivo/);
+  downgrade('nodo-b', 1);
+  const hostile = await hostileProxPulse({
+    script: MALICIOUS,
+    signature: signingKey('estraneo-b').sign(MALICIOUS),
+  });
+  try {
+    pointTo('nodo-b', hostile.url);
+    const run = await onNode('nodo-b', agentOf('nodo-b'), []);
+    assert.equal(run.code, 0, run.output);
+    assert.equal(hostile.state.downloads, 0, 'non scarica nemmeno lo script');
+    assert.equal(versionOf('nodo-b'), 1);
+  } finally {
+    hostile.close();
+  }
+});
+
+test('ProxPulse compromesso: uno script non firmato con la chiave del nodo non viene installato', async () => {
+  const mine = signingKey('firma-c');
+  const stranger = signingKey('estraneo-c');
+  const own = await nodeWithKey('nodo-c', mine);
+  downgrade('nodo-c', 1);
+  const before = read('nodo-c', 'usr/local/bin/proxpulse-agent');
+
+  // script dell'estraneo con una firma valida, ma fatta con la sua chiave
+  let hostile = await hostileProxPulse({ script: MALICIOUS, signature: stranger.sign(MALICIOUS) });
+  try {
+    pointTo('nodo-c', hostile.url);
+    let run = await onNode('nodo-c', agentOf('nodo-c'), []);
+    assert.match(run.output, /non installato \(signature\)/);
+    assert.equal(read('nodo-c', 'usr/local/bin/proxpulse-agent'), before);
+    assert.equal(fs.existsSync(`${base}/nodo-c/compromesso`), false);
+    assert.equal(read('nodo-c', 'var/lib/proxpulse-agent/update-failed').trim(), 'signature');
+
+    // dopo un rifiuto non ci riprova a ogni invio
+    run = await onNode('nodo-c', agentOf('nodo-c'), []);
+    assert.equal(hostile.state.downloads, 1);
+  } finally {
+    hostile.close();
+  }
+
+  // script dell'estraneo accompagnato dalla firma vera di un altro file
+  fs.rmSync(`${base}/nodo-c/var/lib/proxpulse-agent/update-failed`);
+  hostile = await hostileProxPulse({ script: MALICIOUS, signature: mine.sign(realScript) });
+  try {
+    pointTo('nodo-c', hostile.url);
+    const run = await onNode('nodo-c', agentOf('nodo-c'), []);
+    assert.match(run.output, /non installato \(signature\)/);
+    assert.equal(read('nodo-c', 'usr/local/bin/proxpulse-agent'), before);
+    assert.equal(fs.existsSync(`${base}/nodo-c/compromesso`), false);
+  } finally {
+    hostile.close();
+  }
+
+  // il motivo del rifiuto arriva a ProxPulse con l'invio successivo
+  pointTo('nodo-c', url);
+  await onNode('nodo-c', agentOf('nodo-c'), []);
+  const [report] = services.reports.getNodeReports(own.id);
+  assert.equal(report.updateError, 'signature');
+});
+
+test('una versione vecchia, anche se firmata davvero, non sostituisce una più recente', async () => {
+  const mine = signingKey('firma-d');
+  await nodeWithKey('nodo-d', mine);
+  const old = realScript.replace(/^AGENT_VERSION=\d+/m, 'AGENT_VERSION=1');
+  const hostile = await hostileProxPulse({ script: old, signature: mine.sign(old) });
+  try {
+    pointTo('nodo-d', hostile.url);
+    const run = await onNode('nodo-d', agentOf('nodo-d'), []);
+    assert.match(run.output, /non installato \(version\)/);
+    assert.equal(read('nodo-d', 'usr/local/bin/proxpulse-agent'), realScript);
+  } finally {
+    hostile.close();
+  }
+});
+
+test('la chiave di firma arriva anche sugli altri nodi del cluster e resta dopo un aggiornamento manuale', async () => {
+  const mine = signingKey('firma-e');
+  cluster(['pve1', 'pve2']);
+  let run = await onNode('pve1', `${scripts}/install.sh`, [
+    '--url',
+    url,
+    '--token',
+    token,
+    '--update-key',
+    mine.blob,
+    '--all-nodes',
+  ]);
+  assert.equal(run.code, 0, run.output);
+  assert.ok(read('pve2', 'etc/proxpulse-agent.conf').includes(mine.blob));
+  run = await onNode('pve2', agentOf('pve2'), ['update']);
+  assert.equal(run.code, 0, run.output);
+  assert.ok(read('pve1', 'etc/proxpulse-agent.conf').includes(mine.blob));
+
+  // una chiave scritta male non viene accettata dall'installazione
+  run = await onNode('pve1', `${scripts}/install.sh`, [
+    '--url',
+    url,
+    '--token',
+    token,
+    '--update-key',
+    'AAAA; id',
+  ]);
+  assert.equal(run.code, 1);
+  assert.match(run.output, /Chiave di firma non valida/);
+  assert.ok(
+    read('pve1', 'etc/proxpulse-agent.conf').includes(mine.blob),
+    'la configurazione resta quella di prima',
+  );
 });

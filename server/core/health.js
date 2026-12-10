@@ -136,7 +136,7 @@ export function evaluate(snapshot, thresholds) {
     add(
       'info',
       'agent',
-      `Agent da aggiornare su: ${snapshot.outdatedAgents.join(', ')} (il comando è nella pagina Agent)`,
+      `Agent da aggiornare su: ${snapshot.outdatedAgents.join(', ')} (vedi la pagina Agent)`,
     );
   }
 

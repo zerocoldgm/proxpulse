@@ -1,24 +1,32 @@
 import express, { Router } from 'express';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { parseAgentReport } from '../agent/report.js';
+import { SCRIPTS_DIR } from '../agent/scripts.js';
 import { describeReport } from '../agent/describe.js';
 import { clientKey, createFailureLimiter, createThrottle } from '../security/rate-limit.js';
 import { log } from '../lib/log.js';
 import { AGENT_MOVE_KEY } from '../core/settings.js';
 
-const scriptsDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../agent/scripts');
 const MINUTE = 60 * 1000;
 
-/** Script di installazione dell'agent: pubblici, non contengono segreti. */
-export function agentScriptRoutes() {
+/**
+ * Script di installazione dell'agent e firma dell'agent: pubblici, non contengono segreti.
+ * La firma c'è solo se è stata caricata dal pannello ed è valida per lo script di questa versione.
+ */
+export function agentScriptRoutes({ agentUpdates }) {
   const r = Router();
   for (const name of ['install.sh', 'proxpulse-agent.sh']) {
     r.get(`/agent/${name}`, (_req, res) => {
       res.type('text/x-shellscript; charset=utf-8').setHeader('Cache-Control', 'no-store');
-      res.sendFile(path.join(scriptsDir, name));
+      res.sendFile(path.join(SCRIPTS_DIR, name));
     });
   }
+  r.get('/agent/proxpulse-agent.sh.sig', (_req, res) => {
+    const signature = agentUpdates.signature();
+    res.type('text/plain; charset=utf-8').setHeader('Cache-Control', 'no-store');
+    if (!signature) return res.status(404).send("Questa versione dell'agent non è firmata.\n");
+    res.send(signature);
+  });
   return r;
 }
 
@@ -31,10 +39,10 @@ export function agentScriptRoutes() {
  * Un token valido passa sempre: gli altri server della stessa sede (stesso IP pubblico) non
  * restano fuori perché uno di loro usa un token vecchio.
  */
-export function agentReportRoutes({ servers, reports, settings, onReport }) {
+export function agentReportRoutes({ servers, reports, settings, agentUpdates, onReport, throttleMs = 5000 }) {
   const r = Router();
   const badTokens = createFailureLimiter({ max: 10, windowMs: 15 * MINUTE, blockMs: 30 * MINUTE });
-  const throttle = createThrottle(5000);
+  const throttle = createThrottle(throttleMs);
 
   function authenticate(req, res, next) {
     res.type('text/plain; charset=utf-8');
@@ -78,6 +86,9 @@ export function agentReportRoutes({ servers, reports, settings, onReport }) {
     // migrazione: l'agent prova il nuovo indirizzo e, se lo accetta, lo salva al posto di questo
     const moveTo = settings.get(AGENT_MOVE_KEY);
     if (moveTo) res.set('X-ProxPulse-Move-To', moveTo);
+    // aggiornamento chiesto dal pannello: il nodo lo installa solo se la firma è quella della sua chiave
+    const update = agentUpdates.offer(server.id, report);
+    if (update) res.set('X-ProxPulse-Update', String(update));
     res.send(describeReport(server, entry));
   });
   return r;

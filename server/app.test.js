@@ -268,6 +268,113 @@ test('segreti mai restituiti dalle API', async () => {
   assert.ok(!onDisk.includes('SEGRETO-123'));
 });
 
+test('aggiornamento degli agent dal pannello: chiave con password, firma controllata, proposta solo su richiesta', async () => {
+  const { demoSigner } = await import('./demo/signing.js');
+  const { AGENT_SCRIPT } = await import('./agent/scripts.js');
+  const { AGENT_VERSION } = await import('./agent/report.js');
+  const script = fs.readFileSync(AGENT_SCRIPT);
+  const mine = demoSigner();
+  const other = demoSigner();
+  const put = (p, body) => req(p, { method: 'PUT', body });
+  const signing = async () => (await (await req('/api/agents')).json()).signing;
+
+  assert.deepEqual(await signing(), {
+    key: null,
+    fingerprint: null,
+    version: AGENT_VERSION,
+    signed: false,
+    signedAt: null,
+  });
+  assert.equal((await fetch(`${base}/agent/proxpulse-agent.sh.sig`)).status, 404);
+
+  // la chiave finirà nei comandi di installazione: serve di nuovo la password, e deve essere una chiave
+  assert.equal((await put('/api/agents/signing-key', { key: mine.key })).status, 403);
+  const bad = await put('/api/agents/signing-key', { key: 'ssh-rsa AAAA', password: PASSWORD });
+  assert.equal(bad.status, 400);
+  assert.match((await bad.json()).error, /proxpulse-firma\.pub/);
+  const set = await put('/api/agents/signing-key', {
+    key: `ssh-ed25519 ${mine.key} io@pc`,
+    password: PASSWORD,
+  });
+  assert.equal(set.status, 200);
+  const state = (await set.json()).signing;
+  assert.equal(state.key, mine.key);
+  assert.match(state.fingerprint, /^SHA256:[A-Za-z0-9+/]{43}$/);
+  assert.equal(state.signed, false);
+
+  // un server con un nodo rimasto indietro, che accetta la mia chiave
+  const srv = await (await req('/api/servers', { method: 'POST', body: { name: 'Sede firmata' } })).json();
+  const { token, updateKey } = await (await req(`/api/servers/${srv.id}/agent`)).json();
+  assert.equal(updateKey, mine.key);
+  const report = (node, key) =>
+    fetch(`${base}/api/agent/report`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+      body: `===PP:meta===\nagent_version=1\nhostname=${node}\nproduct=pve\nupdate_key=${key}\n`,
+    });
+  const offered = async (node, key) => (await report(node, key)).headers.get('x-proxpulse-update');
+  const update = () => req('/api/agents/update', { method: 'POST', body: { serverId: srv.id } });
+
+  // senza una firma valida non si può chiedere nulla
+  assert.equal((await update()).status, 400);
+  for (const signature of [
+    '',
+    'ciao',
+    other.sign(script, 'proxpulse-agent'),
+    mine.sign(Buffer.from('altro'), 'proxpulse-agent'),
+  ]) {
+    const res = await put('/api/agents/signature', { signature });
+    assert.equal(res.status, 400, signature.slice(0, 40));
+  }
+  assert.equal((await signing()).signed, false);
+
+  const signature = mine.sign(script, 'proxpulse-agent');
+  const signed = await put('/api/agents/signature', { signature });
+  assert.equal(signed.status, 200);
+  assert.equal((await signed.json()).signing.signed, true);
+  const served = await fetch(`${base}/agent/proxpulse-agent.sh.sig`);
+  assert.equal(served.status, 200);
+  assert.equal(await served.text(), signature);
+
+  // firma pronta, ma finché non lo chiedo dal pannello ai nodi non viene proposto nulla
+  assert.equal(await offered('n1', mine.key), null);
+  assert.equal(
+    (await req('/api/agents/update', { method: 'POST', body: { serverId: 'inesistente' } })).status,
+    404,
+  );
+  const asked = await update();
+  assert.equal(asked.status, 200);
+  const view = (await asked.json()).servers.find((s) => s.id === srv.id);
+  assert.equal(view.canUpdate, true);
+  assert.ok(view.updateRequestedAt);
+  assert.deepEqual(
+    view.nodes.map((n) => [n.node, n.state, n.remote]),
+    [['n1', 'outdated', 'on']],
+  );
+
+  // proposto solo ai nodi di quel server che usano la mia chiave
+  assert.equal(await offered('n2', mine.key), String(AGENT_VERSION));
+  assert.equal(await offered('n3', other.key), null);
+  assert.equal(await offered('n4', ''), null);
+  const nodes = (await (await req('/api/agents')).json()).servers.find((s) => s.id === srv.id).nodes;
+  assert.deepEqual(
+    nodes.map((n) => n.remote),
+    ['on', 'on', 'other-key', 'off'],
+  );
+
+  // cambiare chiave invalida la firma: niente più proposte né firma servita
+  assert.equal((await put('/api/agents/signing-key', { key: other.key, password: PASSWORD })).status, 200);
+  assert.equal((await signing()).signed, false);
+  assert.equal((await fetch(`${base}/agent/proxpulse-agent.sh.sig`)).status, 404);
+  assert.equal(await offered('n5', mine.key), null);
+  assert.equal(await offered('n6', other.key), null);
+
+  // togliere la chiave spegne tutto
+  assert.equal((await put('/api/agents/signing-key', { key: '', password: PASSWORD })).status, 200);
+  assert.equal((await signing()).key, null);
+  await req(`/api/servers/${srv.id}`, { method: 'DELETE' });
+});
+
 test('logout invalida la sessione', async () => {
   assert.equal((await req('/api/logout', { method: 'POST', body: {} })).status, 200);
   assert.equal((await req('/api/overview')).status, 401);
@@ -343,6 +450,8 @@ test('pannello limitato ad alcuni indirizzi: gli altri non vedono nulla, gli age
 
     // i nodi delle sedi continuano a installare l'agent e a inviare i dati
     assert.equal((await from(stranger, '/agent/install.sh')).status, 200);
+    // la firma dell'agent è pubblica come gli script: qui manca (404), ma non è bloccata (403)
+    assert.equal((await from(stranger, '/agent/proxpulse-agent.sh.sig')).status, 404);
     const report = await from(stranger, '/api/agent/report', { method: 'POST', body: 'x' });
     assert.equal(report.status, 401); // arriva al controllo del token, non al blocco per indirizzo
   } finally {

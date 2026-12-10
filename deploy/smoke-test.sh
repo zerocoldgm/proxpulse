@@ -48,7 +48,7 @@ token=$(curl -fsS -H "Cookie: $cookie" "$BASE/api/servers/$id/agent" | sed -n 's
 ok "server creato con il suo token"
 
 # un report minimo, come lo invierebbe un agent
-report=$(printf '===PP:meta===\nagent_version=6\nhostname=ci-node\nproduct=pve\n')
+report=$(printf '===PP:meta===\nagent_version=7\nhostname=ci-node\nproduct=pve\n')
 code=$(printf '%s' "$report" | curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $token" \
   -H 'Content-Type: text/plain' --data-binary @- "$BASE/api/agent/report")
 [ "$code" = 200 ] || fail "report dell'agent rifiutato (HTTP $code)"

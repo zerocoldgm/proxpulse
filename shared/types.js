@@ -46,14 +46,25 @@
  * @property {string | null} receivedAt   ultimo invio
  * @property {string} system              versione di Proxmox dichiarata dal nodo
  * @property {boolean} [off]              nodo senza agent che risulta spento: per ora non si può installare
+ * @property {'on' | 'off' | 'other-key'} [remote]  aggiornamento dal pannello: attivo, non attivo, o attivo
+ *                                        con una chiave diversa da quella impostata nel pannello
+ * @property {string} [updateError]      perché il nodo ha rifiutato l'ultimo aggiornamento proposto
  */
 
 /**
  * Agent di un server. `updateFrom`: nodo da cui `proxpulse-agent update` sistema tutto il server;
- * `needsCommand`: c'è qualcosa da sistemare e serve il comando completo di installazione.
- * @typedef {Server & { nodes: AgentNode[], updateFrom: string | null, needsCommand: boolean }} AgentServer
+ * `needsCommand`: c'è qualcosa da sistemare e serve il comando completo di installazione;
+ * `canUpdate`: almeno un nodo si può aggiornare dal pannello; `updateRequestedAt`: richiesta in corso.
+ * @typedef {Server & { nodes: AgentNode[], updateFrom: string | null, needsCommand: boolean,
+ *   canUpdate: boolean, updateRequestedAt: string | null }} AgentServer
  */
 
-/** @typedef {{ latest: number, servers: AgentServer[] }} AgentFleet  risposta di /api/agents */
+/**
+ * Chiave con cui firmi gli aggiornamenti dell'agent e stato della firma della versione attuale.
+ * @typedef {{ key: string | null, fingerprint: string | null, version: number, signed: boolean,
+ *   signedAt: string | null }} AgentSigning
+ */
+
+/** @typedef {{ latest: number, signing: AgentSigning, servers: AgentServer[] }} AgentFleet  risposta di /api/agents */
 
 export {};

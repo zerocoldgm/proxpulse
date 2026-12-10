@@ -4,6 +4,7 @@ import { createStore } from './lib/store.js';
 import { createCrypto } from './security/crypto.js';
 import { createSettings } from './core/settings.js';
 import { createAccess } from './core/access.js';
+import { createAgentUpdates } from './core/agent-updates.js';
 import { createServers } from './core/servers.js';
 import { createAlerts } from './core/alerts.js';
 import { createMaintenance } from './core/maintenance.js';
@@ -43,6 +44,7 @@ export function createServices({
 
   const settings = createSettings({ store });
   const access = createAccess({ settings, fixed: config.allowIps });
+  const agentUpdates = createAgentUpdates({ settings });
   const servers = createServers({ store, crypto });
   const notifySettings = createNotifySettings({ store, crypto });
   const alerts = createAlerts({ store, staleMin, startedAt });
@@ -74,6 +76,7 @@ export function createServices({
     servers,
     notifySettings,
     offsite,
+    agentUpdates,
     systemIssues,
     poller,
     lifecycle,
@@ -84,6 +87,7 @@ export function createServices({
     store,
     settings,
     access,
+    agentUpdates,
     servers,
     notifySettings,
     channels,

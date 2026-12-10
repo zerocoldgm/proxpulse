@@ -7,6 +7,7 @@ import { onlyFrom } from './security/allow-ips.js';
 import { authRoutes } from './routes/auth.js';
 import { agentScriptRoutes, agentReportRoutes } from './routes/agent.js';
 import { serverRoutes } from './routes/servers.js';
+import { agentFleetRoutes } from './routes/agents.js';
 import { overviewRoutes } from './routes/overview.js';
 import { backupRoutes, RESTORE_BODY_LIMIT } from './routes/backup.js';
 import { notificationRoutes } from './routes/notifications.js';
@@ -31,7 +32,7 @@ export function createApp({ auth, services }) {
   app.use(securityHeaders);
 
   // pubblici: servono ai nodi delle sedi, da qualsiasi indirizzo
-  app.use(agentScriptRoutes());
+  app.use(agentScriptRoutes(services));
   app.use('/api', agentReportRoutes({ ...services, onReport: poller.recheck }));
 
   // per chi è rimasto fuori: risponde solo a chi ha il codice del link
@@ -47,6 +48,7 @@ export function createApp({ auth, services }) {
   api.use(authRoutes({ auth, demo: config.demoMode }));
   api.use(auth.requireAuth);
   api.use(serverRoutes(services));
+  api.use(agentFleetRoutes({ ...services, auth }));
   api.use(overviewRoutes(services));
   api.use(backupRoutes({ ...services, auth }));
   api.use(notificationRoutes(services));

@@ -5,6 +5,9 @@
 #   --url URL --token TOKEN   indirizzo di ProxPulse e token del server; senza, restano quelli
 #                             già salvati su questo nodo (aggiornamento)
 #   --insecure, -k            ProxPulse usa un certificato self-signed
+#   --update-key CHIAVE       attiva su questo nodo l'aggiornamento dal pannello: l'agent installerà
+#                             solo versioni firmate con questa chiave pubblica (parte AAAA… del
+#                             file .pub). Senza l'opzione l'aggiornamento resta solo manuale
 #   --all-nodes               cluster Proxmox VE: installa anche sugli altri nodi, con il
 #                             collegamento SSH che i nodi di un cluster hanno già tra loro
 #   --uninstall               rimuove l'agent da questo nodo
@@ -25,6 +28,7 @@ FILES=(
 URL=""
 TOKEN=""
 INSECURE=""
+UPDATE_KEY=""
 ALL_NODES=0
 
 red() { printf '\033[31m%s\033[0m\n' "$*"; }
@@ -52,6 +56,7 @@ install_files() {
   (
     umask 077
     printf 'PROXPULSE_URL="%s"\nPROXPULSE_TOKEN="%s"\nPROXPULSE_INSECURE=%s\n' "$URL" "$TOKEN" "$INSECURE" > "$CONF.new"
+    [ -z "$UPDATE_KEY" ] || printf 'PROXPULSE_UPDATE_KEY="%s"\n' "$UPDATE_KEY" >> "$CONF.new"
   )
   mv "$CONF.new" "$CONF"
 
@@ -157,6 +162,10 @@ main() {
         INSECURE=1
         shift
         ;;
+      --update-key)
+        UPDATE_KEY="$2"
+        shift 2
+        ;;
       --all-nodes)
         ALL_NODES=1
         shift
@@ -167,19 +176,26 @@ main() {
   done
 
   [ "$(id -u)" -eq 0 ] || die "Esegui come root (sul nodo Proxmox)."
-  # aggiornamento: indirizzo e token restano quelli già salvati su questo nodo
+  # aggiornamento: indirizzo, token e chiave di firma restano quelli già salvati su questo nodo
   if [ -z "$URL$TOKEN" ] && [ -r "$CONF" ]; then
     # shellcheck disable=SC1090
     . "$CONF"
     URL=${PROXPULSE_URL:-}
     TOKEN=${PROXPULSE_TOKEN:-}
     INSECURE=${INSECURE:-${PROXPULSE_INSECURE:-0}}
+    UPDATE_KEY=${UPDATE_KEY:-${PROXPULSE_UPDATE_KEY:-}}
   fi
   INSECURE=${INSECURE:-0}
   [ -n "$URL$TOKEN" ] || die "Mancano --url e --token: copia il comando completo dal pannello ProxPulse."
   local url_re='^https?://[][A-Za-z0-9._:-]+(/[A-Za-z0-9._/-]*)?$'
   [[ "$URL" =~ $url_re ]] || die "URL di ProxPulse non valido: '$URL'"
   [[ "$TOKEN" =~ ^ppa_[a-f0-9]{40}$ ]] || die "Token non valido: copia di nuovo il comando dal pannello ProxPulse."
+  # chiave pubblica Ed25519 nel formato di OpenSSH: sempre 68 caratteri con questo inizio
+  if [ -n "$UPDATE_KEY" ]; then
+    [[ "$UPDATE_KEY" =~ ^AAAAC3NzaC1lZDI1NTE5AAAAI[A-Za-z0-9+/]{43}$ ]] ||
+      die "Chiave di firma non valida: copia di nuovo il comando dal pannello ProxPulse."
+    command -v ssh-keygen > /dev/null || die "ssh-keygen non trovato: serve per controllare la firma degli aggiornamenti."
+  fi
   command -v curl > /dev/null || {
     echo "Installo curl..."
     apt-get update -qq && apt-get install -y -qq curl
@@ -201,6 +217,11 @@ main() {
     exit 1
   fi
   green "✓ Agent installato: invierà i dati ogni minuto."
+  if [ -n "$UPDATE_KEY" ]; then
+    echo "  Aggiornamento dal pannello: attivo, solo per versioni firmate con la tua chiave."
+  else
+    echo "  Aggiornamento dal pannello: non attivo, si aggiorna solo da questo nodo."
+  fi
   echo "  Comandi utili:  proxpulse-agent test  |  proxpulse-agent update  |  proxpulse-agent uninstall"
 
   if [ "$ALL_NODES" = 1 ]; then install_on_cluster; fi

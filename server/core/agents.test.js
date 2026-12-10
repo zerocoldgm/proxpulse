@@ -88,3 +88,52 @@ test('collegamento diretto: i nodi senza agent non sono un problema', async () =
   assert.equal(s.needsCommand, false);
   assert.doesNotMatch(JSON.stringify(s), /segreto|Enc"|Hash"/, 'nessun segreto nella risposta');
 });
+
+test('firma degli aggiornamenti: resta dopo un riavvio, ma vale solo per lo script firmato', async () => {
+  const fs = await import('node:fs');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const { createAgentUpdates, AgentUpdateError, SIGN_NAMESPACE } = await import('./agent-updates.js');
+  const { demoSigner } = await import('../demo/signing.js');
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pp-updates-'));
+  const script = path.join(dir, 'agent.sh');
+  fs.writeFileSync(script, 'AGENT_VERSION=7\n');
+  const { settings } = testServices();
+  const signer = demoSigner();
+  let clock = Date.parse('2026-12-10T10:00:00Z');
+  const start = () => createAgentUpdates({ settings, script, now: () => clock });
+  const outdated = { agentVersion: AGENT_VERSION - 1, updateKey: signer.key };
+
+  let updates = start();
+  assert.throws(() => updates.setSignature('x'), AgentUpdateError, 'prima serve la chiave');
+  assert.throws(() => updates.request('srv'), AgentUpdateError, 'senza firma non si chiede nulla');
+  updates.setKey(signer.key);
+  updates.setSignature(signer.sign(fs.readFileSync(script), SIGN_NAMESPACE));
+  assert.equal(updates.describe().signedAt, '2026-12-10T10:00:00.000Z');
+
+  // la richiesta vale un'ora, solo per quel server e solo per i nodi indietro con questa chiave
+  updates.request('srv');
+  assert.equal(updates.offer('srv', outdated), AGENT_VERSION);
+  assert.equal(updates.offer('altro', outdated), null);
+  assert.equal(updates.offer('srv', { ...outdated, agentVersion: AGENT_VERSION }), null);
+  assert.equal(updates.offer('srv', { ...outdated, updateKey: '' }), null);
+  clock += 61 * 60 * 1000;
+  assert.equal(updates.offer('srv', outdated), null);
+  assert.equal(updates.requestedAt('srv'), null);
+
+  // riavvio con lo stesso script: chiave e firma ci sono ancora, la richiesta no
+  updates = start();
+  assert.equal(updates.describe().signed, true);
+  assert.equal(updates.offer('srv', outdated), null);
+
+  // riavvio dopo un aggiornamento di ProxPulse (script diverso): la firma vecchia non vale più
+  fs.writeFileSync(script, 'AGENT_VERSION=8\n');
+  updates = start();
+  assert.deepEqual(
+    [updates.describe().signed, updates.signature(), updates.key()],
+    [false, null, signer.key],
+  );
+  assert.equal(updates.accepts(outdated), false);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
