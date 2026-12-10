@@ -51,9 +51,9 @@ export function evaluate(snapshot) {
     return { status: 'pending', issues };
   }
   if (!snapshot.reachable) {
-    const what = snapshot.mode === 'agent' ? 'Sede offline' : 'Server non raggiungibile';
+    const what = snapshot.mode === 'agent' ? 'Server offline' : 'Server non raggiungibile';
     add('offline', 'server', `${what}: ${snapshot.error}`, { id: 'offline' });
-    // in modalità agent l'avviso "agent non risponde" è già compreso in "sede offline"
+    // in modalità agent l'avviso "agent non risponde" è già compreso in "server offline"
     evaluateHwRaid(snapshot.hwraid, add, { skipStale: snapshot.mode === 'agent' });
     return { status: 'offline', issues };
   }

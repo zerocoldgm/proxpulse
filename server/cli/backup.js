@@ -4,7 +4,7 @@
  * La passphrase si passa sulla prima riga dello standard input.
  *
  *   node server/cli/backup.js create  > proxpulse.ppbak
- *   node server/cli/backup.js restore FILE      sostituisce le sedi e stampa le righe per .env
+ *   node server/cli/backup.js restore FILE      sostituisce sedi e server e stampa le righe per .env
  */
 import fs from 'node:fs';
 import { BackupError, applyBackup, createBackup, openBackup } from '../core/backup.js';
@@ -20,7 +20,7 @@ async function main() {
   if (command === 'restore' && file) {
     const backup = await openBackup(fs.readFileSync(file, 'utf8'), await readStdinLine());
     const count = applyBackup(backup);
-    console.error(`Ripristinate ${count} sedi dal backup del ${backup.createdAt}`);
+    console.error(`Ripristinati ${count} server dal backup del ${backup.createdAt}`);
     for (const [k, v] of Object.entries(backup.env)) console.log(`${k}=${v}`);
     return;
   }

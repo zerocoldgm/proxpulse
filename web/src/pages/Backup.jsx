@@ -163,7 +163,7 @@ function AutoCard({ auto }) {
         </ul>
       ) : (
         <Empty icon={CalendarClock} title="Ancora nessun backup">
-          Il primo viene creato pochi minuti dopo l'avvio, se c'è almeno una sede.
+          Il primo viene creato pochi minuti dopo l'avvio, se c'è almeno un server.
         </Empty>
       )}
       {auto?.enabled && (
@@ -382,7 +382,7 @@ function RestoreCard({ onRestored }) {
       });
       setF({ passphrase: '', password: '', confirm: false });
       onRestored();
-      return `Ripristinate ${res.servers} sedi dal backup del ${dateTime(res.createdAt)}. Gli agent riprendono a inviare entro un minuto.`;
+      return `Ripristinati ${res.servers} server dal backup del ${dateTime(res.createdAt)}. Gli agent riprendono a inviare entro un minuto.`;
     });
   };
 
@@ -391,7 +391,7 @@ function RestoreCard({ onRestored }) {
       <CardHeader
         icon={Upload}
         title="Ripristina da un backup"
-        subtitle="Sostituisce tutte le sedi attuali"
+        subtitle="Sostituisce tutte le sedi e i server attuali"
       />
       <form onSubmit={submit} className="space-y-4 p-5">
         <Field label="File di backup (.ppbak)">
@@ -422,8 +422,8 @@ function RestoreCard({ onRestored }) {
             onChange={(e) => setF({ ...f, confirm: e.target.checked })}
             required
           />
-          Ho capito: le sedi configurate ora verranno sostituite da quelle del backup. La password di accesso
-          e le impostazioni di questo server non cambiano.
+          Ho capito: le sedi e i server configurati ora verranno sostituiti da quelli del backup. La password
+          di accesso e le impostazioni di questo server non cambiano.
         </label>
         <Message result={result} />
         <button className="btn-primary" disabled={busy || !f.confirm}>

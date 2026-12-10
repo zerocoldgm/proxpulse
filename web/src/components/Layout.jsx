@@ -17,6 +17,7 @@ import Logo from './Logo.jsx';
 import { StatusDot, TypeBadge } from './ui.jsx';
 import { useData } from '../data.jsx';
 import { ago } from '../format.js';
+import { groupBySite } from '../sites.js';
 
 function NavItem({ to, icon: Icon, label, badge, end }) {
   return (
@@ -69,19 +70,29 @@ export default function Layout({ onLogout, demo }) {
         <NavItem to="/backup" icon={DatabaseBackup} label="Backup" />
       </nav>
       <div className="mt-6 px-5 text-[11px] font-medium uppercase tracking-wider text-faint">Sedi</div>
-      <div className="mt-2 flex-1 space-y-0.5 overflow-y-auto px-3 pb-3">
-        {servers.map((s) => (
-          <NavLink
-            key={s.id}
-            to={`/servers/${s.id}`}
-            className={({ isActive }) =>
-              `flex items-center gap-2.5 rounded-lg px-3 py-1.5 text-sm transition ${isActive ? 'bg-surface-3 text-fg' : 'text-muted hover:bg-surface-2 hover:text-fg'}`
-            }
-          >
-            <StatusDot status={s.status} size="h-2 w-2" />
-            <span className="flex-1 truncate">{s.name}</span>
-            <TypeBadge type={s.type} />
-          </NavLink>
+      <div className="mt-2 flex-1 space-y-3 overflow-y-auto px-3 pb-3">
+        {groupBySite(servers).map((g) => (
+          <div key={g.name}>
+            <div className="flex items-center gap-2 px-3 py-1 text-xs font-medium text-fg/80">
+              <StatusDot status={g.status} size="h-2 w-2" pulse={false} />
+              <span className="truncate">{g.name}</span>
+            </div>
+            <div className="ml-[17px] space-y-0.5 border-l border-line pl-2">
+              {g.servers.map((s) => (
+                <NavLink
+                  key={s.id}
+                  to={`/servers/${s.id}`}
+                  className={({ isActive }) =>
+                    `flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-sm transition ${isActive ? 'bg-surface-3 text-fg' : 'text-muted hover:bg-surface-2 hover:text-fg'}`
+                  }
+                >
+                  <StatusDot status={s.status} size="h-2 w-2" />
+                  <span className="flex-1 truncate">{s.name}</span>
+                  <TypeBadge type={s.type} />
+                </NavLink>
+              ))}
+            </div>
+          </div>
         ))}
         {!servers.length && <p className="px-3 py-1 text-xs text-faint">Nessuna sede configurata</p>}
       </div>

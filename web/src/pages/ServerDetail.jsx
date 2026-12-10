@@ -14,6 +14,7 @@ import {
   CircuitBoard,
   Plug,
   Wrench,
+  MapPin,
 } from 'lucide-react';
 import AgentModal from '../components/AgentModal.jsx';
 import { HwRaidNode } from '../components/hwraid.jsx';
@@ -44,7 +45,7 @@ const DURATIONS = [
   [1440, '24 ore'],
 ];
 
-/** Pulsante "Manutenzione": silenzia le notifiche della sede per il tempo scelto. */
+/** Pulsante "Manutenzione": silenzia le notifiche del server per il tempo scelto. */
 function MaintenanceButton({ serverId, active, onChange }) {
   const [open, setOpen] = useState(false);
   const [error, setError] = useState('');
@@ -76,7 +77,8 @@ function MaintenanceButton({ serverId, active, onChange }) {
       {open && (
         <div className="absolute right-0 z-20 mt-2 w-64 rounded-xl border border-line bg-surface p-2 shadow-xl">
           <p className="px-2 pb-2 pt-1 text-xs text-muted">
-            Silenzia le notifiche di questa sede. I problemi ancora presenti alla fine ti verranno notificati.
+            Silenzia le notifiche di questo server. I problemi ancora presenti alla fine ti verranno
+            notificati.
           </p>
           {DURATIONS.map(([minutes, label]) => (
             <button
@@ -142,6 +144,11 @@ export default function ServerDetail() {
             {server.type === 'pbs' ? <Archive className="h-6 w-6" /> : <Network className="h-6 w-6" />}
           </span>
           <div>
+            {server.site && (
+              <p className="mb-0.5 flex items-center gap-1 text-xs text-muted">
+                <MapPin className="h-3 w-3" /> {server.site}
+              </p>
+            )}
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-xl font-semibold tracking-tight">{server.name}</h1>
               <TypeBadge type={server.type} />
@@ -149,7 +156,7 @@ export default function ServerDetail() {
               <MaintenanceBadge untilIso={maintenance?.until} />
             </div>
             <p className="mt-1 font-mono text-xs text-muted">
-              {server.mode === 'agent' ? 'collegata tramite agent' : `https://${server.host}:${server.port}`}
+              {server.mode === 'agent' ? 'collegato tramite agent' : `https://${server.host}:${server.port}`}
               {s?.version && ` · ${s.version}`}
               {s?.cluster &&
                 ` · cluster "${s.cluster.name}" ${s.cluster.quorate ? '(quorum OK)' : '(SENZA QUORUM)'}`}
@@ -185,7 +192,7 @@ export default function ServerDetail() {
         <div className="mb-6 flex items-start gap-3 rounded-xl border border-info/30 bg-info/10 px-4 py-3 text-sm text-info">
           <Wrench className="mt-0.5 h-4 w-4 shrink-0" />
           <span>
-            Sede in manutenzione fino alle {until(maintenance.until)}: le notifiche sono silenziate. I
+            Server in manutenzione fino alle {until(maintenance.until)}: le notifiche sono silenziate. I
             problemi ancora presenti alla fine ti verranno notificati.
           </span>
         </div>

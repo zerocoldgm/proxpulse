@@ -267,7 +267,7 @@ export default function Notifications() {
     <form onSubmit={submit}>
       <PageHeader
         title="Notifiche"
-        subtitle="Un avviso quando una sede va offline, un disco si guasta o un RAID si degrada"
+        subtitle="Un avviso quando un server va offline, un disco si guasta o un RAID si degrada"
         right={
           <button className="btn-primary" disabled={save?.loading}>
             Salva
@@ -420,8 +420,8 @@ export default function Notifications() {
             <div>
               <p className="mb-1.5 font-medium">Sempre</p>
               <p className="text-muted">
-                Sede o nodo offline, disco guasto, pool ZFS o RAID hardware degradato, disco mancante, cluster
-                senza quorum, storage oltre il 95%.
+                Server o nodo offline, disco guasto, pool ZFS o RAID hardware degradato, disco mancante,
+                cluster senza quorum, storage oltre il 95%.
               </p>
             </div>
             <Toggle

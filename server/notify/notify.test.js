@@ -89,7 +89,7 @@ test('messaggio: oggetto chiaro e eventi dal più grave', () => {
     { ...OFFLINE, kind: 'open', server: 'Sede Napoli', at: now },
     { ...DISK, kind: 'resolved', server: 'Sede Milano', at: now, firstSeen: now },
   ]);
-  assert.match(msg.subject, /^⚫ ProxPulse: 1 problema critico · 3 sedi$/);
+  assert.match(msg.subject, /^⚫ ProxPulse: 1 problema critico · 3 server$/);
   assert.ok(msg.text.indexOf('OFFLINE') < msg.text.indexOf('ATTENZIONE'));
   assert.ok(msg.text.indexOf('ATTENZIONE') < msg.text.indexOf('RISOLTO'));
   const single = buildMessage([{ ...DISK, kind: 'open', server: 'Sede Milano', at: now }]);

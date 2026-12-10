@@ -3,6 +3,7 @@ import { X, Copy, Check, Terminal, RotateCcw, Trash2, Loader2, CircleCheck, Info
 import { api } from '../api.js';
 import { StatusBadge } from './ui.jsx';
 import { ago } from '../format.js';
+import { serverLabel } from '../sites.js';
 
 const URL_KEY = 'pp_agent_url';
 
@@ -123,8 +124,8 @@ export default function AgentModal({ server, onClose }) {
       <div className="relative flex h-full w-full max-w-2xl flex-col border-l border-line bg-surface shadow-2xl">
         <div className="flex items-center justify-between border-b border-line px-6 py-4">
           <div>
-            <h2 className="font-semibold">{isAgent ? 'Collega i nodi della sede' : 'Agent RAID hardware'}</h2>
-            <p className="text-xs text-muted">{server.name}</p>
+            <h2 className="font-semibold">{isAgent ? 'Collega il server' : 'Agent RAID hardware'}</h2>
+            <p className="text-xs text-muted">{serverLabel(server)}</p>
           </div>
           <button type="button" onClick={onClose} className="btn-ghost px-2" aria-label="Chiudi">
             <X className="h-4 w-4" />
@@ -134,10 +135,11 @@ export default function AgentModal({ server, onClose }) {
         <div className="flex-1 space-y-6 overflow-y-auto px-6 py-5">
           {isAgent ? (
             <p className="text-sm text-muted">
-              Installa l'agent su <span className="text-fg">ogni nodo</span> Proxmox VE o Backup Server della
-              sede. Ogni minuto invia a ProxPulse stato dei nodi, dischi SMART, ZFS, storage, backup e RAID
-              hardware, con una connessione <span className="text-fg">in uscita</span> HTTPS: nella sede non
-              serve aprire porte. Se l'agent smette di inviare, la sede risulta offline.
+              Installa l'agent su questo server Proxmox VE o Backup Server (in un cluster, su{' '}
+              <span className="text-fg">ogni nodo</span>). Ogni minuto invia a ProxPulse stato dei nodi,
+              dischi SMART, ZFS, storage, backup e RAID hardware, con una connessione{' '}
+              <span className="text-fg">in uscita</span> HTTPS: nella sede non serve aprire porte. Se l'agent
+              smette di inviare, il server risulta offline.
             </p>
           ) : (
             <p className="text-sm text-muted">
@@ -183,7 +185,13 @@ export default function AgentModal({ server, onClose }) {
                 • In Proxmox: seleziona il nodo → <span className="text-muted">Shell</span>, incolla e premi
                 Invio.
               </li>
-              <li>• In un cluster ripeti lo stesso comando su ogni nodo: il token vale per tutta la sede.</li>
+              <li>
+                • In un cluster ripeti lo stesso comando su ogni nodo: il token vale per tutto il cluster.
+              </li>
+              <li>
+                • Un altro Proxmox VE separato o un Backup Server della stessa sede va aggiunto come server a
+                parte, con il suo comando: ProxPulse rifiuta i dati di un server con il comando sbagliato.
+              </li>
               <li>• Lo stesso comando serve anche per aggiornare l'agent.</li>
             </ul>
           </Step>

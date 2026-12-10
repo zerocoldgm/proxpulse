@@ -2,8 +2,9 @@
 
 Monitoraggio centralizzato di **Proxmox VE** e **Proxmox Backup Server** installati in **sedi diverse**, da un unico pannello web.
 
-- 🟢 **Sedi e nodi attivi/inattivi**: se una sede smette di inviare dati (server spento o internet assente) lo vedi subito
-- 🚨 **Riepilogo delle sole sedi con problemi** in panoramica: per ognuna lo stato e i problemi principali, dal più grave; la griglia delle sedi si può filtrare su "Con problemi"
+- 🏢 **Server raggruppati per sede**: in ogni sede più Proxmox VE (cluster o singoli) e più Backup Server
+- 🟢 **Server e nodi attivi/inattivi**: se un server smette di inviare dati (spento o internet della sede assente) lo vedi subito
+- 🚨 **Riepilogo delle sole sedi con problemi** in panoramica: per ognuna lo stato e i problemi principali, dal più grave; la griglia dei server si può filtrare su "Con problemi"
 - 💽 **Salute dei dischi**: stato SMART (PASSED / FAILED) di ogni disco, modello, seriale, usura di SSD/NVMe
 - 🧱 **RAID ZFS**: stato di ogni pool (ONLINE / DEGRADED / FAULTED) e di **ogni singolo disco**, con errori read/write/checksum. Se un disco si rompe vedi esattamente quale (nome e seriale)
 - 🎛️ **RAID hardware e mdadm**: Dell PERC, Broadcom/LSI MegaRAID, HPE Smart Array, Adaptec/Microchip, RAID software Linux. Stato di controller, batteria/cache, array (Ottimale / Degradato / In ricostruzione) e di ogni disco con slot e seriale
@@ -11,23 +12,23 @@ Monitoraggio centralizzato di **Proxmox VE** e **Proxmox Backup Server** install
 - ⚠️ Backup, verify, sync e GC falliti nelle ultime 24 ore
 - 🗂️ **Backup mancanti delle VM/CT**: VM senza backup da più di 48 ore, VM non incluse in nessun job di backup, datastore PBS che non ricevono più backup
 - 📈 **Andamento e previsioni**: grafici dello spazio usato e dell'usura degli SSD, con la stima di quando uno storage sarà pieno ("pieno tra circa 20 giorni")
-- 🔔 **Notifiche via email, Telegram o webhook** quando una sede va offline, un disco si guasta o un RAID si degrada: si configurano dal pannello, con invio di prova e promemoria
-- 🔧 **Manutenzione e presa in carico**: silenzi una sede mentre ci lavori, fermi i promemoria di un problema che stai già risolvendo
+- 🔔 **Notifiche via email, Telegram o webhook** quando un server va offline, un disco si guasta o un RAID si degrada: si configurano dal pannello, con invio di prova e promemoria
+- 🔧 **Manutenzione e presa in carico**: silenzi un server mentre ci lavori, fermi i promemoria di un problema che stai già risolvendo
 - 💓 **Controllo esterno**: se si ferma ProxPulse stesso (VPS spenta o bloccata) ti avvisa un servizio esterno come healthchecks.io
 - 💾 **Backup cifrati e cambio server** senza ricollegare le sedi, con **copia automatica fuori dalla VPS** (Hetzner Storage Box, Nextcloud o email)
 
 ![Panoramica](docs/dashboard.png)
 ![Dischi e RAID](docs/dischi-raid.png)
-![Aggiungere una sede](docs/aggiungi-sede.png)
+![Aggiungere un server a una sede](docs/aggiungi-sede.png)
 
 ## Come funziona
 
 ```
   Sede Milano                    Sede Roma
-  ┌───────────────┐              ┌───────────────┐
-  │ pve01  pve02  │              │ pve-roma  pbs │
-  │ (agent)       │              │ (agent)       │
-  └──────┬────────┘              └──────┬────────┘
+  ┌───────────────────────┐      ┌───────────────────────┐
+  │ Cluster: pve01  pve02 │      │ pve-roma   pbs-roma   │
+  │ Backup:  pbs-milano   │      │                       │
+  └──────┬────────────────┘      └──────┬────────────────┘
          │  HTTPS in uscita, ogni minuto │
          └──────────────┬────────────────┘
                         ▼
@@ -42,8 +43,8 @@ Su ogni nodo Proxmox gira l'**agent ProxPulse**, uno script bash che legge i dat
 alla VPS con una connessione HTTPS **in uscita**.
 
 - Nelle sedi **non serve aprire porte**, né VPN, né IP pubblici.
-- Non servono utenti o token Proxmox: l'agent si autentica a ProxPulse con un token per sede.
-- Se una sede smette di inviare per più di 3 minuti risulta **offline**.
+- Non servono utenti o token Proxmox: l'agent si autentica a ProxPulse con un token per server.
+- Se un server smette di inviare per più di 3 minuti risulta **offline**.
 
 > Per server raggiungibili direttamente (es. nella stessa rete di ProxPulse) è disponibile anche la
 > [connessione diretta via API](#connessione-diretta-via-api-avanzato).
@@ -95,17 +96,34 @@ Alla fine apri `https://tuodominio` e accedi.
 | Nuovo server da un backup | `bash deploy/install-vps.sh --restore FILE.ppbak` |
 | Vedere i log | `docker compose logs -f` |
 
-## Aggiungere una sede
+## Aggiungere sedi e server
 
-1. In ProxPulse: **Sedi e server → Aggiungi sede**, scrivi un nome (es. "Sede Milano") e premi **Crea e mostra il comando**.
-2. Su **ogni nodo** della sede apri la **Shell** (in Proxmox: seleziona il nodo → *Shell*) e incolla il comando, del tipo:
+Una **sede** (es. "Milano") raggruppa i server che hai in quel luogo. Ogni **server** in ProxPulse è un cluster
+Proxmox VE, un Proxmox VE singolo oppure un Proxmox Backup Server, e ha il suo comando:
+
+| Nella sede hai | In ProxPulse aggiungi |
+|---|---|
+| Un cluster Proxmox VE (più nodi) | **un server**: lo stesso comando su ogni nodo del cluster |
+| Più Proxmox VE separati (non in cluster) | **un server per ognuno** |
+| Uno o più Proxmox Backup Server | **un server per ognuno** |
+
+1. In ProxPulse: **Sedi e server → Aggiungi server**. Scrivi la **sede** (es. "Milano": se esiste già la trovi
+   nei suggerimenti, altrimenti viene creata) e il **nome del server** (es. "Cluster produzione", "Backup"),
+   poi premi **Crea e mostra il comando**. Per aggiungere un altro server a una sede c'è anche il pulsante **+ Server** sulla sede.
+2. Sul server (in un cluster, su **ogni nodo**) apri la **Shell** (in Proxmox: seleziona il nodo → *Shell*) e incolla il comando, del tipo:
    ```bash
    curl -fsSL https://proxpulse.tuodominio.it/agent/install.sh | bash -s -- --url https://proxpulse.tuodominio.it --token ppa_...
    ```
-3. Il terminale mostra subito cosa è stato rilevato (nodo, dischi, pool ZFS, controller RAID) e la sede compare in ProxPulse.
+3. Il terminale mostra subito cosa è stato rilevato (nodo, dischi, pool ZFS, controller RAID) e il server compare nella sua sede.
 
-Lo stesso comando vale per Proxmox VE e Proxmox Backup Server (il tipo viene riconosciuto da solo),
-per tutti i nodi di un cluster e anche per aggiornare l'agent.
+Il tipo (Proxmox VE o Backup Server) viene riconosciuto da solo e lo stesso comando serve anche per aggiornare l'agent.
+Se usi per sbaglio il comando di un server su un altro (un Backup Server con il comando del cluster, o un Proxmox VE
+che non fa parte di quel cluster), ProxPulse **rifiuta i dati** e il terminale spiega cosa fare, invece di mescolare
+i dati dei due server.
+
+Le sedi si rinominano con **Rinomina** nella pagina Sedi e server (dando il nome di un'altra sede, le due si uniscono);
+un server si sposta in un'altra sede con **Modifica**. In Panoramica i server sono raggruppati per sede, e il riquadro
+**Sedi con problemi** mostra solo le sedi, e i loro server, che hanno qualcosa che non va.
 
 L'installazione crea solo `/usr/local/bin/proxpulse-agent`, `/etc/proxpulse-agent.conf` (permessi 600) e un timer systemd.
 Comandi utili sul nodo:
@@ -115,7 +133,7 @@ proxpulse-agent test        # invia subito i dati e mostra cosa è stato rilevat
 proxpulse-agent uninstall   # rimuove tutto
 ```
 
-Se rigeneri il token della sede dal pannello, i vecchi agent vengono rifiutati finché non riesegui il nuovo comando.
+Se rigeneri il token di un server dal pannello, i vecchi agent vengono rifiutati finché non riesegui il nuovo comando.
 
 ### RAID hardware: strumenti del produttore
 
@@ -140,7 +158,7 @@ apt update && apt install ssacli
 
 ### Cosa viene segnalato
 
-- **Offline**: la sede non invia dati da più di 3 minuti
+- **Offline**: il server non invia dati da più di 3 minuti
 - **Critico**: nodo offline, disco SMART FAILED, pool ZFS o array RAID degradato/guasto, disco mancante, mdadm con disco `(F)`, storage oltre il 95%
 - **Attenzione**: disco in ricostruzione, *predictive failure*, errori media, SSD quasi consumato, batteria/cache del controller non ottimale, backup fallito, storage oltre l'85%, strumento RAID mancante, VM/CT senza backup recente, storage che si riempirà entro 14 giorni
 
@@ -157,17 +175,17 @@ presente negli storage di backup del nodo (PBS, NFS, disco USB…) e i job di ba
 | Ultimo backup più vecchio di 7 giorni | Critico |
 | Datastore PBS che non riceve backup da più di 48 ore | Attenzione |
 
-Nella pagina della sede, riquadro **Backup delle VM/CT**, vedi l'elenco con la data dell'ultimo backup. Le VM che non
+Nella pagina del server, riquadro **Backup delle VM/CT**, vedi l'elenco con la data dell'ultimo backup. Le VM che non
 vuoi salvare (test, template di lavoro…) si escludono con **Escludi**: non generano più avvisi.
 Le soglie si cambiano nel file `.env` (`GUEST_BACKUP_WARN_HOURS`, `GUEST_BACKUP_CRIT_HOURS`).
 
-> Serve l'agent versione 4: sulle sedi già collegate esegui di nuovo il comando di installazione (pagina
-> **Sedi e server**, pulsante "Comando agent" della sede). Finché non lo fai, il riquadro te lo ricorda e gli altri controlli continuano normalmente.
+> Serve l'agent versione 4: sui server già collegati esegui di nuovo il comando di installazione (pagina
+> **Sedi e server**, pulsante "Comando agent" del server). Finché non lo fai, il riquadro te lo ricorda e gli altri controlli continuano normalmente.
 
 ### Andamento e previsioni
 
 ProxPulse conserva lo storico dello spazio usato (storage, pool ZFS, datastore PBS) e dell'usura degli SSD:
-un valore all'ora per 14 giorni e uno al giorno per circa 13 mesi. Nella pagina della sede, riquadro **Andamento e previsioni**,
+un valore all'ora per 14 giorni e uno al giorno per circa 13 mesi. Nella pagina del server, riquadro **Andamento e previsioni**,
 vedi i grafici (14 giorni o 1 anno) con la proiezione tratteggiata; in **Panoramica** il riquadro
 **Spazio in esaurimento** elenca gli storage che si riempiranno entro 30 giorni.
 
@@ -188,19 +206,19 @@ Nel pannello, pagina **Notifiche**: attiva uno o più canali, premi **Invia prov
 | **Webhook** | Un indirizzo che riceve una richiesta `POST` con JSON (`subject`, `text`, `events`): per n8n, Home Assistant, chat aziendali… |
 
 Cosa arriva:
-- **subito**: sede o nodo offline, disco guasto, pool ZFS o RAID degradato, disco mancante, cluster senza quorum, storage pieno
+- **subito**: server o nodo offline, disco guasto, pool ZFS o RAID degradato, disco mancante, cluster senza quorum, storage pieno
 - **se vuoi**: anche gli avvisi "attenzione" (disco in ricostruzione, SSD usurato, backup fallito…) e il messaggio quando un problema **si risolve**
 - **promemoria**: se un problema critico resta aperto, ti viene ricordato (ogni giorno di default)
 
 Gli eventi dello stesso controllo arrivano in **un unico messaggio**. Se un canale non risponde, ProxPulse riprova dopo
 30 secondi e dopo 2 minuti; l'esito di ogni invio è nella pagina Notifiche.
 Lo stato degli avvisi è salvato su disco: dopo un riavvio o un aggiornamento di ProxPulse non arrivano doppioni,
-e mentre una sede è offline i suoi problemi (es. un disco guasto) restano aperti invece di risultare "risolti".
+e mentre un server è offline i suoi problemi (es. un disco guasto) restano aperti invece di risultare "risolti".
 
 ### Manutenzione e presa in carico
 
-- **Manutenzione**: nella pagina della sede premi **Manutenzione** e scegli per quanto (da 30 minuti a 24 ore).
-  Le notifiche di quella sede si fermano, i problemi restano visibili nel pannello. Alla fine, i problemi nati durante
+- **Manutenzione**: nella pagina del server premi **Manutenzione** e scegli per quanto (da 30 minuti a 24 ore).
+  Le notifiche di quel server si fermano, i problemi restano visibili nel pannello. Alla fine, i problemi nati durante
   la manutenzione **e ancora presenti** ti vengono notificati; quelli risolti nel frattempo (es. riavvio, disco sostituito) no.
 - **Preso in carico**: nella pagina **Avvisi**, sul singolo problema. Resta aperto ma non manda più promemoria;
   quando si risolve ricevi comunque l'avviso.
@@ -219,8 +237,8 @@ Va bene anche [Uptime Kuma](https://github.com/louislam/uptime-kuma) (monitor di
 
 ## Backup e cambio server
 
-Il backup contiene **le sedi con i loro token**, le notifiche, la copia esterna, la password di accesso (come hash) e le impostazioni (dominio, soglie).
-Ripristinandolo su un altro server gli agent delle sedi continuano a funzionare: **sui nodi non si tocca nulla**.
+Il backup contiene **sedi e server con i loro token**, le notifiche, la copia esterna, la password di accesso (come hash) e le impostazioni (dominio, soglie).
+Ripristinandolo su un altro server gli agent continuano a funzionare: **sui nodi non si tocca nulla**.
 Il file è cifrato (AES-256-GCM, chiave derivata dalla passphrase con scrypt): senza passphrase non si apre.
 
 - **Automatici**: uno al giorno in `data/backups/` (ultimi 14, `BACKUP_KEEP`), cifrati con `BACKUP_PASSPHRASE`.
@@ -257,13 +275,13 @@ Il file è cifrato (AES-256-GCM, chiave derivata dalla passphrase con scrypt): s
    - **dominio diverso** (es. passi da `sslip.io` a un dominio tuo): installa con `--restore FILE --domain nuovo.dominio.it`,
      poi nel pannello del **vecchio** server apri **Backup → Sposta gli agent** e indica il nuovo indirizzo. Al prossimo invio
      ogni agent prova il nuovo server e, se risponde, lo usa da lì in poi.
-4. Quando nel nuovo pannello tutte le sedi sono online, spegni il vecchio server.
+4. Quando nel nuovo pannello tutti i server sono online, spegni il vecchio server.
 
 > Se il vecchio server non è più raggiungibile **e** il dominio cambia, gli agent non possono sapere il nuovo indirizzo:
 > in quel caso va rieseguito il comando di installazione sui nodi. Con un dominio tuo questo non succede mai:
 > per questo conviene usare un dominio fin dall'inizio.
 
-Il backup si può ripristinare anche dal pannello (**Backup → Ripristina**): sostituisce le sedi, mentre password e
+Il backup si può ripristinare anche dal pannello (**Backup → Ripristina**): sostituisce sedi e server, mentre password e
 impostazioni del server restano quelle attuali.
 
 ## Sicurezza
@@ -273,7 +291,7 @@ impostazioni del server restano quelle attuali.
 - **Operazioni delicate** (backup, ripristino, spostamento degli agent) richiedono di nuovo la password
 - **Sessioni** lato server con cookie `__Host-` `HttpOnly`, `Secure`, `SameSite=Strict`, scadenza per inattività (2 ore) e assoluta (12 ore)
 - **Protezione CSRF** (controllo dell'origine + solo JSON) e intestazioni di sicurezza (CSP restrittiva, HSTS, `X-Frame-Options`, …)
-- **Token degli agent** diversi per ogni sede, salvati cifrati e confrontati in tempo costante; token sbagliati ripetuti bloccano l'IP
+- **Token degli agent** diversi per ogni server, salvati cifrati e confrontati in tempo costante; token sbagliati ripetuti bloccano l'IP
 - Eventuali token API Proxmox (connessione diretta) cifrati con AES-256-GCM, mai inviati al browser
 - **Container** senza privilegi: utente non root, filesystem in sola lettura, nessuna capability, l'app non è esposta direttamente (solo tramite Caddy)
 - **VPS**: firewall, fail2ban, aggiornamenti automatici, SSH solo con chiave
@@ -281,7 +299,7 @@ impostazioni del server restano quelle attuali.
 
 ## Connessione diretta via API (avanzato)
 
-Se ProxPulse può raggiungere direttamente un server (stessa rete o VPN), puoi collegarlo senza agent: *Aggiungi sede → Connessione diretta*.
+Se ProxPulse può raggiungere direttamente un server (stessa rete o VPN), puoi collegarlo senza agent: *Aggiungi server → Connessione diretta*.
 Serve un token API in sola lettura.
 
 **Proxmox VE** (su un nodo qualsiasi del cluster, come root):
@@ -323,7 +341,7 @@ Stack: Node.js 22 + Express 5, React 19 + Vite + Tailwind CSS 4, agent in bash. 
 server/
   agent/        ricezione e lettura dei dati inviati dagli agent, parser RAID, script dell'agent
   collectors/   lettura dei dati Proxmox (dalle API o dai report degli agent)
-  core/         elenco sedi, ciclo di controllo, valutazione della salute, avvisi, backup
+  core/         sedi e server, ciclo di controllo, valutazione della salute, avvisi, backup
   notify/       notifiche: impostazioni, email, Telegram, webhook
   security/     password, sessioni, limiti tentativi, intestazioni HTTP, cifratura
   routes/       API HTTP

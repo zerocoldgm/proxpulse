@@ -33,8 +33,8 @@ function details(e, now) {
 
 function subjectFor(events) {
   const open = events.filter((e) => e.kind !== 'resolved');
-  const sites = [...new Set(events.map((e) => e.server))];
-  const where = sites.length === 1 ? sites[0] : `${sites.length} sedi`;
+  const servers = [...new Set(events.map((e) => e.server))];
+  const where = servers.length === 1 ? servers[0] : `${servers.length} server`;
   if (!open.length)
     return `🟢 ProxPulse: ${events.length === 1 ? 'problema risolto' : `${events.length} problemi risolti`} · ${where}`;
   const worst = open[0];

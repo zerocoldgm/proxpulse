@@ -11,6 +11,7 @@ import {
   ShieldAlert,
   CircleAlert,
   TrendingUp,
+  MapPin,
 } from 'lucide-react';
 import { useData } from '../data.jsx';
 import {
@@ -29,6 +30,7 @@ import {
 import { diskStatus, poolStatus } from '../components/health.jsx';
 import { ProblemServers, hasProblems } from '../components/ProblemServers.jsx';
 import { bytes, pct, ago, STATUS_LABEL } from '../format.js';
+import { groupBySite, serverLabel } from '../sites.js';
 
 function ServerCard({ s, thresholds }) {
   const st = s.status;
@@ -173,7 +175,7 @@ function FillingUp({ servers }) {
     .sort((a, b) => a.daysToFull - b.daysToFull);
   if (!items.length) return null;
   return (
-    <Card className="mb-6">
+    <Card className="mb-6 overflow-hidden">
       <CardHeader
         icon={TrendingUp}
         title="Spazio in esaurimento"
@@ -188,7 +190,7 @@ function FillingUp({ servers }) {
             <Link to={`/servers/${f.server.id}`} className="block px-5 py-3 hover:bg-surface-2/60">
               <div className="mb-1.5 flex items-baseline justify-between gap-3 text-sm">
                 <span className="min-w-0 truncate">
-                  {f.label} <span className="text-xs text-muted">· {f.server.name}</span>
+                  {f.label} <span className="text-xs text-muted">· {serverLabel(f.server)}</span>
                 </span>
                 <span className={`shrink-0 text-xs ${f.daysToFull <= 14 ? 'text-warn' : 'text-muted'}`}>
                   pieno tra ~{f.daysToFull} giorni
@@ -232,7 +234,7 @@ function Meter({ label, value, hint }) {
 
 const FILTER_KEY = 'pp.dashboard.filter';
 
-/** Filtro della griglia delle sedi, ricordato nel browser. */
+/** Filtro della griglia dei server, ricordato nel browser. */
 function useSitesFilter() {
   const [value, setValue] = useState(() =>
     localStorage.getItem(FILTER_KEY) === 'problems' ? 'problems' : 'all',
@@ -259,7 +261,7 @@ function FilterTabs({ value, onChange, total, problems }) {
   );
   return (
     <div className="flex rounded-lg border border-line bg-surface p-0.5">
-      {tab('all', `Tutte (${total})`)}
+      {tab('all', `Tutti (${total})`)}
       {tab('problems', `Con problemi (${problems})`)}
     </div>
   );
@@ -274,7 +276,10 @@ export default function Dashboard() {
   const active = issues.filter((i) => i.severity !== 'info');
   const critical = active.filter((i) => i.severity === 'critical' || i.severity === 'offline');
   const withProblems = servers.filter(hasProblems);
-  const shown = filter === 'problems' ? withProblems : servers;
+  const groups = groupBySite(servers)
+    .map((g) => ({ ...g, shown: filter === 'problems' ? g.servers.filter(hasProblems) : g.servers }))
+    .filter((g) => g.shown.length);
+  const sitesCount = groupBySite(servers).length;
 
   const overall =
     summary.servers.offline || summary.servers.critical
@@ -288,11 +293,11 @@ export default function Dashboard() {
       <>
         <PageHeader title="Panoramica" subtitle="Stato complessivo dell'infrastruttura" />
         <Card>
-          <Empty icon={Server} title="Nessuna sede collegata">
-            Aggiungi la prima sede: basta un comando sui nodi Proxmox VE o Backup Server.
+          <Empty icon={Server} title="Nessun server collegato">
+            Aggiungi il primo server di una sede: basta un comando sui nodi Proxmox VE o Backup Server.
             <div className="mt-5">
               <Link to="/settings" className="btn-primary">
-                <Plus className="h-4 w-4" /> Aggiungi sede
+                <Plus className="h-4 w-4" /> Aggiungi server
               </Link>
             </div>
           </Empty>
@@ -336,9 +341,13 @@ export default function Dashboard() {
       <div className="mb-6 grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-5">
         <Stat
           icon={Server}
-          label="Sedi online"
+          label="Server online"
           value={`${summary.servers.online}/${summary.servers.total}`}
-          sub={summary.servers.offline ? `${summary.servers.offline} offline` : 'Tutti raggiungibili'}
+          sub={
+            summary.servers.offline
+              ? `${summary.servers.offline} offline`
+              : `${sitesCount} ${sitesCount === 1 ? 'sede' : 'sedi'}, tutti raggiungibili`
+          }
           status={summary.servers.offline ? 'critical' : 'ok'}
         />
         <Stat
@@ -414,15 +423,27 @@ export default function Dashboard() {
             Gestisci →
           </Link>
         </div>
-        {shown.length ? (
-          <div className="grid gap-4 md:grid-cols-2 2xl:grid-cols-3">
-            {shown.map((s) => (
-              <ServerCard key={s.id} s={s} thresholds={thresholds} />
+        {groups.length ? (
+          <div className="space-y-6">
+            {groups.map((g) => (
+              <div key={g.name}>
+                <div className="mb-2.5 flex items-center gap-2 text-sm">
+                  <MapPin className="h-4 w-4 text-muted" />
+                  <h3 className="font-semibold">{g.name}</h3>
+                  <StatusBadge status={g.status} />
+                  <span className="text-xs text-muted">{g.servers.length} server</span>
+                </div>
+                <div className="grid gap-4 md:grid-cols-2 2xl:grid-cols-3">
+                  {g.shown.map((s) => (
+                    <ServerCard key={s.id} s={s} thresholds={thresholds} />
+                  ))}
+                </div>
+              </div>
             ))}
           </div>
         ) : (
           <Card>
-            <Empty icon={Server} title="Nessuna sede con problemi">
+            <Empty icon={Server} title="Nessun server con problemi">
               Tutte le sedi collegate funzionano correttamente.
             </Empty>
           </Card>

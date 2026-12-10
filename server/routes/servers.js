@@ -8,6 +8,7 @@ import {
   deleteServer,
   validateServer,
   setBackupIgnore,
+  renameSite,
   getAgentToken,
   regenerateAgentToken,
 } from '../core/servers.js';
@@ -81,6 +82,15 @@ export function serverRoutes() {
     res.status(204).end();
   });
 
+  /** Rinomina una sede: { from, to }. Con il nome di un'altra sede, le due vengono unite. */
+  r.put('/sites', (req, res) => {
+    const moved = renameSite(req.body?.from, req.body?.to);
+    if (moved === null) return res.status(400).json({ error: 'Nome della sede obbligatorio' });
+    if (!moved) return res.status(404).json({ error: 'Sede non trovata' });
+    for (const s of listServers()) if (s.enabled !== false) pollOne(s.id);
+    res.json({ moved });
+  });
+
   r.post('/servers/:id/refresh', async (req, res) => {
     const snap = await pollOne(req.params.id);
     if (!snap) return notFound(res);
@@ -97,12 +107,12 @@ export function serverRoutes() {
   /** Esclude o riammette una VM/CT dal controllo dei backup. */
   r.put('/servers/:id/backup-ignore', (req, res) => {
     const list = setBackupIgnore(req.params.id, req.body?.vmid, req.body?.ignore !== false);
-    if (!list) return res.status(400).json({ error: 'Sede o VM non valida' });
+    if (!list) return res.status(400).json({ error: 'Server o VM non valida' });
     pollOne(req.params.id);
     res.json({ backupIgnore: list });
   });
 
-  /** Manutenzione: notifiche della sede silenziate per `minutes` minuti. */
+  /** Manutenzione: notifiche del server silenziate per `minutes` minuti. */
   r.post('/servers/:id/maintenance', (req, res) => {
     if (!getServer(req.params.id)) return notFound(res);
     try {

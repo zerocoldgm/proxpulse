@@ -11,16 +11,19 @@ import {
   Terminal,
   Server,
   CircuitBoard,
+  MapPin,
 } from 'lucide-react';
 import AgentModal from '../components/AgentModal.jsx';
 import { api } from '../api.js';
 import { useData } from '../data.jsx';
 import { ago } from '../format.js';
 import { Card, CardHeader, PageHeader, TypeBadge, StatusBadge, Empty, Field } from '../components/ui.jsx';
+import { groupBySite, siteNames } from '../sites.js';
 
 const EMPTY = {
   mode: 'agent',
   type: 'pve',
+  site: '',
   name: '',
   host: '',
   port: 8006,
@@ -63,9 +66,9 @@ const HELP = {
   ],
 };
 
-function ServerForm({ initial, onClose, onSaved }) {
+function ServerForm({ initial, sites, onClose, onSaved }) {
   const editing = Boolean(initial?.id);
-  const [f, setF] = useState(editing ? { ...EMPTY, ...initial, tokenSecret: '' } : EMPTY);
+  const [f, setF] = useState({ ...EMPTY, ...initial, tokenSecret: '' });
   const [busy, setBusy] = useState(false);
   const [test, setTest] = useState(null);
   const [error, setError] = useState('');
@@ -95,7 +98,7 @@ function ServerForm({ initial, onClose, onSaved }) {
     try {
       const body =
         f.mode === 'agent'
-          ? { mode: 'agent', name: f.name, type: f.type, enabled: f.enabled }
+          ? { mode: 'agent', site: f.site, name: f.name, type: f.type, enabled: f.enabled }
           : { ...f, port: Number(f.port) };
       if (editing) {
         if (!body.tokenSecret) delete body.tokenSecret;
@@ -117,7 +120,7 @@ function ServerForm({ initial, onClose, onSaved }) {
         className="relative flex h-full w-full max-w-lg flex-col border-l border-line bg-surface shadow-2xl"
       >
         <div className="flex items-center justify-between border-b border-line px-6 py-4">
-          <h2 className="font-semibold">{editing ? `Modifica ${initial.name}` : 'Aggiungi una sede'}</h2>
+          <h2 className="font-semibold">{editing ? `Modifica ${initial.name}` : 'Aggiungi un server'}</h2>
           <button type="button" onClick={onClose} className="btn-ghost px-2" aria-label="Chiudi">
             <X className="h-4 w-4" />
           </button>
@@ -153,21 +156,42 @@ function ServerForm({ initial, onClose, onSaved }) {
               </button>
             ))}
           </div>
-          <Field label="Nome">
+          <Field label="Sede" hint="Scegli una sede esistente o scrivi il nome di una nuova">
+            <input
+              className="input"
+              value={f.site}
+              onChange={set('site')}
+              list="pp-sites"
+              placeholder="Milano"
+              maxLength={60}
+              required
+            />
+            <datalist id="pp-sites">
+              {sites.map((name) => (
+                <option key={name} value={name} />
+              ))}
+            </datalist>
+          </Field>
+          <Field label="Nome del server">
             <input
               className="input"
               value={f.name}
               onChange={set('name')}
-              placeholder={f.type === 'pbs' ? 'Backup principale' : 'Cluster produzione'}
+              placeholder={f.type === 'pbs' ? 'Backup' : 'Cluster produzione'}
+              maxLength={80}
               required
             />
           </Field>
           {f.mode === 'agent' ? (
             <div className="rounded-xl border border-line bg-bg/40 px-4 py-3 text-xs leading-relaxed text-muted">
               Dopo il salvataggio ti mostriamo <span className="text-fg">un comando da incollare</span> nella
-              shell di ogni nodo Proxmox della sede. L'agent invia i dati a ProxPulse ogni minuto con una
-              connessione in uscita HTTPS: <span className="text-fg">nessuna porta da aprire</span> nel
-              firewall della sede.
+              shell di questo server (in un cluster, su ogni nodo). L'agent invia i dati a ProxPulse ogni
+              minuto con una connessione in uscita HTTPS:{' '}
+              <span className="text-fg">nessuna porta da aprire</span> nel firewall della sede.
+              <span className="mt-2 block">
+                Ogni Proxmox VE separato e ogni Backup Server della sede si aggiunge come{' '}
+                <span className="text-fg">server a parte</span>, con il suo comando.
+              </span>
             </div>
           ) : (
             <>
@@ -343,6 +367,94 @@ function AgentCell({ nodes, onClick }) {
   );
 }
 
+function ServerTable({ servers, snapOf, onAgent, onEdit, onRemove }) {
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full min-w-[860px] table-fixed text-sm">
+        <colgroup>
+          <col className="w-[24%]" />
+          <col className="w-[8%]" />
+          <col className="w-[12%]" />
+          <col className="w-[20%]" />
+          <col className="w-[12%]" />
+          <col className="w-[12%]" />
+          <col className="w-[12%]" />
+        </colgroup>
+        <thead>
+          <tr className="border-b border-line text-left text-[11px] uppercase tracking-wider text-faint">
+            <th className="px-5 py-2.5 font-medium">Server</th>
+            <th className="px-3 py-2.5 font-medium">Tipo</th>
+            <th className="px-3 py-2.5 font-medium">Collegamento</th>
+            <th className="px-3 py-2.5 font-medium">Dettagli</th>
+            <th className="px-3 py-2.5 font-medium">Stato</th>
+            <th className="px-3 py-2.5 font-medium">Nodi con agent</th>
+            <th className="px-5 py-2.5" />
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-line/70">
+          {servers.map((s) => (
+            <tr key={s.id} className="hover:bg-surface-2/50">
+              <td className="truncate px-5 py-3 font-medium" title={s.name}>
+                {s.name}
+              </td>
+              <td className="px-3 py-3">
+                <TypeBadge type={s.type} />
+              </td>
+              <td className="px-3 py-3 text-xs">
+                {s.mode === 'agent' ? (
+                  <span className="text-fg">Agent</span>
+                ) : (
+                  <span className="font-mono text-muted">
+                    {s.host}:{s.port}
+                  </span>
+                )}
+              </td>
+              <td className="px-3 py-3 text-xs text-muted">
+                {s.mode === 'agent' ? (
+                  snapOf(s.id)?.lastReportAt ? (
+                    `dati ricevuti ${ago(snapOf(s.id).lastReportAt)}`
+                  ) : (
+                    'in attesa del primo invio'
+                  )
+                ) : (
+                  <>
+                    <span className="font-mono">{s.tokenId}</span> ·{' '}
+                    {s.fingerprint ? 'fingerprint' : s.verifyTls ? 'TLS verificato' : 'TLS non verificato'}
+                  </>
+                )}
+              </td>
+              <td className="px-3 py-3">
+                <StatusBadge status={s.enabled === false ? 'disabled' : snapOf(s.id)?.status || 'pending'} />
+              </td>
+              <td className="px-3 py-3">
+                <AgentCell nodes={s.agentNodes || []} onClick={() => onAgent(s)} />
+              </td>
+              <td className="px-5 py-3">
+                <div className="flex justify-end gap-1.5">
+                  <button
+                    className="btn-ghost px-2 py-1.5"
+                    onClick={() => onAgent(s)}
+                    aria-label="Comando agent"
+                    title="Comando agent"
+                  >
+                    <CircuitBoard className="h-3.5 w-3.5" />
+                  </button>
+                  <button className="btn-ghost px-2 py-1.5" onClick={() => onEdit(s)} aria-label="Modifica">
+                    <Pencil className="h-3.5 w-3.5" />
+                  </button>
+                  <button className="btn-danger px-2 py-1.5" onClick={() => onRemove(s)} aria-label="Elimina">
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 export default function Settings() {
   const { overview, refresh } = useData();
   const [servers, setServers] = useState([]);
@@ -363,10 +475,25 @@ export default function Settings() {
     refresh();
   };
 
+  const rename = async (site) => {
+    const to = prompt(
+      `Nuovo nome della sede "${site}" (con il nome di un'altra sede, le due vengono unite):`,
+      site,
+    );
+    if (!to || to.trim() === site) return;
+    try {
+      await api.put('/sites', { from: site, to });
+    } catch (e) {
+      alert(e.message);
+    }
+    await load();
+    refresh();
+  };
+
   const saved = async (created) => {
     setEditing(null);
     await load();
-    // una sede nuova va subito collegata: mostriamo il comando da incollare sui nodi
+    // un server nuovo va subito collegato: mostriamo il comando da incollare sui nodi
     if (created?.mode === 'agent') setAgentFor(created);
     setTimeout(refresh, 1500);
   };
@@ -375,109 +502,67 @@ export default function Settings() {
     <>
       <PageHeader
         title="Sedi e server"
-        subtitle="Ogni sede invia i dati dei propri nodi Proxmox VE e Backup Server tramite l'agent"
+        subtitle="Ogni sede raggruppa i suoi server Proxmox VE e Backup Server; ognuno invia i dati con il proprio agent"
         right={
           <button className="btn-primary" onClick={() => setEditing({})}>
-            <Plus className="h-4 w-4" /> Aggiungi sede
+            <Plus className="h-4 w-4" /> Aggiungi server
           </button>
         }
       />
-      <Card>
-        <CardHeader title="Collegati" subtitle={`${servers.length} configurati`} />
-        {servers.length ? (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-line text-left text-[11px] uppercase tracking-wider text-faint">
-                  <th className="px-5 py-2.5 font-medium">Nome</th>
-                  <th className="px-3 py-2.5 font-medium">Tipo</th>
-                  <th className="px-3 py-2.5 font-medium">Collegamento</th>
-                  <th className="px-3 py-2.5 font-medium">Dettagli</th>
-                  <th className="px-3 py-2.5 font-medium">Stato</th>
-                  <th className="px-3 py-2.5 font-medium">Nodi con agent</th>
-                  <th className="px-5 py-2.5" />
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-line/70">
-                {servers.map((s) => (
-                  <tr key={s.id} className="hover:bg-surface-2/50">
-                    <td className="px-5 py-3 font-medium">{s.name}</td>
-                    <td className="px-3 py-3">
-                      <TypeBadge type={s.type} />
-                    </td>
-                    <td className="px-3 py-3 text-xs">
-                      {s.mode === 'agent' ? (
-                        <span className="text-fg">Agent</span>
-                      ) : (
-                        <span className="font-mono text-muted">
-                          {s.host}:{s.port}
-                        </span>
-                      )}
-                    </td>
-                    <td className="px-3 py-3 text-xs text-muted">
-                      {s.mode === 'agent' ? (
-                        snapOf(s.id)?.lastReportAt ? (
-                          `dati ricevuti ${ago(snapOf(s.id).lastReportAt)}`
-                        ) : (
-                          'in attesa del primo invio'
-                        )
-                      ) : (
-                        <>
-                          <span className="font-mono">{s.tokenId}</span> ·{' '}
-                          {s.fingerprint
-                            ? 'fingerprint'
-                            : s.verifyTls
-                              ? 'TLS verificato'
-                              : 'TLS non verificato'}
-                        </>
-                      )}
-                    </td>
-                    <td className="px-3 py-3">
-                      <StatusBadge
-                        status={s.enabled === false ? 'disabled' : snapOf(s.id)?.status || 'pending'}
-                      />
-                    </td>
-                    <td className="px-3 py-3">
-                      <AgentCell nodes={s.agentNodes || []} onClick={() => setAgentFor(s)} />
-                    </td>
-                    <td className="px-5 py-3">
-                      <div className="flex justify-end gap-1.5">
-                        <button
-                          className="btn-ghost px-2 py-1.5"
-                          onClick={() => setAgentFor(s)}
-                          aria-label="Comando agent"
-                          title="Comando agent"
-                        >
-                          <CircuitBoard className="h-3.5 w-3.5" />
-                        </button>
-                        <button
-                          className="btn-ghost px-2 py-1.5"
-                          onClick={() => setEditing(s)}
-                          aria-label="Modifica"
-                        >
-                          <Pencil className="h-3.5 w-3.5" />
-                        </button>
-                        <button
-                          className="btn-danger px-2 py-1.5"
-                          onClick={() => remove(s)}
-                          aria-label="Elimina"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        ) : (
-          <Empty icon={Server} title="Nessuna sede collegata">
-            Clicca “Aggiungi sede”: ti mostreremo il comando da incollare sui nodi Proxmox.
+      {servers.length ? (
+        <div className="space-y-6">
+          {groupBySite(servers).map((g) => (
+            <Card key={g.name}>
+              <CardHeader
+                icon={MapPin}
+                title={g.name}
+                subtitle={
+                  g.unassigned
+                    ? 'Modifica questi server per assegnarli a una sede'
+                    : `${g.servers.length} server`
+                }
+                right={
+                  <div className="flex shrink-0 gap-1.5">
+                    {!g.unassigned && (
+                      <button className="btn-ghost px-2.5 py-1.5 text-xs" onClick={() => rename(g.name)}>
+                        <Pencil className="h-3.5 w-3.5" /> Rinomina
+                      </button>
+                    )}
+                    <button
+                      className="btn-ghost px-2.5 py-1.5 text-xs"
+                      onClick={() => setEditing({ site: g.unassigned ? '' : g.name })}
+                    >
+                      <Plus className="h-3.5 w-3.5" /> Server
+                    </button>
+                  </div>
+                }
+              />
+              <ServerTable
+                servers={g.servers}
+                snapOf={snapOf}
+                onAgent={setAgentFor}
+                onEdit={setEditing}
+                onRemove={remove}
+              />
+            </Card>
+          ))}
+        </div>
+      ) : (
+        <Card>
+          <Empty icon={Server} title="Nessun server collegato">
+            Clicca “Aggiungi server”: scegli la sede, poi ti mostreremo il comando da incollare sul server
+            Proxmox.
           </Empty>
-        )}
-      </Card>
-      {editing && <ServerForm initial={editing} onClose={() => setEditing(null)} onSaved={saved} />}
+        </Card>
+      )}
+      {editing && (
+        <ServerForm
+          initial={editing}
+          sites={siteNames(servers)}
+          onClose={() => setEditing(null)}
+          onSaved={saved}
+        />
+      )}
       {agentFor && (
         <AgentModal
           server={agentFor}

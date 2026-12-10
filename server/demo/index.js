@@ -305,6 +305,43 @@ const pbsMilano = () => ({
   ],
 });
 
+/* ---------------- Backup Roma: piccolo Backup Server senza problemi ---------------- */
+
+const pbsRoma = () => ({
+  '/version': { version: '3.3', release: '2' },
+  '/nodes/localhost/status': {
+    cpu: jitter(0.05),
+    memory: { total: 32 * GB, used: 9 * GB },
+    uptime: 2_592_000,
+    cpuinfo: { cpus: 8 },
+  },
+  '/nodes/localhost/disks/list': ['B1', 'B2'].map((s, i) => ({
+    name: `sd${'ab'[i]}`,
+    devpath: `/dev/sd${'ab'[i]}`,
+    model: 'Seagate IronWolf Pro 12TB',
+    serial: `ZL2R${s}7Q`,
+    size: 12 * TB,
+    'disk-type': 'hdd',
+    status: 'passed',
+    used: 'ZFS',
+  })),
+  '/nodes/localhost/disks/zfs': [
+    { name: 'store', health: 'ONLINE', size: 12 * TB, alloc: 5.2 * TB, free: 6.8 * TB, frag: 6, dedup: 1 },
+  ],
+  '/nodes/localhost/disks/zfs/store': zfsDetail('mirror-0', 'ONLINE', [
+    leaf('ata-ST12000NE0008_ZL2RB17Q'),
+    leaf('ata-ST12000NE0008_ZL2RB27Q'),
+  ]),
+  '/status/datastore-usage': [{ store: 'roma', total: 11.5 * TB, used: 5.1 * TB, avail: 6.4 * TB }],
+  '/admin/datastore/roma/groups': ROMA_GUESTS.map((g) => ({
+    'backup-type': g.type === 'qemu' ? 'vm' : 'ct',
+    'backup-id': String(g.vmid),
+    'last-backup': now() - (5 + (g.vmid % 4)) * 3600,
+    'backup-count': 14,
+  })),
+  '/nodes/localhost/tasks': [],
+});
+
 /* ---------------- Costruzione dei report testuali (come li invia l'agent) ---------------- */
 
 function reportText({ host, product, api, extra = {} }) {
@@ -314,9 +351,11 @@ function reportText({ host, product, api, extra = {} }) {
   return out;
 }
 
-const SITES = [
+/** Server simulati, raggruppati per sede. */
+const SERVERS = [
   {
-    name: 'Sede Milano',
+    site: 'Milano',
+    name: 'Cluster produzione',
     reports: () => [
       { host: 'pve01', product: 'pve', api: milanoPve01() },
       {
@@ -334,11 +373,19 @@ const SITES = [
     ],
   },
   {
-    name: 'Sede Roma',
+    site: 'Roma',
+    name: 'PVE laboratorio',
     reports: () => [{ host: 'pve-roma', product: 'pve', api: romaLab(), extra: { mdstat: hw.mdstatOk } }],
   },
   {
-    name: 'Backup Milano',
+    site: 'Roma',
+    name: 'Backup',
+    type: 'pbs',
+    reports: () => [{ host: 'pbs-roma', product: 'pbs', api: pbsRoma() }],
+  },
+  {
+    site: 'Milano',
+    name: 'Backup',
     type: 'pbs',
     reports: () => [
       {
@@ -357,7 +404,8 @@ const SITES = [
   },
   // sede senza connessione da 40 minuti
   {
-    name: 'Sede Napoli',
+    site: 'Napoli',
+    name: 'PVE',
     reports: () => [{ host: 'pve-napoli', product: 'pve', api: romaLab() }],
     offlineSinceMin: 40,
   },
@@ -365,8 +413,8 @@ const SITES = [
 
 function seed() {
   if (listServers().length) return;
-  for (const site of SITES)
-    createServer({ mode: 'agent', type: site.type || 'pve', name: site.name, enabled: true });
+  for (const d of SERVERS)
+    createServer({ mode: 'agent', type: d.type || 'pve', site: d.site, name: d.name, enabled: true });
 }
 
 /* ---------------- Storico simulato (ultimi 60 giorni) ---------------- */
@@ -417,11 +465,11 @@ function sendAll() {
   const first = !seeded;
   seeded = true;
   const servers = listServers();
-  for (const site of SITES) {
-    const server = servers.find((s) => s.name === site.name);
+  for (const d of SERVERS) {
+    const server = servers.find((s) => s.site === d.site && s.name === d.name);
     if (!server) continue;
-    for (const r of site.reports()) {
-      const at = site.offlineSinceMin ? new Date(Date.now() - site.offlineSinceMin * 60 * 1000) : new Date();
+    for (const r of d.reports()) {
+      const at = d.offlineSinceMin ? new Date(Date.now() - d.offlineSinceMin * 60 * 1000) : new Date();
       storeReport(server.id, parseAgentReport(reportText(r)), at);
     }
     pollOne(server.id).then((snap) => first && seedHistory(server.id, snap));

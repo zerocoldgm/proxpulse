@@ -1,5 +1,5 @@
 import { config } from '../config.js';
-import { listServersWithSecrets, getServerWithSecret } from './servers.js';
+import { listServersWithSecrets, getServerWithSecret, fullName } from './servers.js';
 import { evaluate } from './health.js';
 import { notify } from '../notify/index.js';
 import { reminderHours } from '../notify/settings.js';
@@ -30,6 +30,7 @@ function emptySnapshot(server) {
   return {
     id: server.id,
     name: server.name,
+    site: server.site || '',
     type: server.type,
     mode: server.mode,
     host: server.host || null,
@@ -132,7 +133,7 @@ function unseenCheck(snap) {
 
 async function update(server) {
   const snap = await checkServer(server, { history: true });
-  const events = trackIssues(server, snap.issues, {
+  const events = trackIssues({ id: server.id, name: fullName(server) }, snap.issues, {
     unseen: unseenCheck(snap),
     muted: inMaintenance(server.id),
   });

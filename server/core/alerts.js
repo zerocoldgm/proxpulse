@@ -72,7 +72,7 @@ export function trackIssues(server, issues, { now = new Date(), unseen = () => f
     if (known) {
       // lo stesso problema è peggiorato (es. backup vecchio da "attenzione" a "critico"): nuovo avviso
       const worse = RANK[issue.severity] > RANK[known.severity];
-      Object.assign(known, issue, { lastSeen: at });
+      Object.assign(known, issue, { lastSeen: at, server: server.name });
       if (worse) {
         known.remindedAt = at;
         events.push({ ...known, kind: 'open', at, escalated: true, ...(muted ? { muted: true } : {}) });

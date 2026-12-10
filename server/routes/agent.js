@@ -3,7 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { findServerByAgentToken, setServerType } from '../core/servers.js';
 import { parseAgentReport } from '../agent/report.js';
-import { storeReport } from '../agent/reports.js';
+import { storeReport, reportConflict } from '../agent/reports.js';
 import { describeReport } from '../agent/describe.js';
 import { createFailureLimiter, createThrottle } from '../security/rate-limit.js';
 import { log } from '../lib/log.js';
@@ -57,6 +57,13 @@ export function agentReportRoutes({ onReport }) {
     if (!throttle.allow(`${server.id}|${report.node}`))
       return res.status(429).send('Report troppo frequenti.\n');
 
+    const conflict = reportConflict(server.id, report);
+    if (conflict) {
+      log.warn(
+        `[agent] report rifiutato da ${report.node} per "${server.name}": comando del server sbagliato`,
+      );
+      return res.status(409).send(`✗ ${conflict}\n`);
+    }
     if (server.mode === 'agent' && report.product && report.product !== server.type) {
       setServerType(server.id, report.product);
       server.type = report.product;

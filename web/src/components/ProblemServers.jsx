@@ -1,14 +1,15 @@
 import { Link } from 'react-router-dom';
-import { ArrowUpRight, CircleCheck, ShieldAlert, Info } from 'lucide-react';
+import { ArrowUpRight, CircleCheck, ShieldAlert, Info, MapPin } from 'lucide-react';
 import { Card, CardHeader, StatusBadge, TypeBadge, MaintenanceBadge, tone } from './ui.jsx';
 import { SEV_ICON } from './health.jsx';
 import { ago } from '../format.js';
+import { groupBySite } from '../sites.js';
 
 const STATUS_ORDER = { offline: 0, critical: 1, warning: 2 };
 const RANK = { offline: 3, critical: 2, warning: 1 };
 const MAX_ISSUES = 3;
 
-/** Sede collegata (non in attesa del primo controllo, non disattivata) con problemi. */
+/** Server collegato (non in attesa del primo controllo, non disattivato) con problemi. */
 export const hasProblems = (s) => s.status in STATUS_ORDER;
 
 const countText = (issues) => {
@@ -92,12 +93,22 @@ function ProblemRow({ s }) {
   );
 }
 
-/** Riepilogo delle sole sedi collegate che hanno problemi, dalla più grave. */
+/** Riepilogo delle sole sedi con problemi e, per ognuna, dei suoi server che non funzionano. */
 export function ProblemServers({ servers }) {
   const connected = servers.filter((s) => !s.pending && s.enabled !== false);
-  const bad = connected
-    .filter(hasProblems)
-    .sort((a, b) => STATUS_ORDER[a.status] - STATUS_ORDER[b.status] || a.name.localeCompare(b.name));
+  const sites = groupBySite(connected);
+  const bad = sites
+    .map((g) => ({
+      ...g,
+      bad: g.servers
+        .filter(hasProblems)
+        .sort((a, b) => STATUS_ORDER[a.status] - STATUS_ORDER[b.status] || a.name.localeCompare(b.name)),
+    }))
+    .filter((g) => g.bad.length)
+    .sort(
+      (a, b) => STATUS_ORDER[a.bad[0].status] - STATUS_ORDER[b.bad[0].status] || a.name.localeCompare(b.name),
+    );
+  const badServers = bad.reduce((n, g) => n + g.bad.length, 0);
 
   return (
     <Card className="mb-6">
@@ -106,7 +117,7 @@ export function ProblemServers({ servers }) {
         title="Sedi con problemi"
         subtitle={
           bad.length
-            ? `${bad.length} ${bad.length === 1 ? 'sede richiede' : 'sedi richiedono'} attenzione su ${connected.length}`
+            ? `${bad.length} ${bad.length === 1 ? 'sede' : 'sedi'} su ${sites.length} · ${badServers} server da controllare`
             : 'Riepilogo delle sole sedi che richiedono attenzione'
         }
         right={
@@ -116,17 +127,36 @@ export function ProblemServers({ servers }) {
         }
       />
       {bad.length ? (
-        <ul className="divide-y divide-line/70">
-          {bad.map((s) => (
-            <ProblemRow key={s.id} s={s} />
+        <div className="divide-y divide-line">
+          {bad.map((g) => (
+            <section key={g.name}>
+              <div className="flex items-center gap-2 bg-surface-2/40 px-5 py-2 text-xs">
+                <MapPin className="h-3.5 w-3.5 text-muted" />
+                <span className="font-semibold text-fg">{g.name}</span>
+                <span className="text-muted">
+                  ·{' '}
+                  {g.bad.length === g.servers.length
+                    ? g.servers.length === 1
+                      ? '1 server'
+                      : `tutti i ${g.servers.length} server`
+                    : `${g.bad.length} di ${g.servers.length} server`}{' '}
+                  con problemi
+                </span>
+              </div>
+              <ul className="divide-y divide-line/70">
+                {g.bad.map((s) => (
+                  <ProblemRow key={s.id} s={s} />
+                ))}
+              </ul>
+            </section>
           ))}
-        </ul>
+        </div>
       ) : (
         <div className="flex items-center gap-3 px-5 py-5 text-sm text-muted">
           <CircleCheck className="h-5 w-5 shrink-0 text-ok" />
-          {connected.length === 1
+          {sites.length === 1
             ? 'La sede collegata funziona correttamente.'
-            : `Nessun problema: tutte le ${connected.length} sedi collegate funzionano correttamente.`}
+            : `Nessun problema: tutte le ${sites.length} sedi collegate funzionano correttamente.`}
         </div>
       )}
     </Card>

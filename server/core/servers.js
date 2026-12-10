@@ -8,6 +8,9 @@ import { readJson, writeJsonAtomic } from '../lib/files.js';
  * Archivio dei server monitorati (data/servers.json, permessi 600).
  * Segreti (secret del token Proxmox, token agent) salvati cifrati AES-256-GCM.
  *
+ * Ogni server (un cluster Proxmox VE, un nodo singolo o un Backup Server) appartiene a una sede
+ * (`site`, es. "Milano"): una sede può contenere più server, ognuno con il suo token.
+ *
  * mode "agent": la sede invia i dati a ProxPulse (consigliato, nessuna porta da aprire)
  * mode "api":   ProxPulse interroga direttamente le API Proxmox (stessa rete o VPN)
  */
@@ -34,6 +37,11 @@ function toPublic(s) {
 /* ---------------- Validazione ---------------- */
 
 const str = (v) => (typeof v === 'string' ? v.trim() : '');
+const SITE_MAX = 60;
+export const cleanSite = (v) => str(v).replace(/\s+/g, ' ').slice(0, SITE_MAX);
+
+/** Nome completo per avvisi e notifiche: "Milano · Cluster". */
+export const fullName = (s) => (s.site ? `${s.site} · ${s.name}` : s.name);
 
 /**
  * Valida i dati inviati dal form. Con `existing` (modifica) i campi assenti restano invariati.
@@ -56,6 +64,7 @@ export function validateServer(input, existing = null) {
     value.name = str(src.name).slice(0, 80);
     if (!value.name) errors.push('Nome obbligatorio');
   }
+  if (!existing || has('site')) value.site = cleanSite(src.site);
   if (has('enabled') || !existing) value.enabled = has('enabled') ? Boolean(src.enabled) : true;
 
   if (mode === 'api') {
@@ -110,9 +119,19 @@ export function getServerWithSecret(id) {
 
 /* ---------------- Scrittura ---------------- */
 
+/** La stessa sede scritta in modo diverso ("milano", "Milano ") diventa quella già esistente. */
+function canonicalSite(name) {
+  const key = name.toLowerCase();
+  return load().find((s) => s.site && s.site.toLowerCase() === key)?.site || name;
+}
+
 function applySecrets(target, value) {
   const { tokenSecret, ...rest } = value;
   Object.assign(target, rest);
+  if ('site' in rest) {
+    if (rest.site) target.site = canonicalSite(rest.site);
+    else delete target.site;
+  }
   if (tokenSecret) target.tokenSecretEnc = encrypt(tokenSecret);
   if (target.mode === 'agent') {
     for (const k of ['host', 'port', 'tokenId', 'tokenSecretEnc', 'verifyTls', 'fingerprint'])
@@ -145,6 +164,23 @@ export function deleteServer(id) {
   list.splice(i, 1);
   save();
   return true;
+}
+
+/**
+ * Rinomina una sede (tutti i suoi server). Se il nuovo nome è quello di un'altra sede, le unisce.
+ * Restituisce il numero di server spostati, o null se il nome non è valido.
+ */
+export function renameSite(from, to) {
+  const source = cleanSite(from);
+  const target = cleanSite(to);
+  if (!source || !target) return null;
+  const moving = load().filter((s) => s.site === source);
+  if (!moving.length) return 0;
+  const key = target.toLowerCase();
+  const other = load().find((s) => s.site && s.site !== source && s.site.toLowerCase() === key);
+  for (const s of moving) s.site = other ? other.site : target;
+  save();
+  return moving.length;
 }
 
 /* ---------------- VM/CT escluse dal controllo dei backup ---------------- */
@@ -213,7 +249,17 @@ export function findServerByAgentToken(token) {
 
 /* ---------------- Backup ---------------- */
 
-const BACKUP_FIELDS = ['id', 'name', 'type', 'mode', 'enabled', 'createdAt', 'updatedAt', 'backupIgnore'];
+const BACKUP_FIELDS = [
+  'id',
+  'name',
+  'site',
+  'type',
+  'mode',
+  'enabled',
+  'createdAt',
+  'updatedAt',
+  'backupIgnore',
+];
 const API_FIELDS = ['host', 'port', 'tokenId', 'verifyTls', 'fingerprint'];
 
 /**
