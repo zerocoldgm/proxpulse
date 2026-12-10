@@ -4,13 +4,13 @@ import { api } from './api.js';
 import { DataProvider } from './data.jsx';
 import Layout from './components/Layout.jsx';
 import Login from './pages/Login.jsx';
-import Dashboard from './pages/Dashboard.jsx';
-import ServerDetail from './pages/ServerDetail.jsx';
+import Dashboard from './pages/dashboard/index.jsx';
+import ServerDetail from './pages/server/index.jsx';
 import Disks from './pages/Disks.jsx';
 import Alerts from './pages/Alerts.jsx';
-import Settings from './pages/Settings.jsx';
-import Backup from './pages/Backup.jsx';
-import Notifications from './pages/Notifications.jsx';
+import Settings from './pages/settings/index.jsx';
+import Backup from './pages/backup/index.jsx';
+import Notifications from './pages/notifications/index.jsx';
 
 export default function App() {
   const [auth, setAuth] = useState(null);

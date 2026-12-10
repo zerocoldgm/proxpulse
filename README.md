@@ -360,6 +360,9 @@ server/
   routes/       API HTTP
 shared/         regole comuni a server e interfaccia: gravità e ordinamento, nomi, etichette, tipi
 web/src/        interfaccia React
+  pages/        una cartella per ogni pagina grande (index.jsx + i suoi componenti)
+  components/   componenti comuni; feedback.jsx: esito delle azioni dei form
+  useApi.jsx    caricamento dei dati di una pagina (attesa, errore, aggiornamento) in un solo posto
 e2e/            test dell'interfaccia (Playwright)
 deploy/         installazione e aggiornamento su VPS, configurazione Caddy
 ```

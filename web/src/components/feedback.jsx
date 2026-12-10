@@ -1,0 +1,51 @@
+import { useState } from 'react';
+import { CheckCircle2, Loader2, XCircle } from 'lucide-react';
+
+/**
+ * Esito di un'azione ({ ok, text } oppure { loading: true }): riquadro colorato sotto un form,
+ * oppure `inline` accanto a un pulsante.
+ */
+export function ActionResult({ result, inline = false, pending = 'Invio in corso…' }) {
+  if (!result) return null;
+  if (result.loading)
+    return (
+      <span className="flex items-center gap-2 text-sm text-muted">
+        <Loader2 className="h-4 w-4 animate-spin" /> {pending}
+      </span>
+    );
+  const Icon = result.ok ? CheckCircle2 : XCircle;
+  if (inline)
+    return (
+      <span className={`flex items-start gap-2 text-sm ${result.ok ? 'text-ok' : 'text-crit'}`}>
+        <Icon className="mt-0.5 h-4 w-4 shrink-0" /> {result.text}
+      </span>
+    );
+  return (
+    <p
+      className={`flex items-start gap-2 rounded-lg border px-3 py-2 text-sm ${result.ok ? 'border-ok/30 bg-ok/10 text-ok' : 'border-crit/30 bg-crit/10 text-crit'}`}
+    >
+      <Icon className="mt-0.5 h-4 w-4 shrink-0" /> {result.text}
+    </p>
+  );
+}
+
+/**
+ * Esegue un'azione di un form mostrando l'esito: `run(fn)` chiama fn, il cui valore è il testo
+ * del messaggio di successo; un errore diventa il messaggio di errore. Restituisce [busy, result, run].
+ */
+export function useAction() {
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState(null);
+  const run = async (fn) => {
+    setBusy(true);
+    setResult(null);
+    try {
+      setResult({ ok: true, text: await fn() });
+    } catch (err) {
+      setResult({ ok: false, text: err.message });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return [busy, result, run];
+}

@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useState } from 'react';
 import { BellRing, History } from 'lucide-react';
 import { api } from '../api.js';
 import { useData } from '../data.jsx';
+import { Loading, useApi } from '../useApi.jsx';
 import { Card, CardHeader, PageHeader, StatusBadge } from '../components/ui.jsx';
 import { IssueList } from '../components/health.jsx';
 import { dateTime, CATEGORY_LABEL } from '../format.js';
@@ -10,27 +11,16 @@ const KIND_LABEL = { open: 'Aperto', resolved: 'Risolto', reminder: 'Promemoria'
 
 export default function Alerts() {
   const { overview } = useData();
-  const [data, setData] = useState(null);
+  const { data, error: loadError, reload } = useApi('/alerts', { refreshOn: overview });
   const [error, setError] = useState('');
-  const load = useCallback(
-    () =>
-      api
-        .get('/alerts')
-        .then(setData)
-        .catch(() => {}),
-    [],
-  );
-  useEffect(() => {
-    load();
-  }, [overview, load]);
   const ack = (issue) =>
     api
       .post('/alerts/ack', { key: issue.key, on: !issue.ackedAt })
       .then(() => setError(''))
       .catch((err) => setError(err.message))
-      .finally(load);
+      .finally(reload);
 
-  if (!data) return <p className="text-sm text-muted">Caricamento…</p>;
+  if (!data) return <Loading error={loadError} />;
   return (
     <>
       <PageHeader title="Avvisi" subtitle="Problemi attivi e storico degli ultimi 500 eventi" />

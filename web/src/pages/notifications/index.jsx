@@ -1,23 +1,15 @@
-import { useCallback, useEffect, useState } from 'react';
-import {
-  BellRing,
-  CheckCircle2,
-  HeartPulse,
-  History,
-  Loader2,
-  Mail,
-  Search,
-  Send,
-  SlidersHorizontal,
-  Webhook,
-  XCircle,
-} from 'lucide-react';
-import { api } from '../api.js';
-import { dateTime } from '../format.js';
-import { Card, CardHeader, Field, PageHeader, StatusBadge, Toggle } from '../components/ui.jsx';
+import { useState } from 'react';
+import { BellRing, History, Mail, Send, SlidersHorizontal, Webhook } from 'lucide-react';
+import { api } from '../../api.js';
+import { Card, CardHeader, Field, PageHeader, Toggle } from '../../components/ui.jsx';
+import { ActionResult } from '../../components/feedback.jsx';
+import { Loading, useApi } from '../../useApi.jsx';
+import { ChannelCard, TelegramChats } from './ChannelCard.jsx';
+import { HeartbeatCard } from './HeartbeatCard.jsx';
+import { Deliveries } from './Deliveries.jsx';
 
-const CHANNEL_LABEL = { email: 'Email', telegram: 'Telegram', webhook: 'Webhook' };
 const SECRET = { email: 'password', telegram: 'token' };
+
 const REMINDERS = [
   [0, 'Mai'],
   [6, 'Ogni 6 ore'],
@@ -26,225 +18,22 @@ const REMINDERS = [
   [48, 'Ogni 2 giorni'],
 ];
 
-function Result({ result }) {
-  if (!result) return null;
-  if (result.loading)
-    return (
-      <span className="flex items-center gap-2 text-sm text-muted">
-        <Loader2 className="h-4 w-4 animate-spin" /> Invio in corso…
-      </span>
-    );
-  const Icon = result.ok ? CheckCircle2 : XCircle;
-  return (
-    <span className={`flex items-start gap-2 text-sm ${result.ok ? 'text-ok' : 'text-crit'}`}>
-      <Icon className="mt-0.5 h-4 w-4 shrink-0" /> {result.text}
-    </span>
-  );
-}
-
-/** Scheda di un canale: attivazione, campi e pulsante "Invia prova". */
-function ChannelCard({ channel, icon, subtitle, value, onToggle, onTest, children }) {
-  const [result, setResult] = useState(null);
-  const test = async () => {
-    setResult({ loading: true });
-    try {
-      await onTest();
-      setResult({ ok: true, text: 'Messaggio di prova inviato: controlla che sia arrivato.' });
-    } catch (err) {
-      setResult({ ok: false, text: err.message });
-    }
-  };
-  return (
-    <Card>
-      <CardHeader
-        icon={icon}
-        title={CHANNEL_LABEL[channel]}
-        subtitle={subtitle}
-        right={<Toggle checked={value.enabled} onChange={onToggle} label="Attivo" />}
-      />
-      <div className="space-y-4 p-5">
-        {children}
-        <div className="flex flex-wrap items-center gap-3">
-          <button type="button" className="btn-ghost" onClick={test}>
-            <Send className="h-4 w-4" /> Invia prova
-          </button>
-          <Result result={result} />
-        </div>
-      </div>
-    </Card>
-  );
-}
-
-function TelegramChats({ token, onPick }) {
-  const [state, setState] = useState(null);
-  const find = async () => {
-    setState({ loading: true });
-    try {
-      const { chats } = await api.post('/notifications/telegram/chats', { token });
-      setState({ chats });
-    } catch (err) {
-      setState({ error: err.message });
-    }
-  };
-  return (
-    <div className="space-y-2">
-      <button type="button" className="btn-ghost" onClick={find} disabled={state?.loading}>
-        <Search className="h-4 w-4" /> Trova le chat
-      </button>
-      {state?.error && <p className="text-sm text-crit">{state.error}</p>}
-      {state?.chats &&
-        (state.chats.length ? (
-          <ul className="divide-y divide-line/70 overflow-hidden rounded-xl border border-line">
-            {state.chats.map((c) => (
-              <li key={c.id}>
-                <button
-                  type="button"
-                  onClick={() => onPick(c.id)}
-                  className="flex w-full items-center justify-between px-4 py-2 text-left text-sm hover:bg-surface-2"
-                >
-                  <span>{c.name || 'Chat senza nome'}</span>
-                  <span className="font-mono text-xs text-muted">
-                    {c.id} · {c.type === 'private' ? 'privata' : 'gruppo'}
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="text-sm text-warn">
-            Nessuna chat trovata: scrivi un messaggio qualsiasi al bot su Telegram e riprova.
-          </p>
-        ))}
-    </div>
-  );
-}
-
-/** Controllo esterno: un servizio come healthchecks.io avvisa se ProxPulse smette di funzionare. */
-function HeartbeatCard({ value, status, onChange }) {
-  const [result, setResult] = useState(null);
-  const test = async () => {
-    setResult({ loading: true });
-    try {
-      await api.post('/notifications/heartbeat/test', { url: value.url });
-      setResult({ ok: true, text: 'Chiamata riuscita: nel servizio esterno il controllo risulta attivo.' });
-    } catch (err) {
-      setResult({ ok: false, text: err.message });
-    }
-  };
-  return (
-    <Card className="xl:col-span-2">
-      <CardHeader
-        icon={HeartPulse}
-        title="Controllo esterno"
-        subtitle="Un avviso anche se si ferma ProxPulse stesso (VPS spenta o bloccata)"
-        right={
-          <Toggle
-            checked={value.enabled}
-            onChange={(v) => onChange({ ...value, enabled: v })}
-            label="Attivo"
-          />
-        }
-      />
-      <div className="grid gap-6 p-5 lg:grid-cols-2">
-        <div className="space-y-2 text-sm text-muted">
-          <p>
-            Se la VPS si spegne, ProxPulse non può avvisarti. Ogni minuto ProxPulse “bussa” a un servizio
-            esterno: se smette, è quel servizio a mandarti un'email o un messaggio.
-          </p>
-          <ol className="list-decimal space-y-1 pl-5 text-xs">
-            <li>
-              Crea un account gratuito su <span className="text-fg">healthchecks.io</span> e premi “Add
-              Check”.
-            </li>
-            <li>Imposta Period 5 minuti e Grace 5 minuti, poi copia l'indirizzo di ping (hc-ping.com/…).</li>
-            <li>Incollalo qui, premi “Invia ping di prova”, attiva e salva.</li>
-          </ol>
-          <p className="text-xs text-faint">
-            Va bene anche Uptime Kuma: monitor di tipo “Push”, con il suo indirizzo.
-          </p>
-        </div>
-        <div className="space-y-4">
-          <Field label="Indirizzo di ping">
-            <input
-              className="input font-mono text-xs"
-              value={value.url}
-              onChange={(e) => onChange({ ...value, url: e.target.value })}
-              placeholder="https://hc-ping.com/…"
-            />
-          </Field>
-          <div className="flex flex-wrap items-center gap-3">
-            <button type="button" className="btn-ghost" onClick={test}>
-              <Send className="h-4 w-4" /> Invia ping di prova
-            </button>
-            <Result result={result} />
-          </div>
-          {value.enabled && (status.lastOkAt || status.lastError) && (
-            <p className={`text-xs ${status.lastError ? 'text-crit' : 'text-ok'}`}>
-              {status.lastError
-                ? `Ultima chiamata non riuscita (${dateTime(status.lastErrorAt)}): ${status.lastError}`
-                : `Ultima chiamata riuscita: ${dateTime(status.lastOkAt)}`}
-            </p>
-          )}
-        </div>
-      </div>
-    </Card>
-  );
-}
-
-function Deliveries({ items }) {
-  if (!items.length) return <p className="px-5 py-6 text-sm text-muted">Nessun invio dall'ultimo avvio.</p>;
-  return (
-    <ul className="divide-y divide-line/70">
-      {items.map((d, i) => (
-        <li key={i} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-5 py-2.5 text-sm">
-          <span className="w-28 shrink-0 text-xs tabular-nums text-faint">{dateTime(d.at)}</span>
-          <StatusBadge status={d.ok ? 'ok' : 'critical'} label={d.ok ? 'Inviato' : 'Non riuscito'} />
-          <span className="w-20 text-xs text-muted">
-            {CHANNEL_LABEL[d.channel]}
-            {d.test ? ' (prova)' : ''}
-          </span>
-          <span className="min-w-0 flex-1 truncate">{d.subject}</span>
-          {!d.ok && (
-            <span className="w-full pl-32 text-xs text-crit">
-              {d.error}
-              {d.retryIn !== undefined && ` — nuovo tentativo tra ${Math.round(d.retryIn / 1000)} s`}
-            </span>
-          )}
-        </li>
-      ))}
-    </ul>
-  );
-}
-
 export default function Notifications() {
-  const [form, setForm] = useState(null);
+  // consegne e controllo esterno si aggiornano ogni 10 s; il form resta quello che si sta modificando
+  const { data, error, reload } = useApi('/notifications', { refreshMs: 10000 });
+  const [edited, setForm] = useState(null);
   const [secrets, setSecrets] = useState({ email: '', telegram: '' });
-  const [deliveries, setDeliveries] = useState([]);
-  const [beat, setBeat] = useState({});
   const [save, setSave] = useState(null);
 
-  const load = useCallback(
-    (withForm) =>
-      api.get('/notifications').then((d) => {
-        if (withForm) setForm(d.settings);
-        setDeliveries(d.deliveries);
-        setBeat(d.heartbeat);
-      }),
-    [],
-  );
-  useEffect(() => {
-    load(true).catch((err) => setSave({ ok: false, text: err.message }));
-    const timer = setInterval(() => load(false).catch(() => {}), 10000);
-    return () => clearInterval(timer);
-  }, [load]);
-
-  if (!form) return <p className="text-sm text-muted">Caricamento…</p>;
+  if (!data) return <Loading error={error} />;
+  const form = edited ?? data.settings;
+  const { deliveries, heartbeat: beat } = data;
 
   const set = (ch, key) => (e) =>
     setForm({ ...form, [ch]: { ...form[ch], [key]: e?.target ? e.target.value : e } });
   const withSecret = (ch) => (SECRET[ch] ? { ...form[ch], [SECRET[ch]]: secrets[ch] } : form[ch]);
   const test = (ch) =>
-    api.post('/notifications/test', { channel: ch, config: withSecret(ch) }).finally(() => load(false));
+    api.post('/notifications/test', { channel: ch, config: withSecret(ch) }).finally(reload);
   const secretPlaceholder = (ch) => (form[ch].hasSecret ? '•••••••• (salvata)' : '');
 
   const submit = async (e) => {
@@ -463,7 +252,7 @@ export default function Notifications() {
         <button className="btn-primary" disabled={save?.loading}>
           <BellRing className="h-4 w-4" /> Salva impostazioni
         </button>
-        <Result result={save?.loading ? null : save} />
+        <ActionResult inline result={save?.loading ? null : save} />
       </div>
 
       <Card>
