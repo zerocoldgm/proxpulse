@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { securityHeaders, requireSameOriginJson } from './security/http.js';
+import { onlyFrom } from './security/allow-ips.js';
 import { authRoutes } from './routes/auth.js';
 import { agentScriptRoutes, agentReportRoutes } from './routes/agent.js';
 import { serverRoutes } from './routes/servers.js';
@@ -15,8 +16,8 @@ const webDist = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../w
 
 /**
  * Costruisce l'applicazione Express. Ordine dei middleware:
- * header di sicurezza → endpoint pubblici (script e report agent) → controllo origine/JSON
- * → login → autenticazione → API protette → frontend.
+ * header di sicurezza → endpoint pubblici (script e report agent) → solo indirizzi ammessi
+ * (se c'è un elenco) → controllo origine/JSON → login → autenticazione → API protette → frontend.
  *
  * Il corpo delle richieste è JSON di al massimo 100 kB; solo il ripristino accetta un file di
  * backup intero, e solo dopo l'autenticazione.
@@ -28,10 +29,14 @@ export function createApp({ auth, services }) {
   app.set('trust proxy', config.trustProxy);
   app.use(securityHeaders);
 
+  // pubblici: servono ai nodi delle sedi, da qualsiasi indirizzo
   app.use(agentScriptRoutes());
+  app.use('/api', agentReportRoutes({ ...services, onReport: poller.recheck }));
+
+  // da qui in giù è il pannello
+  app.use(onlyFrom(config.allowIps));
 
   const api = express.Router();
-  api.use(agentReportRoutes({ ...services, onReport: poller.recheck }));
   api.use(requireSameOriginJson({ publicUrl: config.publicUrl }));
   api.post('/backup/restore', auth.requireAuth, express.json({ limit: RESTORE_BODY_LIMIT }));
   api.use(express.json({ limit: '100kb' }));

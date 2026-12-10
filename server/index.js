@@ -39,6 +39,7 @@ async function main() {
     log.info(
       `ProxPulse in ascolto su ${config.host}:${config.port} (controllo ogni ${config.pollIntervalSec}s)`,
     );
+    if (config.allowIps) log.info(`Pannello raggiungibile solo da: ${config.allowIps.entries.join(', ')}`);
   });
   const stopPoller = services.poller.start();
   const stopBackups = services.backups.start();

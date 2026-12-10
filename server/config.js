@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { parseAllowList } from './security/allow-ips.js';
 
 const env = process.env;
 
@@ -39,6 +40,12 @@ export const config = {
     sessionIdleMinutes: num('SESSION_IDLE_MINUTES', 120, { min: 1, max: 24 * 60 * 30 }),
     secureCookies: env.SECURE_COOKIES === '1',
   },
+
+  /**
+   * Indirizzi IP e reti da cui si può aprire il pannello (null = da qualsiasi indirizzo).
+   * Gli agent delle sedi non ne risentono: i loro percorsi restano pubblici.
+   */
+  allowIps: parseAllowList(env.ADMIN_ALLOW_IPS),
 
   /** Chiave per cifrare i segreti salvati. Se vuota viene generata in DATA_DIR/secret.key */
   appSecret: env.APP_SECRET || '',

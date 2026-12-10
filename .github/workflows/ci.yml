@@ -3,14 +3,18 @@ on:
   push:
     branches: [main]
   pull_request:
+  # ogni lunedì mattina anche senza modifiche: una vulnerabilità scoperta nel frattempo in una libreria
+  # o nell'immagine Docker fa fallire l'esecuzione, e GitHub avvisa per email
+  schedule:
+    - cron: '23 4 * * 1'
 permissions:
   contents: read
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: npm
@@ -31,8 +35,12 @@ jobs:
       # valori di sola prova, usati solo dentro questa esecuzione
       PROVA_PASSWORD: Prova-Docker-CI-2026!
       PROVA_URL: https://proxpulse.example.it
+      # le stesse protezioni del container in docker-compose.yml
+      PROTEZIONI: >-
+        --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges:true
+        --memory 512m --pids-limit 200
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Immagine
         run: docker build -t proxpulse:ci .
       - name: File di configurazione di Docker Compose e Caddy
@@ -45,13 +53,39 @@ jobs:
       - name: Avvio senza privilegi e con il disco in sola lettura
         run: |
           mkdir data && sudo chown 1000:1000 data
-          docker run -d --name proxpulse \
-            --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges:true \
-            --memory 512m --pids-limit 200 \
+          docker run -d --name proxpulse $PROTEZIONI \
             -e ADMIN_PASSWORD="$PROVA_PASSWORD" -e SECURE_COOKIES=1 -e TRUST_PROXY=1 -e PUBLIC_URL="$PROVA_URL" \
             -v "$PWD/data:/data" -p 127.0.0.1:8080:8080 proxpulse:ci
       - name: L'app risponde, accetta l'accesso e salva i dati
         run: bash deploy/smoke-test.sh http://127.0.0.1:8080 proxpulse
+      - name: Con un elenco di indirizzi ammessi il pannello si chiude agli altri, non agli agent
+        run: |
+          docker rm -f proxpulse
+          docker run -d --name proxpulse $PROTEZIONI \
+            -e ADMIN_PASSWORD="$PROVA_PASSWORD" -e SECURE_COOKIES=1 -e TRUST_PROXY=1 -e PUBLIC_URL="$PROVA_URL" \
+            -e ADMIN_ALLOW_IPS=203.0.113.7 \
+            -v "$PWD/data:/data" -p 127.0.0.1:8080:8080 proxpulse:ci
+          for _ in $(seq 1 30); do
+            [ "$(docker inspect -f '{{.State.Health.Status}}' proxpulse)" = healthy ] && break
+            sleep 2
+          done
+          risposta() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
+          set -x
+          [ "$(docker inspect -f '{{.State.Health.Status}}' proxpulse)" = healthy ]
+          [ "$(risposta http://127.0.0.1:8080/)" = 403 ]
+          [ "$(risposta http://127.0.0.1:8080/api/me)" = 403 ]
+          [ "$(risposta -H 'X-Forwarded-For: 203.0.113.7' http://127.0.0.1:8080/api/me)" = 200 ]
+          [ "$(risposta http://127.0.0.1:8080/agent/install.sh)" = 200 ]
+          [ "$(risposta -X POST http://127.0.0.1:8080/api/agent/report)" = 401 ]
+      # librerie e pacchetti di sistema dentro l'immagine: fallisce se ce n'è uno con una vulnerabilità
+      # grave per cui esiste già la correzione
+      - name: Vulnerabilità note nell'immagine
+        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
+        with:
+          image: proxpulse:ci
+          severity-cutoff: high
+          only-fixed: true
+          output-format: table
       - name: Log del container
         if: always()
         run: docker logs proxpulse || true

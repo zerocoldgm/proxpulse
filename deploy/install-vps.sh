@@ -8,6 +8,8 @@
 # Opzioni:  --restore FILE    ripristina sedi, token degli agent e impostazioni da un backup
 #           --domain DOMINIO  usa questo dominio (con --restore: al posto di quello del backup)
 #           --reset-password  imposta una nuova password di accesso
+#           --allow-ip ELENCO indirizzi IP (o reti) da cui si può aprire il pannello, separati da
+#                             virgola; "any" toglie il limite. Gli agent non ne risentono
 #           --app-only        non tocca il sistema (aggiornamenti, firewall, SSH): VPS già configurata
 #
 # Cosa fa: aggiornamenti automatici di sicurezza, firewall (solo SSH, 80, 443), fail2ban per SSH,
@@ -22,6 +24,8 @@ RESET_PASSWORD=0
 APP_ONLY=0
 RESTORE_FILE=""
 DOMAIN_ARG=""
+ALLOW_IPS=""
+ALLOW_IPS_SET=0
 
 c_ok() { printf '\033[32m✓\033[0m %s\n' "$*"; }
 c_step() { printf '\n\033[1;36m→ %s\033[0m\n' "$*"; }
@@ -34,6 +38,7 @@ while [ $# -gt 0 ]; do
     --app-only) APP_ONLY=1; shift ;;
     --restore) RESTORE_FILE=${2:-}; shift 2 || die "Manca il file dopo --restore" ;;
     --domain) DOMAIN_ARG=${2:-}; shift 2 || die "Manca il dominio dopo --domain" ;;
+    --allow-ip) ALLOW_IPS=${2:-}; ALLOW_IPS_SET=1; shift 2 || die "Mancano gli indirizzi dopo --allow-ip" ;;
     *) die "Opzione sconosciuta: $1 (vedi l'intestazione dello script)" ;;
   esac
 done
@@ -102,6 +107,17 @@ ask_backup_passphrase() {
     BACKUP_PASS=$(random_secret Bk7)
     BACKUP_PASS_GENERATED=1
   fi
+}
+
+ask_allow_ips() {
+  local from=${SSH_CONNECTION%% *}
+  echo
+  echo "Indirizzi IP da cui aprire il pannello, separati da virgola (anche reti, es. 203.0.113.0/24)."
+  echo "Da ogni altro indirizzo il pannello non risponde; gli agent delle sedi non ne risentono."
+  [ -n "$from" ] && echo "In questo momento sei collegato da: $from"
+  echo "Premi Invio per non mettere limiti: potrai farlo dopo con --allow-ip."
+  read -r -p "Indirizzi ammessi: " ALLOW_IPS
+  ALLOW_IPS_SET=1
 }
 
 harden_system() {
@@ -210,6 +226,7 @@ else
   [ -n "$DOMAIN" ] || ask_domain
   if [ -z "$(env_get ADMIN_PASSWORD_HASH)" ] || [ "$RESET_PASSWORD" = 1 ]; then ask_password; fi
   [ -n "$(env_get BACKUP_PASSPHRASE)" ] || ask_backup_passphrase
+  [ "$ALLOW_IPS_SET" = 1 ] || grep -q '^ADMIN_ALLOW_IPS=' "$ENV_FILE" 2>/dev/null || ask_allow_ips
 fi
 
 if [ "$APP_ONLY" = 1 ]; then
@@ -249,6 +266,15 @@ if [ -n "$PASSWORD" ]; then
   sed -i '/^ADMIN_PASSWORD=/d' "$ENV_FILE"
 fi
 if [ -n "$BACKUP_PASS" ]; then env_set BACKUP_PASSPHRASE "$BACKUP_PASS"; fi
+if [ "$ALLOW_IPS_SET" = 1 ]; then
+  ALLOW_IPS=$(printf '%s' "$ALLOW_IPS" | tr -s ' ;,' ',' | sed 's/^,//; s/,$//')
+  [ "$ALLOW_IPS" = any ] && ALLOW_IPS=""
+  # lo stesso controllo che fa ProxPulse all'avvio: un elenco sbagliato si scopre qui, non a pannello fermo
+  docker run --rm --network none -e ADMIN_ALLOW_IPS="$ALLOW_IPS" "$IMAGE" node -e \
+    "import('./server/security/allow-ips.js').then((m) => m.parseAllowList(process.env.ADMIN_ALLOW_IPS))" 2>/dev/null ||
+    die "Indirizzi non validi: $ALLOW_IPS (es. 203.0.113.7 oppure 203.0.113.0/24)"
+  env_set ADMIN_ALLOW_IPS "$ALLOW_IPS"
+fi
 
 c_step "Avvio"
 docker compose up -d --remove-orphans
@@ -260,6 +286,12 @@ docker compose ps
 
 echo
 c_ok "ProxPulse è pronto: https://$DOMAIN"
+ALLOWED=$(env_get ADMIN_ALLOW_IPS)
+if [ -n "$ALLOWED" ]; then
+  echo "  Il pannello risponde solo a: ${ALLOWED//,/, }"
+else
+  c_warn "Il pannello è raggiungibile da qualsiasi indirizzo (per limitarlo: --allow-ip)"
+fi
 echo "  (il certificato HTTPS viene emesso al primo accesso: può servire qualche secondo)"
 
 DNS_IP=$(getent ahostsv4 "$DOMAIN" 2>/dev/null | awk '{ print $1; exit }' || true)
@@ -278,4 +310,5 @@ fi
 echo
 echo "  Backup adesso:       bash deploy/backup.sh   (i backup automatici sono in $APP_DIR/data/backups)"
 echo "  Cambiare password:   bash deploy/install-vps.sh --reset-password"
+echo "  Indirizzi ammessi:   bash deploy/install-vps.sh --app-only --allow-ip 203.0.113.7   (\"any\" = tutti)"
 echo "  Aggiornare:          bash deploy/update.sh"

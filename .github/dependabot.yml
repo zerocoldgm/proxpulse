@@ -1,0 +1,52 @@
+# Aggiornamenti proposti da GitHub (Dependabot). Ogni lunedì mattina controlla librerie, immagini Docker
+# e azioni della CI: se c'è una versione nuova apre una richiesta di modifica, che la CI prova da sola.
+# Gli aggiornamenti piccoli arrivano raggruppati in una sola richiesta per tipo; i salti di versione
+# maggiore uno per volta, perché possono richiedere modifiche al codice.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: '06:00'
+      timezone: Europe/Rome
+    open-pull-requests-limit: 5
+    groups:
+      librerie:
+        update-types: [minor, patch]
+    ignore:
+      # segue la versione di Node.js usata in produzione (Dockerfile), non l'ultima uscita
+      - dependency-name: '@types/node'
+        update-types: ['version-update:semver-major']
+
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: '06:00'
+      timezone: Europe/Rome
+    ignore:
+      # il passaggio a una nuova versione maggiore di Node.js si decide a mano (va cambiata anche nella CI)
+      - dependency-name: node
+        update-types: ['version-update:semver-major']
+
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: '06:00'
+      timezone: Europe/Rome
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: '06:00'
+      timezone: Europe/Rome
+    groups:
+      azioni:
+        patterns: ['*']

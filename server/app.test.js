@@ -286,3 +286,75 @@ test('5 password errate dallo stesso IP => blocco, anche con tante richieste ins
   const res = await req('/api/login', { method: 'POST', body: { password: PASSWORD } });
   assert.equal(res.status, 429);
 });
+
+test('pannello limitato ad alcuni indirizzi: gli altri non vedono nulla, gli agent passano', async () => {
+  const { parseAllowList } = await import('./security/allow-ips.js');
+  // come dietro Caddy: l'indirizzo del client è quello aggiunto dal proxy
+  const limited = {
+    ...services,
+    config: { ...services.config, trustProxy: 1, allowIps: parseAllowList('203.0.113.7, 2001:db8:1::/64') },
+  };
+  const auth = await createAuth({ ...config.auth, password: PASSWORD, production: true, disabled: false });
+  const app = createApp({ auth, services: limited }).listen(0, '127.0.0.1');
+  await new Promise((r) => app.once('listening', r));
+  const url = `http://127.0.0.1:${app.address().port}`;
+  const from = (ip, p, options = {}) =>
+    fetch(url + p, { ...options, headers: { ...options.headers, 'X-Forwarded-For': ip } });
+
+  try {
+    for (const ip of ['203.0.113.7', '2001:db8:1::42', '::ffff:203.0.113.7']) {
+      const me = await from(ip, '/api/me');
+      assert.equal(me.status, 200, ip);
+      assert.equal((await me.json()).authenticated, false);
+    }
+
+    const stranger = '198.51.100.9';
+    const page = await from(stranger, '/');
+    assert.equal(page.status, 403);
+    assert.equal(await page.text(), `Accesso non consentito dall'indirizzo ${stranger}.\n`);
+    const api = await from(stranger, '/api/me');
+    assert.equal(api.status, 403);
+    assert.match((await api.json()).error, /198\.51\.100\.9/);
+    // la password giusta da un indirizzo non ammesso non serve a niente
+    const login = await from(stranger, '/api/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password: PASSWORD }),
+    });
+    assert.equal(login.status, 403);
+    assert.equal(login.headers.get('set-cookie'), null);
+    // un indirizzo dichiarato dal client non conta: vale solo quello visto dal proxy
+    assert.equal((await from(`203.0.113.7, ${stranger}`, '/api/me')).status, 403);
+
+    // i nodi delle sedi continuano a installare l'agent e a inviare i dati
+    assert.equal((await from(stranger, '/agent/install.sh')).status, 200);
+    const report = await from(stranger, '/api/agent/report', { method: 'POST', body: 'x' });
+    assert.equal(report.status, 401); // arriva al controllo del token, non al blocco per indirizzo
+  } finally {
+    app.close();
+  }
+});
+
+test('elenco degli indirizzi ammessi: vuoto = nessun limite, una voce sbagliata è un errore', async () => {
+  const { parseAllowList } = await import('./security/allow-ips.js');
+  assert.equal(parseAllowList(undefined), null);
+  assert.equal(parseAllowList(' , '), null);
+
+  const allow = parseAllowList('203.0.113.7;10.0.0.0/8 2001:db8::/32');
+  assert.deepEqual(allow.entries, ['203.0.113.7', '10.0.0.0/8', '2001:db8::/32']);
+  assert.equal(allow.allows('10.200.3.4'), true);
+  assert.equal(allow.allows('2001:db8:ffff::1%eth0'), true);
+  assert.equal(allow.allows('203.0.113.8'), false);
+  assert.equal(allow.allows('2001:db9::1'), false);
+  assert.equal(allow.allows(undefined), false);
+  assert.equal(allow.allows('non-un-indirizzo'), false);
+
+  for (const wrong of [
+    'casa.example.it',
+    '203.0.113.7/33',
+    '203.0.113.7/x',
+    '10.0.0.0/8/1',
+    '2001:db8::/129',
+  ])
+    assert.throws(() => parseAllowList(wrong), /ADMIN_ALLOW_IPS/, wrong);
+});
