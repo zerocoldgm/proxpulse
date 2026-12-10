@@ -11,6 +11,9 @@ import { readJson, writeJsonAtomic } from '../lib/files.js';
  *   resolved  problema sparito
  *   reminder  problema critico ancora aperto dopo N ore (vedi dueReminders)
  *
+ * Gli eventi di una sede in manutenzione hanno `muted: true` e non vengono notificati;
+ * i problemi "presi in carico" (acknowledge) non generano promemoria.
+ *
  * Subito dopo l'avvio gli agent non hanno ancora inviato dati e le sedi sembrerebbero offline:
  * per qualche minuto (AGENT_STALE_MIN + 1) i confronti sono sospesi, per non mandare falsi allarmi.
  */
@@ -54,7 +57,7 @@ function record(events) {
  * `unseen(problema)` dice se un problema non è verificabile adesso (sede offline, nodo spento):
  * in quel caso resta aperto, invece di risultare "risolto" solo perché non si vede.
  */
-export function trackIssues(server, issues, { now = new Date(), unseen = () => false } = {}) {
+export function trackIssues(server, issues, { now = new Date(), unseen = () => false, muted = false } = {}) {
   load();
   if (inStartupGrace()) return [];
   const at = now.toISOString();
@@ -78,32 +81,66 @@ export function trackIssues(server, issues, { now = new Date(), unseen = () => f
       lastSeen: at,
       remindedAt: at,
     };
+    if (muted) entry.muted = true;
     active.set(key, entry);
     events.push({ ...entry, kind: 'open', at });
   }
   for (const [key, entry] of active) {
     if (entry.serverId !== server.id || seen.has(key) || unseen(entry)) continue;
     active.delete(key);
-    events.push({ ...entry, kind: 'resolved', at, message: entry.message });
+    // un problema mai notificato (nato in manutenzione) non va notificato neanche quando si risolve
+    events.push({ ...entry, kind: 'resolved', at, muted: muted || Boolean(entry.muted) });
   }
   return record(events);
 }
 
-/** Problemi critici ancora aperti da più di `hours` ore dall'ultimo avviso (0 = mai). */
-export function dueReminders(hours, now = new Date()) {
+/**
+ * Problemi critici ancora aperti da più di `hours` ore dall'ultimo avviso (0 = mai).
+ * Esclusi quelli presi in carico e quelli delle sedi in manutenzione.
+ */
+export function dueReminders(hours, now = new Date(), isMuted = () => false) {
   load();
   if (!hours || inStartupGrace()) return [];
   const limit = now.getTime() - hours * 60 * 60 * 1000;
   const at = now.toISOString();
   const events = [];
   for (const entry of active.values()) {
-    if (!REMIND.has(entry.severity) || new Date(entry.remindedAt || entry.firstSeen).getTime() > limit)
-      continue;
+    if (!REMIND.has(entry.severity) || entry.ackedAt || entry.muted || isMuted(entry.serverId)) continue;
+    if (new Date(entry.remindedAt || entry.firstSeen).getTime() > limit) continue;
     entry.remindedAt = at;
     events.push({ ...entry, kind: 'reminder', at });
   }
   if (events.length) scheduleSave();
   return events;
+}
+
+/**
+ * Fine della manutenzione: i problemi nati mentre la sede era silenziata e ancora presenti
+ * vengono notificati adesso, come problemi nuovi.
+ */
+export function releaseMaintenance(isMuted, now = new Date()) {
+  load();
+  if (inStartupGrace()) return [];
+  const at = now.toISOString();
+  const events = [];
+  for (const entry of active.values()) {
+    if (!entry.muted || isMuted(entry.serverId)) continue;
+    delete entry.muted;
+    entry.remindedAt = at;
+    events.push({ ...entry, kind: 'open', at, afterMaintenance: true });
+  }
+  return record(events);
+}
+
+/** Presa in carico: il problema resta aperto ma non manda promemoria. Restituisce false se non esiste. */
+export function acknowledge(key, on = true, now = new Date()) {
+  load();
+  const entry = active.get(key);
+  if (!entry) return false;
+  if (on) entry.ackedAt = now.toISOString();
+  else delete entry.ackedAt;
+  scheduleSave();
+  return true;
 }
 
 /** Server eliminato o disattivato: i suoi problemi spariscono senza notifiche. */

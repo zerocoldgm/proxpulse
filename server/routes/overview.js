@@ -1,7 +1,8 @@
 import { Router } from 'express';
 import { listServers } from '../core/servers.js';
 import { getSnapshot } from '../core/poller.js';
-import { getActiveIssues, getHistory } from '../core/alerts.js';
+import { getActiveIssues, getHistory, acknowledge } from '../core/alerts.js';
+import { getMaintenance } from '../core/maintenance.js';
 import { SEVERITY } from '../core/health.js';
 import { summarize } from '../core/summary.js';
 import { getHwRaid } from '../agent/reports.js';
@@ -34,18 +35,27 @@ export function overviewRoutes() {
 
   r.get('/overview', (_req, res) => {
     const snaps = listServers().map((s) => getSnapshot(s.id) || placeholder(s));
+    const maintenance = getMaintenance();
     res.json({
       generatedAt: new Date().toISOString(),
       pollIntervalSec: config.pollIntervalSec,
       thresholds: config.thresholds,
       summary: summarize(snaps.filter((s) => !s.pending)),
-      servers: snaps,
+      servers: snaps.map((s) => ({ ...s, maintenanceUntil: maintenance[s.id]?.until || null })),
       issues: getActiveIssues().sort(bySeverity),
     });
   });
 
   r.get('/alerts', (_req, res) => {
     res.json({ active: getActiveIssues().sort(bySeverity), history: getHistory() });
+  });
+
+  /** Presa in carico di un problema: niente più promemoria finché resta aperto. */
+  r.post('/alerts/ack', (req, res) => {
+    const key = req.body?.key;
+    if (typeof key !== 'string' || !acknowledge(key, req.body?.on !== false))
+      return res.status(404).json({ error: 'Problema non più attivo' });
+    res.json({ ok: true });
   });
 
   return r;

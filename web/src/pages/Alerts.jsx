@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { BellRing, History } from 'lucide-react';
 import { api } from '../api.js';
 import { useData } from '../data.jsx';
@@ -6,23 +6,42 @@ import { Card, CardHeader, PageHeader, StatusBadge } from '../components/ui.jsx'
 import { IssueList } from '../components/health.jsx';
 import { dateTime, CATEGORY_LABEL } from '../format.js';
 
+const KIND_LABEL = { open: 'Aperto', resolved: 'Risolto', reminder: 'Promemoria' };
+
 export default function Alerts() {
   const { overview } = useData();
   const [data, setData] = useState(null);
+  const [error, setError] = useState('');
+  const load = useCallback(
+    () =>
+      api
+        .get('/alerts')
+        .then(setData)
+        .catch(() => {}),
+    [],
+  );
   useEffect(() => {
+    load();
+  }, [overview, load]);
+  const ack = (issue) =>
     api
-      .get('/alerts')
-      .then(setData)
-      .catch(() => {});
-  }, [overview]);
+      .post('/alerts/ack', { key: issue.key, on: !issue.ackedAt })
+      .then(() => setError(''))
+      .catch((err) => setError(err.message))
+      .finally(load);
 
   if (!data) return <p className="text-sm text-muted">Caricamento…</p>;
   return (
     <>
       <PageHeader title="Avvisi" subtitle="Problemi attivi e storico degli ultimi 500 eventi" />
       <Card className="mb-6">
-        <CardHeader icon={BellRing} title="Problemi attivi" subtitle={`${data.active.length} attivi`} />
-        <IssueList issues={data.active} />
+        <CardHeader
+          icon={BellRing}
+          title="Problemi attivi"
+          subtitle={`${data.active.length} attivi · “Preso in carico” ferma i promemoria finché il problema resta aperto`}
+        />
+        {error && <p className="px-5 pt-3 text-sm text-crit">{error}</p>}
+        <IssueList issues={data.active} onAck={ack} />
       </Card>
       <Card>
         <CardHeader icon={History} title="Storico eventi" subtitle="Apertura e risoluzione dei problemi" />
@@ -33,10 +52,11 @@ export default function Alerts() {
                 <span className="w-28 shrink-0 text-xs tabular-nums text-faint">{dateTime(e.at)}</span>
                 <StatusBadge
                   status={e.kind === 'resolved' ? 'ok' : e.severity}
-                  label={e.kind === 'resolved' ? 'Risolto' : 'Aperto'}
+                  label={KIND_LABEL[e.kind] || e.kind}
                 />
                 <span className="text-xs text-muted">
                   {e.server} · {CATEGORY_LABEL[e.category] || e.category}
+                  {e.muted && ' · in manutenzione, non notificato'}
                 </span>
                 <span className="min-w-0 flex-1 truncate">{e.message}</span>
               </li>

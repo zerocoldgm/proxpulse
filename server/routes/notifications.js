@@ -9,12 +9,13 @@ import {
 } from '../notify/settings.js';
 import { getDeliveries, sendTest } from '../notify/index.js';
 import { telegramChats } from '../notify/channels.js';
+import { heartbeatStatus, testBeat } from '../notify/heartbeat.js';
 
 export function notificationRoutes() {
   const r = Router();
 
   r.get('/notifications', (_req, res) => {
-    res.json({ settings: getPublicSettings(), deliveries: getDeliveries() });
+    res.json({ settings: getPublicSettings(), deliveries: getDeliveries(), heartbeat: heartbeatStatus() });
   });
 
   r.put('/notifications', (req, res) => {
@@ -33,6 +34,18 @@ export function notificationRoutes() {
     try {
       await sendTest(channel, value[channel]);
       res.json({ ok: true });
+    } catch (err) {
+      res.status(502).json({ error: err.message });
+    }
+  });
+
+  /** Prova il controllo esterno con l'indirizzo del form. */
+  r.post('/notifications/heartbeat/test', async (req, res) => {
+    const { errors, value } = validateSettings({ heartbeat: { url: req.body?.url, enabled: true } });
+    if (errors.length) return res.status(400).json({ error: errors.join('. ') });
+    try {
+      await testBeat(value.heartbeat.url);
+      res.json({ ok: true, heartbeat: heartbeatStatus() });
     } catch (err) {
       res.status(502).json({ error: err.message });
     }

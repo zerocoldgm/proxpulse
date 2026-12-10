@@ -3,7 +3,10 @@ import { listServersWithSecrets, getServerWithSecret } from './servers.js';
 import { evaluate } from './health.js';
 import { notify } from '../notify/index.js';
 import { reminderHours } from '../notify/settings.js';
-import { trackIssues, dueReminders, forgetServer } from './alerts.js';
+import { beat } from '../notify/heartbeat.js';
+import { trackIssues, dueReminders, releaseMaintenance, forgetServer } from './alerts.js';
+import { inMaintenance } from './maintenance.js';
+import { trackSystemIssues } from './system-issues.js';
 import { collectPve } from '../collectors/pve.js';
 import { collectPbs } from '../collectors/pbs.js';
 import { createReportApi } from '../agent/transport.js';
@@ -118,7 +121,10 @@ function unseenCheck(snap) {
 
 async function update(server) {
   const snap = await checkServer(server);
-  const events = trackIssues(server, snap.issues, { unseen: unseenCheck(snap) });
+  const events = trackIssues(server, snap.issues, {
+    unseen: unseenCheck(snap),
+    muted: inMaintenance(server.id),
+  });
   snapshots.set(server.id, snap);
   return events;
 }
@@ -131,8 +137,13 @@ export async function pollAll() {
     const ids = new Set(servers.map((s) => s.id));
     for (const id of snapshots.keys()) if (!ids.has(id)) forget(id);
     const events = (await Promise.all(servers.map(update))).flat();
-    events.push(...dueReminders(reminderHours()));
+    events.push(
+      ...trackSystemIssues(),
+      ...releaseMaintenance(inMaintenance),
+      ...dueReminders(reminderHours(), new Date(), inMaintenance),
+    );
     await notify(events);
+    beat();
   } catch (err) {
     log.error('[poller]', err.stack || err);
   } finally {

@@ -1,4 +1,5 @@
-import { STATUS_LABEL } from '../format.js';
+import { Wrench } from 'lucide-react';
+import { STATUS_LABEL, until } from '../format.js';
 
 const TONE = {
   ok: { text: 'text-ok', bg: 'bg-ok', soft: 'bg-ok/10 text-ok border-ok/25' },
@@ -131,6 +132,33 @@ export function PageHeader({ title, subtitle, right }) {
     </div>
   );
 }
+/** Sede in manutenzione: notifiche silenziate fino a `untilIso`. */
+export function MaintenanceBadge({ untilIso }) {
+  if (!untilIso) return null;
+  return (
+    <span
+      className="inline-flex items-center gap-1.5 rounded-full border border-info/30 bg-info/10 px-2.5 py-0.5 text-xs font-medium text-info"
+      title="Notifiche silenziate"
+    >
+      <Wrench className="h-3 w-3" /> Manutenzione fino alle {until(untilIso)}
+    </span>
+  );
+}
+
+export function Toggle({ checked, onChange, label }) {
+  return (
+    <label className="flex cursor-pointer items-center gap-2 text-sm">
+      <input
+        type="checkbox"
+        className="h-4 w-4 accent-[var(--color-accent)]"
+        checked={checked}
+        onChange={(e) => onChange(e.target.checked)}
+      />
+      {label}
+    </label>
+  );
+}
+
 export function Field({ label, hint, children }) {
   return (
     <label className="block">

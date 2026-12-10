@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   BellRing,
   CheckCircle2,
+  HeartPulse,
   History,
   Loader2,
   Mail,
@@ -13,7 +14,7 @@ import {
 } from 'lucide-react';
 import { api } from '../api.js';
 import { dateTime } from '../format.js';
-import { Card, CardHeader, Field, PageHeader, StatusBadge } from '../components/ui.jsx';
+import { Card, CardHeader, Field, PageHeader, StatusBadge, Toggle } from '../components/ui.jsx';
 
 const CHANNEL_LABEL = { email: 'Email', telegram: 'Telegram', webhook: 'Webhook' };
 const SECRET = { email: 'password', telegram: 'token' };
@@ -38,20 +39,6 @@ function Result({ result }) {
     <span className={`flex items-start gap-2 text-sm ${result.ok ? 'text-ok' : 'text-crit'}`}>
       <Icon className="mt-0.5 h-4 w-4 shrink-0" /> {result.text}
     </span>
-  );
-}
-
-function Toggle({ checked, onChange, label }) {
-  return (
-    <label className="flex cursor-pointer items-center gap-2 text-sm">
-      <input
-        type="checkbox"
-        className="h-4 w-4 accent-[var(--color-accent)]"
-        checked={checked}
-        onChange={(e) => onChange(e.target.checked)}
-      />
-      {label}
-    </label>
   );
 }
 
@@ -132,6 +119,78 @@ function TelegramChats({ token, onPick }) {
   );
 }
 
+/** Controllo esterno: un servizio come healthchecks.io avvisa se ProxPulse smette di funzionare. */
+function HeartbeatCard({ value, status, onChange }) {
+  const [result, setResult] = useState(null);
+  const test = async () => {
+    setResult({ loading: true });
+    try {
+      await api.post('/notifications/heartbeat/test', { url: value.url });
+      setResult({ ok: true, text: 'Chiamata riuscita: nel servizio esterno il controllo risulta attivo.' });
+    } catch (err) {
+      setResult({ ok: false, text: err.message });
+    }
+  };
+  return (
+    <Card className="xl:col-span-2">
+      <CardHeader
+        icon={HeartPulse}
+        title="Controllo esterno"
+        subtitle="Un avviso anche se si ferma ProxPulse stesso (VPS spenta o bloccata)"
+        right={
+          <Toggle
+            checked={value.enabled}
+            onChange={(v) => onChange({ ...value, enabled: v })}
+            label="Attivo"
+          />
+        }
+      />
+      <div className="grid gap-6 p-5 lg:grid-cols-2">
+        <div className="space-y-2 text-sm text-muted">
+          <p>
+            Se la VPS si spegne, ProxPulse non può avvisarti. Ogni minuto ProxPulse “bussa” a un servizio
+            esterno: se smette, è quel servizio a mandarti un'email o un messaggio.
+          </p>
+          <ol className="list-decimal space-y-1 pl-5 text-xs">
+            <li>
+              Crea un account gratuito su <span className="text-fg">healthchecks.io</span> e premi “Add
+              Check”.
+            </li>
+            <li>Imposta Period 5 minuti e Grace 5 minuti, poi copia l'indirizzo di ping (hc-ping.com/…).</li>
+            <li>Incollalo qui, premi “Invia ping di prova”, attiva e salva.</li>
+          </ol>
+          <p className="text-xs text-faint">
+            Va bene anche Uptime Kuma: monitor di tipo “Push”, con il suo indirizzo.
+          </p>
+        </div>
+        <div className="space-y-4">
+          <Field label="Indirizzo di ping">
+            <input
+              className="input font-mono text-xs"
+              value={value.url}
+              onChange={(e) => onChange({ ...value, url: e.target.value })}
+              placeholder="https://hc-ping.com/…"
+            />
+          </Field>
+          <div className="flex flex-wrap items-center gap-3">
+            <button type="button" className="btn-ghost" onClick={test}>
+              <Send className="h-4 w-4" /> Invia ping di prova
+            </button>
+            <Result result={result} />
+          </div>
+          {value.enabled && (status.lastOkAt || status.lastError) && (
+            <p className={`text-xs ${status.lastError ? 'text-crit' : 'text-ok'}`}>
+              {status.lastError
+                ? `Ultima chiamata non riuscita (${dateTime(status.lastErrorAt)}): ${status.lastError}`
+                : `Ultima chiamata riuscita: ${dateTime(status.lastOkAt)}`}
+            </p>
+          )}
+        </div>
+      </div>
+    </Card>
+  );
+}
+
 function Deliveries({ items }) {
   if (!items.length) return <p className="px-5 py-6 text-sm text-muted">Nessun invio dall'ultimo avvio.</p>;
   return (
@@ -161,6 +220,7 @@ export default function Notifications() {
   const [form, setForm] = useState(null);
   const [secrets, setSecrets] = useState({ email: '', telegram: '' });
   const [deliveries, setDeliveries] = useState([]);
+  const [beat, setBeat] = useState({});
   const [save, setSave] = useState(null);
 
   const load = useCallback(
@@ -168,6 +228,7 @@ export default function Notifications() {
       api.get('/notifications').then((d) => {
         if (withForm) setForm(d.settings);
         setDeliveries(d.deliveries);
+        setBeat(d.heartbeat);
       }),
     [],
   );
@@ -390,6 +451,12 @@ export default function Notifications() {
             </Field>
           </div>
         </Card>
+
+        <HeartbeatCard
+          value={form.heartbeat}
+          status={beat}
+          onChange={(heartbeat) => setForm({ ...form, heartbeat })}
+        />
       </div>
 
       <div className="my-6 flex flex-wrap items-center gap-4">

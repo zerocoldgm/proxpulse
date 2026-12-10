@@ -13,6 +13,8 @@ const servers = await import('./servers.js');
 const { _resetKeyForTests } = await import('../security/crypto.js');
 const backup = await import('./backup.js');
 const notifySettings = await import('../notify/settings.js');
+const offsite = await import('./offsite.js');
+const appSettings = await import('./settings.js');
 
 const PASS = 'Passphrase-Backup-Molto-Robusta-1';
 
@@ -23,6 +25,8 @@ function moveToNewServer() {
   _resetKeyForTests();
   servers._resetForTests();
   notifySettings._resetForTests();
+  offsite._resetForTests();
+  appSettings._resetForTests();
 }
 
 test('backup e ripristino su un altro server: gli agent restano collegati', async () => {

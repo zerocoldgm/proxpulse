@@ -1,10 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { SMTPServer } from 'smtp-server';
 
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'pp-notify-'));
 process.env.APP_SECRET = 'c'.repeat(64);
@@ -15,6 +13,7 @@ const settings = await import('./settings.js');
 const channels = await import('./channels.js');
 const { notify, sendTest, getDeliveries, _setRetryDelaysForTests } = await import('./index.js');
 const { buildMessage } = await import('./message.js');
+const { fakeHttp, fakeSmtp } = await import('../testing/fakes.js');
 
 const SITE = { id: 's1', name: 'Sede Milano' };
 const DISK = {
@@ -25,47 +24,6 @@ const DISK = {
 };
 const OFFLINE = { severity: 'offline', category: 'server', id: 'offline', message: 'Sede offline' };
 const FULL = { severity: 'warning', category: 'storage', message: "Storage local pieno all'87%" };
-
-/** Server HTTP finto che registra le richieste JSON (Telegram e webhook). */
-async function fakeHttp(handler) {
-  const requests = [];
-  const server = http.createServer((req, res) => {
-    let body = '';
-    req.on('data', (c) => (body += c));
-    req.on('end', () => {
-      requests.push({ url: req.url, body: JSON.parse(body || '{}') });
-      const [status, data] = handler(req);
-      res.writeHead(status, { 'Content-Type': 'application/json' }).end(JSON.stringify(data));
-    });
-  });
-  await new Promise((r) => server.listen(0, '127.0.0.1', r));
-  return { url: `http://127.0.0.1:${server.address().port}`, requests, close: () => server.close() };
-}
-
-/** Server SMTP finto con autenticazione. */
-async function fakeSmtp() {
-  const mails = [];
-  const server = new SMTPServer({
-    authOptional: false,
-    disabledCommands: ['STARTTLS'],
-    allowInsecureAuth: true,
-    onAuth: (auth, _s, cb) =>
-      auth.username === 'alert@example.it' && auth.password === 'smtp-pass'
-        ? cb(null, { user: auth.username })
-        : cb(new Error('Credenziali errate')),
-    onData(stream, session, cb) {
-      let raw = '';
-      stream.on('data', (c) => (raw += c));
-      stream.on('end', () => {
-        mails.push({ to: session.envelope.rcptTo.map((r) => r.address), raw });
-        cb();
-      });
-    },
-    logger: false,
-  });
-  await new Promise((r) => server.listen(0, '127.0.0.1', r));
-  return { port: server.server.address().port, mails, close: () => server.close() };
-}
 
 test('avvisi: nuovo problema, nessun doppione, risolto; stato salvato su disco', () => {
   alerts._resetForTests();

@@ -41,6 +41,14 @@ export function dateTime(v) {
   return d.toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short' });
 }
 
+/** Ora di fine (es. della manutenzione): "14:30" se è oggi, altrimenti anche il giorno. */
+export function until(iso) {
+  const d = new Date(iso);
+  const time = d.toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
+  if (d.toDateString() === new Date().toDateString()) return time;
+  return `${d.toLocaleDateString('it-IT', { day: '2-digit', month: '2-digit' })} ${time}`;
+}
+
 export const STATUS_LABEL = {
   ok: 'Operativo',
   warning: 'Attenzione',
@@ -61,4 +69,5 @@ export const CATEGORY_LABEL = {
   collector: 'Raccolta dati',
   hwraid: 'RAID hardware',
   agent: 'Agent RAID',
+  proxpulse: 'Backup di ProxPulse',
 };

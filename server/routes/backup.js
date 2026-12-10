@@ -8,7 +8,16 @@ import {
   listBackupFiles,
   openBackup,
   restoreServers,
+  runAutoBackup,
 } from '../core/backup.js';
+import {
+  clearDisabledIssues,
+  emailReady,
+  getPublicOffsite,
+  saveOffsite,
+  testWebdav,
+  validateOffsite,
+} from '../core/offsite.js';
 import { getSetting, setSetting } from '../core/settings.js';
 import { log } from '../lib/log.js';
 
@@ -30,8 +39,46 @@ export function backupRoutes({ auth }) {
   r.get('/backup', (_req, res) => {
     res.json({
       auto: { ...autoBackupStatus(), files: listBackupFiles() },
+      offsite: { ...getPublicOffsite(), emailReady: emailReady() },
       agentMoveTo: getSetting(AGENT_MOVE_KEY),
     });
+  });
+
+  /** Destinazioni della copia esterna (WebDAV, email). */
+  r.put('/backup/offsite', (req, res) => {
+    const { errors, value } = validateOffsite(req.body);
+    if (errors.length) return res.status(400).json({ error: errors.join('. ') });
+    saveOffsite(value);
+    clearDisabledIssues(value);
+    res.json({ offsite: { ...getPublicOffsite(), emailReady: emailReady() } });
+  });
+
+  /** Prova la cartella WebDAV con i dati del form (password vuota = quella salvata). */
+  r.post('/backup/offsite/test', async (req, res) => {
+    const { errors, value } = validateOffsite({
+      webdav: { ...req.body?.webdav, enabled: true },
+      email: { enabled: false },
+    });
+    if (errors.length) return res.status(400).json({ error: errors.join('. ') });
+    try {
+      await testWebdav(value.webdav);
+      res.json({ ok: true });
+    } catch (err) {
+      res.status(502).json({ error: err.message });
+    }
+  });
+
+  /** Backup automatico adesso, con copia su tutte le destinazioni attive. */
+  r.post('/backup/run', async (_req, res) => {
+    if (!autoBackupStatus().enabled)
+      return res.status(400).json({ error: 'Backup automatici disattivati: imposta BACKUP_PASSPHRASE' });
+    try {
+      const result = await runAutoBackup({ force: true });
+      if (!result) return res.status(400).json({ error: 'Nessuna sede da salvare' });
+      res.json(result);
+    } catch (err) {
+      res.status(500).json({ error: `Backup non riuscito: ${err.message}` });
+    }
   });
 
   r.get('/backup/files/:name', (req, res) => {

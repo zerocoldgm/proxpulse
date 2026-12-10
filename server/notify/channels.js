@@ -43,6 +43,7 @@ export async function sendEmail(cfg, msg) {
       to: splitRecipients(cfg.to),
       subject: msg.subject,
       text: msg.text,
+      attachments: msg.attachments,
     });
   } catch (err) {
     throw new Error(humanizeSmtp(err), { cause: err });

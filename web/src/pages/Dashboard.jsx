@@ -22,6 +22,7 @@ import {
   TypeBadge,
   Empty,
   PageHeader,
+  MaintenanceBadge,
   tone,
 } from '../components/ui.jsx';
 import { IssueList, diskStatus, poolStatus } from '../components/health.jsx';
@@ -80,6 +81,11 @@ function ServerCard({ s, thresholds }) {
               {[s.mode === 'agent' ? 'agent' : `${s.host}:${s.port}`, s.version].filter(Boolean).join(' · ')}
             </p>
           </div>
+          {s.maintenanceUntil && (
+            <div className="mt-2">
+              <MaintenanceBadge untilIso={s.maintenanceUntil} />
+            </div>
+          )}
         </div>
         <StatusBadge status={st} />
       </div>

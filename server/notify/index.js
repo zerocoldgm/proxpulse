@@ -20,10 +20,11 @@ function record(entry) {
   deliveries.length = Math.min(deliveries.length, LOG_MAX);
 }
 
-/** Eventi da notificare secondo le regole scelte nel pannello. */
+/** Eventi da notificare secondo le regole scelte nel pannello (mai quelli delle sedi in manutenzione). */
 export function selectEvents(events, rules) {
   return events.filter(
-    (e) => (e.severity !== 'warning' || rules.warnings) && (e.kind !== 'resolved' || rules.resolved),
+    (e) =>
+      !e.muted && (e.severity !== 'warning' || rules.warnings) && (e.kind !== 'resolved' || rules.resolved),
   );
 }
 

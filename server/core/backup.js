@@ -5,6 +5,8 @@ import { promisify } from 'node:util';
 import { config } from '../config.js';
 import { exportServers, replaceServers, listServers } from './servers.js';
 import { exportSettings, saveSettings, validateImportedSettings } from '../notify/settings.js';
+import { copyOffsite, emailReady, exportOffsite, saveOffsite, validateImportedOffsite } from './offsite.js';
+import { setSystemIssue } from './system-issues.js';
 import { forget, pollAll } from './poller.js';
 import { forgetServerReports } from '../agent/reports.js';
 import { passwordProblems } from '../security/password.js';
@@ -13,7 +15,7 @@ import { log } from '../lib/log.js';
 /**
  * Backup e ripristino.
  *
- * Il backup contiene le sedi con i loro token (agent e API), le notifiche e le impostazioni del file .env
+ * Il backup contiene le sedi con i loro token (agent e API), notifiche, copia esterna e le impostazioni del file .env
  * che servono per ripartire su un altro server: password di accesso (hash), dominio, notifiche,
  * soglie. Ripristinandolo, gli agent delle sedi continuano a funzionare senza toccare i nodi.
  *
@@ -67,6 +69,7 @@ export async function createBackup(passphrase, { env = process.env, now = new Da
     createdAt: now.toISOString(),
     servers: exportServers(),
     notifications: exportSettings(),
+    offsite: exportOffsite(),
     env: envForBackup(env),
   };
   const salt = crypto.randomBytes(16);
@@ -134,17 +137,21 @@ export async function openBackup(text, passphrase) {
     createdAt: payload.createdAt,
     servers: payload.servers,
     notifications: payload.notifications,
+    offsite: payload.offsite,
     env,
   };
 }
 
-/** Sostituisce le sedi con quelle del backup e ricomincia i controlli. */
-/** Applica sedi e notifiche del backup. Tutto viene controllato prima di cambiare qualcosa. */
+/** Applica sedi, notifiche e copia esterna del backup. Tutto viene controllato prima di cambiare qualcosa. */
 export function applyBackup(backup) {
   try {
     const notifications = backup.notifications ? validateImportedSettings(backup.notifications) : null;
+    const offsite = backup.offsite
+      ? validateImportedOffsite(backup.offsite, { emailConfigured: emailReady(notifications?.email || {}) })
+      : null;
     const count = replaceServers(backup.servers);
     if (notifications) saveSettings(notifications);
+    if (offsite) saveOffsite(offsite);
     return count;
   } catch (err) {
     throw new BackupError(`Backup non valido: ${err.message}`, { cause: err });
@@ -198,16 +205,34 @@ export function backupFilePath(name) {
   return fs.existsSync(file) ? file : null;
 }
 
-export async function runAutoBackup({ now = new Date() } = {}) {
+/**
+ * Crea un backup in data/backups, tiene gli ultimi BACKUP_KEEP e lo copia sulle destinazioni esterne.
+ * Se non riesce lo segnala tra gli avvisi. `force` manda anche l'email non ancora prevista.
+ */
+export async function runAutoBackup({ now = new Date(), force = false } = {}) {
   if (!listServers().length) return null;
-  fs.mkdirSync(backupDir(), { recursive: true, mode: 0o700 });
-  const name = backupFileName(now);
-  const tmp = path.join(backupDir(), `.${name}.tmp`);
-  fs.writeFileSync(tmp, await createBackup(config.backup.passphrase, { now }), { mode: 0o600 });
-  fs.renameSync(tmp, path.join(backupDir(), name));
-  for (const old of listBackupFiles().slice(config.backup.keep)) fs.rmSync(path.join(backupDir(), old.name));
+  let name;
+  let content;
+  try {
+    fs.mkdirSync(backupDir(), { recursive: true, mode: 0o700 });
+    name = backupFileName(now);
+    content = await createBackup(config.backup.passphrase, { now });
+    const tmp = path.join(backupDir(), `.${name}.tmp`);
+    fs.writeFileSync(tmp, content, { mode: 0o600 });
+    fs.renameSync(tmp, path.join(backupDir(), name));
+    for (const old of listBackupFiles().slice(config.backup.keep))
+      fs.rmSync(path.join(backupDir(), old.name));
+  } catch (err) {
+    setSystemIssue('auto-backup', {
+      severity: 'critical',
+      message: `Backup automatico non riuscito: ${err.message}`,
+    });
+    throw err;
+  }
+  setSystemIssue('auto-backup', null);
   log.info(`Backup automatico creato: ${name}`);
-  return name;
+  const offsite = await copyOffsite({ name, content, now, force, isBackupFile: (n) => FILE_RE.test(n) });
+  return { name, offsite };
 }
 
 export function autoBackupStatus() {

@@ -9,7 +9,9 @@ Monitoraggio centralizzato di **Proxmox VE** e **Proxmox Backup Server** install
 - 📦 Storage e datastore PBS con soglie di riempimento, VM/CT attivi, Ceph, quorum del cluster
 - ⚠️ Backup, verify, sync e GC falliti nelle ultime 24 ore
 - 🔔 **Notifiche via email, Telegram o webhook** quando una sede va offline, un disco si guasta o un RAID si degrada: si configurano dal pannello, con invio di prova e promemoria
-- 💾 **Backup cifrati e cambio server** senza ricollegare le sedi: ripristini il backup sul nuovo server e gli agent continuano a funzionare
+- 🔧 **Manutenzione e presa in carico**: silenzi una sede mentre ci lavori, fermi i promemoria di un problema che stai già risolvendo
+- 💓 **Controllo esterno**: se si ferma ProxPulse stesso (VPS spenta o bloccata) ti avvisa un servizio esterno come healthchecks.io
+- 💾 **Backup cifrati e cambio server** senza ricollegare le sedi, con **copia automatica fuori dalla VPS** (Hetzner Storage Box, Nextcloud o email)
 
 ![Panoramica](docs/dashboard.png)
 ![Dischi e RAID](docs/dischi-raid.png)
@@ -159,17 +161,46 @@ Gli eventi dello stesso controllo arrivano in **un unico messaggio**. Se un cana
 Lo stato degli avvisi è salvato su disco: dopo un riavvio o un aggiornamento di ProxPulse non arrivano doppioni,
 e mentre una sede è offline i suoi problemi (es. un disco guasto) restano aperti invece di risultare "risolti".
 
+### Manutenzione e presa in carico
+
+- **Manutenzione**: nella pagina della sede premi **Manutenzione** e scegli per quanto (da 30 minuti a 24 ore).
+  Le notifiche di quella sede si fermano, i problemi restano visibili nel pannello. Alla fine, i problemi nati durante
+  la manutenzione **e ancora presenti** ti vengono notificati; quelli risolti nel frattempo (es. riavvio, disco sostituito) no.
+- **Preso in carico**: nella pagina **Avvisi**, sul singolo problema. Resta aperto ma non manda più promemoria;
+  quando si risolve ricevi comunque l'avviso.
+
+### Controllo esterno (se si ferma ProxPulse)
+
+Se la VPS si spegne, ProxPulse non può avvisarti. Per questo ogni minuto chiama un servizio esterno: se le chiamate
+smettono, è quel servizio a mandarti un'email.
+
+1. Crea un account gratuito su [healthchecks.io](https://healthchecks.io) e aggiungi un controllo (*Add Check*)
+   con *Period* 5 minuti e *Grace* 5 minuti.
+2. Copia l'indirizzo di ping (`https://hc-ping.com/…`) nella pagina **Notifiche → Controllo esterno**,
+   premi **Invia ping di prova**, attiva e salva.
+
+Va bene anche [Uptime Kuma](https://github.com/louislam/uptime-kuma) (monitor di tipo *Push*), se lo hai su un altro server.
+
 ## Backup e cambio server
 
-Il backup contiene **le sedi con i loro token**, le notifiche, la password di accesso (come hash) e le impostazioni (dominio, soglie).
+Il backup contiene **le sedi con i loro token**, le notifiche, la copia esterna, la password di accesso (come hash) e le impostazioni (dominio, soglie).
 Ripristinandolo su un altro server gli agent delle sedi continuano a funzionare: **sui nodi non si tocca nulla**.
 Il file è cifrato (AES-256-GCM, chiave derivata dalla passphrase con scrypt): senza passphrase non si apre.
 
 - **Automatici**: uno al giorno in `data/backups/` (ultimi 14, `BACKUP_KEEP`), cifrati con `BACKUP_PASSPHRASE`.
   Si scaricano anche dal pannello, pagina **Backup**.
 - **Manuali**: dal pannello (**Backup → Scarica backup**, con una passphrase a scelta) oppure con `bash deploy/backup.sh`.
-- Tieni sempre una copia **fuori dalla VPS** (sul tuo PC o in un cloud) insieme alla passphrase. In più puoi attivare i
-  *Backups* di Hetzner sulla VPS.
+- **Copia esterna**: ogni backup automatico viene copiato anche **fuori dalla VPS** (pagina **Backup → Copia esterna**),
+  così se perdi il server non perdi anche i backup. Se la copia non riesce ricevi un avviso.
+
+  | Destinazione | Come |
+  |---|---|
+  | **WebDAV** (consigliata) | Una [Hetzner Storage Box](https://www.hetzner.com/storage/storage-box/): crea un *sub-account* con accesso a una sola cartella e WebDAV attivo, poi indica `https://u123456-sub1.your-storagebox.de/`, utente e password. Va bene anche Nextcloud o un NAS. ProxPulse tiene le ultime 30 copie (modificabile) |
+  | **Email** | Il backup (pochi KB, cifrato) arriva in allegato ogni giorno o ogni settimana, con il server di posta configurato in **Notifiche** |
+
+  Premi **Prova collegamento** e poi **Esegui un backup adesso** per verificare che tutto funzioni.
+- Conserva la **passphrase dei backup** (`BACKUP_PASSPHRASE`) in un posto sicuro, separata dai file: senza non si ripristina.
+  In più puoi attivare i *Backups* di Hetzner sulla VPS.
 
 ### Passare a un nuovo server
 

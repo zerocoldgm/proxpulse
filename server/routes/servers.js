@@ -12,6 +12,7 @@ import {
 } from '../core/servers.js';
 import { checkServer, getSnapshot, pollOne, forget } from '../core/poller.js';
 import { getNodeReports, removeNodeReport, forgetServerReports } from '../agent/reports.js';
+import { startMaintenance, endMaintenance, getMaintenance } from '../core/maintenance.js';
 import { config } from '../config.js';
 
 const notFound = (res) => res.status(404).json({ error: 'Server non trovato' });
@@ -42,7 +43,12 @@ export function serverRoutes() {
   r.get('/servers/:id', (req, res) => {
     const server = getServer(req.params.id);
     if (!server) return notFound(res);
-    res.json({ server, snapshot: getSnapshot(server.id), thresholds: config.thresholds });
+    res.json({
+      server,
+      snapshot: getSnapshot(server.id),
+      thresholds: config.thresholds,
+      maintenance: getMaintenance()[server.id] || null,
+    });
   });
 
   r.post('/servers', (req, res) => {
@@ -67,6 +73,7 @@ export function serverRoutes() {
   r.delete('/servers/:id', (req, res) => {
     if (!deleteServer(req.params.id)) return notFound(res);
     forget(req.params.id);
+    endMaintenance(req.params.id);
     forgetServerReports(req.params.id);
     res.status(204).end();
   });
@@ -75,6 +82,23 @@ export function serverRoutes() {
     const snap = await pollOne(req.params.id);
     if (!snap) return notFound(res);
     res.json(snap);
+  });
+
+  /** Manutenzione: notifiche della sede silenziate per `minutes` minuti. */
+  r.post('/servers/:id/maintenance', (req, res) => {
+    if (!getServer(req.params.id)) return notFound(res);
+    try {
+      res.json({ maintenance: startMaintenance(req.params.id, req.body?.minutes) });
+    } catch (err) {
+      res.status(400).json({ error: err.message });
+    }
+  });
+
+  r.delete('/servers/:id/maintenance', (req, res) => {
+    if (!getServer(req.params.id)) return notFound(res);
+    endMaintenance(req.params.id);
+    pollOne(req.params.id);
+    res.json({ maintenance: null });
   });
 
   /** Prova un collegamento diretto (modalità api) con i dati del form, senza salvarlo. */

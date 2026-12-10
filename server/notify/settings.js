@@ -14,6 +14,7 @@ const DEFAULTS = {
   telegram: { enabled: false, chatId: '' },
   webhook: { enabled: false, url: '' },
   rules: { warnings: true, resolved: true, reminderHours: 24 },
+  heartbeat: { enabled: false, url: '' },
 };
 const SECRETS = { email: 'password', telegram: 'token' };
 const DEFAULTS_WITH_SECRETS = {
@@ -87,6 +88,12 @@ function validateRules(src, errors) {
   return v;
 }
 
+function validateHeartbeat(src, errors) {
+  const v = { enabled: Boolean(src.enabled), url: str(src.url, 500) };
+  if (v.enabled && !URL_RE.test(v.url)) errors.push('Controllo esterno: indirizzo non valido');
+  return v;
+}
+
 const VALIDATORS = { email: validateEmail, telegram: validateTelegram, webhook: validateWebhook };
 
 /**
@@ -106,7 +113,9 @@ export function validateSettings(input, current = getSettings()) {
       out[ch][secret] = given || (part.clearSecret ? '' : current[ch][secret]);
     }
   }
-  out.rules = validateRules(src.rules && typeof src.rules === 'object' ? src.rules : current.rules, errors);
+  const part = (k) => (src[k] && typeof src[k] === 'object' ? src[k] : current[k]);
+  out.rules = validateRules(part('rules'), errors);
+  out.heartbeat = validateHeartbeat(part('heartbeat'), errors);
   const tg = out.telegram;
   if (tg.token && !TELEGRAM_TOKEN_RE.test(tg.token)) errors.push('Telegram: token del bot non valido');
   if (tg.enabled && !tg.token) errors.push('Telegram: manca il token del bot');
@@ -119,7 +128,7 @@ export function validateSettings(input, current = getSettings()) {
 export function getSettings() {
   const raw = load();
   const out = {};
-  for (const ch of [...CHANNELS, 'rules']) out[ch] = { ...DEFAULTS[ch], ...raw[ch] };
+  for (const ch of [...CHANNELS, 'rules', 'heartbeat']) out[ch] = { ...DEFAULTS[ch], ...raw[ch] };
   for (const [ch, secret] of Object.entries(SECRETS)) {
     const enc = out[ch][`${secret}Enc`];
     delete out[ch][`${secret}Enc`];

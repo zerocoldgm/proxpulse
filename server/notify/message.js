@@ -27,6 +27,7 @@ function headline(e) {
 function details(e, now) {
   if (e.kind === 'resolved') return `Iniziato il ${fmt(e.firstSeen)}, risolto il ${fmt(e.at)}`;
   if (e.kind === 'reminder') return `Aperto dal ${fmt(e.firstSeen)} (${since(e.firstSeen, now)})`;
+  if (e.afterMaintenance) return `Ancora presente alla fine della manutenzione (dal ${fmt(e.firstSeen)})`;
   return fmt(e.at);
 }
 

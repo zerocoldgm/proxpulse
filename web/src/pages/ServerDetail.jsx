@@ -13,14 +13,84 @@ import {
   Network,
   CircuitBoard,
   Plug,
+  Wrench,
 } from 'lucide-react';
 import AgentModal from '../components/AgentModal.jsx';
 import { HwRaidNode } from '../components/hwraid.jsx';
 import { api } from '../api.js';
 import { useData } from '../data.jsx';
-import { Card, CardHeader, StatusBadge, StatusDot, Bar, TypeBadge, Stat, tone } from '../components/ui.jsx';
+import {
+  Card,
+  CardHeader,
+  StatusBadge,
+  StatusDot,
+  Bar,
+  TypeBadge,
+  Stat,
+  tone,
+  MaintenanceBadge,
+} from '../components/ui.jsx';
 import { DiskTable, PoolCard, IssueList, diskStatus, poolStatus } from '../components/health.jsx';
-import { bytes, pct, uptime, ago, dateTime } from '../format.js';
+import { bytes, pct, uptime, ago, dateTime, until } from '../format.js';
+
+const DURATIONS = [
+  [30, '30 minuti'],
+  [60, '1 ora'],
+  [120, '2 ore'],
+  [240, '4 ore'],
+  [480, '8 ore'],
+  [1440, '24 ore'],
+];
+
+/** Pulsante "Manutenzione": silenzia le notifiche della sede per il tempo scelto. */
+function MaintenanceButton({ serverId, active, onChange }) {
+  const [open, setOpen] = useState(false);
+  const [error, setError] = useState('');
+  const call = async (fn) => {
+    setError('');
+    try {
+      await fn();
+      setOpen(false);
+      onChange();
+    } catch (err) {
+      setError(err.message);
+    }
+  };
+  if (active)
+    return (
+      <button
+        className="btn-ghost"
+        onClick={() => call(() => api.del(`/servers/${serverId}/maintenance`))}
+        title="Riattiva subito le notifiche"
+      >
+        <Wrench className="h-4 w-4" /> Termina manutenzione
+      </button>
+    );
+  return (
+    <div className="relative">
+      <button className="btn-ghost" onClick={() => setOpen(!open)} aria-expanded={open}>
+        <Wrench className="h-4 w-4" /> Manutenzione
+      </button>
+      {open && (
+        <div className="absolute right-0 z-20 mt-2 w-64 rounded-xl border border-line bg-surface p-2 shadow-xl">
+          <p className="px-2 pb-2 pt-1 text-xs text-muted">
+            Silenzia le notifiche di questa sede. I problemi ancora presenti alla fine ti verranno notificati.
+          </p>
+          {DURATIONS.map(([minutes, label]) => (
+            <button
+              key={minutes}
+              className="block w-full rounded-lg px-3 py-1.5 text-left text-sm hover:bg-surface-2"
+              onClick={() => call(() => api.post(`/servers/${serverId}/maintenance`, { minutes }))}
+            >
+              {label}
+            </button>
+          ))}
+          {error && <p className="px-2 pt-1 text-xs text-crit">{error}</p>}
+        </div>
+      )}
+    </div>
+  );
+}
 
 export default function ServerDetail() {
   const { id } = useParams();
@@ -57,7 +127,7 @@ export default function ServerDetail() {
 
   if (error) return <p className="text-sm text-crit">{error}</p>;
   if (!data) return <p className="text-sm text-muted">Caricamento…</p>;
-  const { server, snapshot: s, thresholds } = data;
+  const { server, snapshot: s, thresholds, maintenance } = data;
   const status = s?.status || 'pending';
 
   return (
@@ -74,6 +144,7 @@ export default function ServerDetail() {
               <h1 className="text-xl font-semibold tracking-tight">{server.name}</h1>
               <TypeBadge type={server.type} />
               <StatusBadge status={status} />
+              <MaintenanceBadge untilIso={maintenance?.until} />
             </div>
             <p className="mt-1 font-mono text-xs text-muted">
               {server.mode === 'agent' ? 'collegata tramite agent' : `https://${server.host}:${server.port}`}
@@ -91,6 +162,11 @@ export default function ServerDetail() {
           </div>
         </div>
         <div className="flex flex-wrap gap-2">
+          <MaintenanceButton
+            serverId={server.id}
+            active={Boolean(maintenance)}
+            onChange={() => Promise.all([load(), refreshAll()])}
+          />
           <button className="btn-ghost" onClick={() => setAgentOpen(true)}>
             <CircuitBoard className="h-4 w-4" /> {server.mode === 'agent' ? 'Collega nodi' : 'Agent RAID'}
           </button>
@@ -103,6 +179,15 @@ export default function ServerDetail() {
         </div>
       </div>
 
+      {maintenance && (
+        <div className="mb-6 flex items-start gap-3 rounded-xl border border-info/30 bg-info/10 px-4 py-3 text-sm text-info">
+          <Wrench className="mt-0.5 h-4 w-4 shrink-0" />
+          <span>
+            Sede in manutenzione fino alle {until(maintenance.until)}: le notifiche sono silenziate. I
+            problemi ancora presenti alla fine ti verranno notificati.
+          </span>
+        </div>
+      )}
       {!s ? (
         <Card className="p-6 text-sm text-muted">Primo controllo in corso…</Card>
       ) : !s.reachable ? (

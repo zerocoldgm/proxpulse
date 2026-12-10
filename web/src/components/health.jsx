@@ -7,6 +7,7 @@ import {
   Database,
   ChevronRight,
   HardDrive,
+  UserCheck,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { StatusBadge, StatusDot, Bar, tone } from './ui.jsx';
@@ -276,6 +277,7 @@ const SEV_ICON = {
 export function IssueList({
   issues,
   showServer = true,
+  onAck,
   empty = 'Nessun problema rilevato. Tutto funziona correttamente.',
 }) {
   if (!issues.length)
@@ -296,7 +298,7 @@ export function IssueList({
               <p className="mt-0.5 text-xs text-muted">
                 {showServer && i.server && (
                   <>
-                    <Link to={`/servers/${i.serverId}`} className="hover:text-accent">
+                    <Link to={i.link || `/servers/${i.serverId}`} className="hover:text-accent">
                       {i.server}
                     </Link>{' '}
                     ·{' '}
@@ -305,8 +307,23 @@ export function IssueList({
                 {CATEGORY_LABEL[i.category] || i.category}
                 {i.node && <> · nodo {i.node}</>}
                 {i.firstSeen && <> · da {ago(i.firstSeen)}</>}
+                {i.ackedAt && <span className="text-info"> · preso in carico {ago(i.ackedAt)}</span>}
               </p>
             </div>
+            {onAck && i.key && (
+              <button
+                className="btn-ghost shrink-0 px-2.5 py-1 text-xs"
+                onClick={() => onAck(i)}
+                title={
+                  i.ackedAt
+                    ? 'Riattiva i promemoria per questo problema'
+                    : 'Ferma i promemoria: ci stai già lavorando'
+                }
+              >
+                <UserCheck className="h-3.5 w-3.5" />{' '}
+                {i.ackedAt ? 'Annulla presa in carico' : 'Preso in carico'}
+              </button>
+            )}
           </li>
         );
       })}
