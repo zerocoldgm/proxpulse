@@ -9,7 +9,6 @@ import {
   ArrowUpRight,
   Plus,
   ShieldAlert,
-  Activity,
   CircleAlert,
   TrendingUp,
 } from 'lucide-react';
@@ -27,7 +26,7 @@ import {
   MaintenanceBadge,
   tone,
 } from '../components/ui.jsx';
-import { IssueList, diskStatus, poolStatus } from '../components/health.jsx';
+import { diskStatus, poolStatus } from '../components/health.jsx';
 import { ProblemServers, hasProblems } from '../components/ProblemServers.jsx';
 import { bytes, pct, ago, STATUS_LABEL } from '../format.js';
 
@@ -174,15 +173,18 @@ function FillingUp({ servers }) {
     .sort((a, b) => a.daysToFull - b.daysToFull);
   if (!items.length) return null;
   return (
-    <Card className="mt-6">
+    <Card className="mb-6">
       <CardHeader
         icon={TrendingUp}
         title="Spazio in esaurimento"
         subtitle="Al ritmo degli ultimi 14 giorni, entro 30 giorni"
       />
-      <ul className="divide-y divide-line/70">
-        {items.slice(0, 8).map((f) => (
-          <li key={f.server.id + f.key}>
+      <ul className="grid lg:grid-cols-2">
+        {items.slice(0, 8).map((f, i) => (
+          <li
+            key={f.server.id + f.key}
+            className={`border-line/70 ${i ? 'border-t' : ''} ${i === 1 ? 'lg:border-t-0' : ''} lg:odd:border-r`}
+          >
             <Link to={`/servers/${f.server.id}`} className="block px-5 py-3 hover:bg-surface-2/60">
               <div className="mb-1.5 flex items-baseline justify-between gap-3 text-sm">
                 <span className="min-w-0 truncate">
@@ -395,56 +397,37 @@ export default function Dashboard() {
       </div>
 
       <ProblemServers servers={servers} />
+      <FillingUp servers={servers} />
 
-      <div className="grid gap-6 xl:grid-cols-3">
-        <div className="xl:col-span-2">
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <h2 className="text-sm font-semibold">Sedi</h2>
-              <FilterTabs
-                value={filter}
-                onChange={setFilter}
-                total={servers.length}
-                problems={withProblems.length}
-              />
-            </div>
-            <Link to="/settings" className="text-xs text-muted hover:text-accent">
-              Gestisci →
-            </Link>
-          </div>
-          {shown.length ? (
-            <div className="grid gap-4 md:grid-cols-2">
-              {shown.map((s) => (
-                <ServerCard key={s.id} s={s} thresholds={thresholds} />
-              ))}
-            </div>
-          ) : (
-            <Card>
-              <Empty icon={Server} title="Nessuna sede con problemi">
-                Tutte le sedi collegate funzionano correttamente.
-              </Empty>
-            </Card>
-          )}
-        </div>
-        <div>
-          <Card className="xl:sticky xl:top-20">
-            <CardHeader
-              icon={Activity}
-              title="Problemi attivi"
-              subtitle={active.length ? `${active.length} segnalazioni` : 'Nessuna segnalazione'}
-              right={
-                <Link to="/alerts" className="text-xs text-muted hover:text-accent">
-                  Tutti →
-                </Link>
-              }
+      <section>
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <h2 className="text-sm font-semibold">Sedi</h2>
+            <FilterTabs
+              value={filter}
+              onChange={setFilter}
+              total={servers.length}
+              problems={withProblems.length}
             />
-            <div className="max-h-[560px] overflow-y-auto">
-              <IssueList issues={active.slice(0, 12)} />
-            </div>
-          </Card>
-          <FillingUp servers={servers} />
+          </div>
+          <Link to="/settings" className="text-xs text-muted hover:text-accent">
+            Gestisci →
+          </Link>
         </div>
-      </div>
+        {shown.length ? (
+          <div className="grid gap-4 md:grid-cols-2 2xl:grid-cols-3">
+            {shown.map((s) => (
+              <ServerCard key={s.id} s={s} thresholds={thresholds} />
+            ))}
+          </div>
+        ) : (
+          <Card>
+            <Empty icon={Server} title="Nessuna sede con problemi">
+              Tutte le sedi collegate funzionano correttamente.
+            </Empty>
+          </Card>
+        )}
+      </section>
     </>
   );
 }
