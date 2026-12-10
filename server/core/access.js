@@ -12,7 +12,8 @@ export class AccessError extends Error {}
 const sha256 = (/** @type {string} */ text) => crypto.createHash('sha256').update(text).digest();
 
 /**
- * Chi può aprire il pannello: gli indirizzi fissi di ADMIN_ALLOW_IPS più quelli scelti dal pannello.
+ * Chi può aprire il pannello (white list): gli indirizzi scelti alla prima installazione e dal
+ * pannello, più quelli fissi di ADMIN_ALLOW_IPS.
  * Senza nessun indirizzo non c'è limite. Il link di emergenza permette a chi ha anche la password di
  * aggiungere l'indirizzo da cui si trova quando è rimasto fuori; se ne conserva solo l'impronta.
  * Tutto sta in settings.json: riguarda questa installazione e non entra nei backup.
@@ -54,12 +55,12 @@ export function createAccess({ settings, fixed = null }) {
     },
 
     /**
-     * Sostituisce gli indirizzi scelti dal pannello. Rifiuta un elenco che lascerebbe fuori
-     * chi lo sta salvando (`ip`).
+     * Sostituisce gli indirizzi scelti dal pannello. Con `from` (l'indirizzo di chi sta salvando)
+     * rifiuta un elenco che lo lascerebbe fuori.
      * @param {unknown} entries
-     * @param {unknown} ip
+     * @param {{ from?: unknown }} [options]
      */
-    setEntries(entries, ip) {
+    setEntries(entries, { from } = {}) {
       if (!Array.isArray(entries) || entries.some((e) => typeof e !== 'string'))
         throw new AccessError('Elenco degli indirizzi non valido');
       const wanted = [...new Set(entries.map((e) => e.trim()).filter(Boolean))];
@@ -71,9 +72,9 @@ export function createAccess({ settings, fixed = null }) {
         const text = err instanceof Error ? err.message : String(err);
         throw new AccessError(text.replace(/^ADMIN_ALLOW_IPS: /, ''));
       }
-      if (next && !next.allows(ip))
+      if (from !== undefined && next && !next.allows(from))
         throw new AccessError(
-          `Così resteresti fuori: nell'elenco manca l'indirizzo da cui sei collegato (${clientKey(ip)})`,
+          `Così resteresti fuori: nell'elenco manca l'indirizzo da cui sei collegato (${clientKey(from)})`,
         );
       save({ entries: wanted });
     },

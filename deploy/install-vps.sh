@@ -8,10 +8,12 @@
 # Opzioni:  --restore FILE    ripristina sedi, token degli agent e impostazioni da un backup
 #           --domain DOMINIO  usa questo dominio (con --restore: al posto di quello del backup)
 #           --reset-password  imposta una nuova password di accesso
-#           --allow-ip ELENCO indirizzi IP (o reti) da cui si può aprire il pannello, separati da
-#                             virgola; "any" toglie il limite. Gli agent non ne risentono
+#           --allow-ip ELENCO aggiunge indirizzi IP (o reti, separati da virgola) alla white list del
+#                             pannello; "any" toglie il limite. Gli agent non ne risentono
 #           --app-only        non tocca il sistema (aggiornamenti, firewall, SSH): VPS già configurata
 #
+# La prima volta chiede dominio, password, passphrase dei backup e gli indirizzi IP da cui si potrà
+# aprire il pannello (white list).
 # Cosa fa: aggiornamenti automatici di sicurezza, firewall (solo SSH, 80, 443), fail2ban per SSH,
 # Docker, HTTPS automatico con Caddy, backup giornalieri cifrati. Si può rilanciare:
 # non sovrascrive le impostazioni esistenti.
@@ -65,6 +67,11 @@ env_set() {
   fi
   chmod 600 "$ENV_FILE"
 }
+# Indirizzi ammessi al pannello (server/cli/panel-access.js): add ELENCO | clear | show
+panel_access() {
+  docker run --rm --network none --env-file "$ENV_FILE" -v "$APP_DIR/data:/data" "$IMAGE" \
+    node server/cli/panel-access.js "$@"
+}
 random_secret() { printf '%s%s' "$(head -c 24 /dev/urandom | base64 | tr '+/' '-_' | tr -d '=')" "$1"; }
 # caratteri che il file .env di Docker Compose interpreterebbe ($, virgolette, spazi, #, \)
 env_safe() { [[ "$1" =~ ^[^[:space:]\$\"\'\`\\#]+$ ]]; }
@@ -109,14 +116,44 @@ ask_backup_passphrase() {
   fi
 }
 
+# Indirizzo da cui è collegato chi sta installando (vuoto se non è una sessione SSH).
+ssh_client_ip() {
+  local ip=${SSH_CONNECTION%% *}
+  [ -n "$ip" ] || ip=$(who -m 2>/dev/null | sed -n 's/.*(\(.*\))$/\1/p')
+  printf '%s' "$ip"
+}
+# Controllo veloce di un elenco di indirizzi: quello completo lo fa ProxPulse quando li salva.
+valid_ip_list() {
+  local entry
+  for entry in ${1//,/ }; do
+    [[ "$entry" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}(/[0-9]{1,2})?$ || "$entry" =~ ^[0-9a-fA-F:]*:[0-9a-fA-F:]*(/[0-9]{1,3})?$ ]] || return 1
+  done
+}
+clean_ip_list() { printf '%s' "$1" | tr -s ' ;,' ',' | sed 's/^,//; s/,$//'; }
+
+# White list del pannello: una risposta serve sempre ("any" per non mettere limiti).
 ask_allow_ips() {
-  local from=${SSH_CONNECTION%% *}
+  local from default=""
+  from=$(ssh_client_ip)
+  [[ "$from" == *.* ]] && default=$from # un IPv4: il dominio ha un record A, quindi il browser arriva da qui
   echo
-  echo "Indirizzi IP da cui aprire il pannello, separati da virgola (anche reti, es. 203.0.113.0/24)."
-  echo "Da ogni altro indirizzo il pannello non risponde; gli agent delle sedi non ne risentono."
-  [ -n "$from" ] && echo "In questo momento sei collegato da: $from"
-  echo "Premi Invio per non mettere limiti: potrai sceglierli dopo dal pannello, pagina Sicurezza."
-  read -r -p "Indirizzi ammessi: " ALLOW_IPS
+  echo "White list del pannello: gli indirizzi IP da cui potrai aprire ProxPulse."
+  echo "Da ogni altro indirizzo il pannello non risponde, nemmeno con la pagina di accesso."
+  echo "Gli agent delle sedi non ne risentono. Più indirizzi o reti si separano con la virgola"
+  echo "(es. 203.0.113.7,203.0.113.0/24); il tuo indirizzo pubblico lo vedi su https://ifconfig.me"
+  if [ -n "$default" ]; then
+    echo "In questo momento sei collegato da $default: premi Invio per usare questo."
+  elif [ -n "$from" ]; then
+    echo "Sei collegato in IPv6 ($from): scrivi l'indirizzo IPv4 da cui aprirai il pannello."
+  fi
+  echo "Scrivi \"any\" per non mettere limiti (sconsigliato). Potrai cambiarli dal pannello: Sicurezza."
+  while :; do
+    read -r -p "Indirizzi ammessi${default:+ [$default]}: " ALLOW_IPS || die "Serve una risposta (oppure usa --allow-ip)"
+    ALLOW_IPS=$(clean_ip_list "${ALLOW_IPS:-$default}")
+    [ "$ALLOW_IPS" = any ] && break
+    [ -n "$ALLOW_IPS" ] && valid_ip_list "$ALLOW_IPS" && break
+    echo "Scrivi uno o più indirizzi IP (es. 203.0.113.7), oppure any."
+  done
   ALLOW_IPS_SET=1
 }
 
@@ -214,6 +251,9 @@ restore_backup() {
 c_step "Configurazione"
 PASSWORD=""
 PASSWORD_GENERATED=0
+# prima installazione (o nuovo server da un backup): non c'è ancora una password di accesso
+FIRST_INSTALL=0
+[ -n "$(env_get ADMIN_PASSWORD_HASH)" ] || FIRST_INSTALL=1
 BACKUP_PASS=""
 BACKUP_PASS_GENERATED=0
 DOMAIN=${DOMAIN_ARG:-$(env_get DOMAIN)}
@@ -226,7 +266,13 @@ else
   [ -n "$DOMAIN" ] || ask_domain
   if [ -z "$(env_get ADMIN_PASSWORD_HASH)" ] || [ "$RESET_PASSWORD" = 1 ]; then ask_password; fi
   [ -n "$(env_get BACKUP_PASSPHRASE)" ] || ask_backup_passphrase
-  [ "$ALLOW_IPS_SET" = 1 ] || grep -q '^ADMIN_ALLOW_IPS=' "$ENV_FILE" 2>/dev/null || ask_allow_ips
+fi
+if [ "$ALLOW_IPS_SET" = 1 ]; then
+  ALLOW_IPS=$(clean_ip_list "$ALLOW_IPS")
+  [ "$ALLOW_IPS" = any ] || { [ -n "$ALLOW_IPS" ] && valid_ip_list "$ALLOW_IPS"; } ||
+    die "Indirizzi non validi dopo --allow-ip (es. 203.0.113.7 oppure 203.0.113.0/24; \"any\" toglie il limite)"
+elif [ "$FIRST_INSTALL" = 1 ]; then
+  ask_allow_ips
 fi
 
 if [ "$APP_ONLY" = 1 ]; then
@@ -267,13 +313,14 @@ if [ -n "$PASSWORD" ]; then
 fi
 if [ -n "$BACKUP_PASS" ]; then env_set BACKUP_PASSPHRASE "$BACKUP_PASS"; fi
 if [ "$ALLOW_IPS_SET" = 1 ]; then
-  ALLOW_IPS=$(printf '%s' "$ALLOW_IPS" | tr -s ' ;,' ',' | sed 's/^,//; s/,$//')
-  [ "$ALLOW_IPS" = any ] && ALLOW_IPS=""
-  # lo stesso controllo che fa ProxPulse all'avvio: un elenco sbagliato si scopre qui, non a pannello fermo
-  docker run --rm --network none -e ADMIN_ALLOW_IPS="$ALLOW_IPS" "$IMAGE" node -e \
-    "import('./server/security/allow-ips.js').then((m) => m.parseAllowList(process.env.ADMIN_ALLOW_IPS))" 2>/dev/null ||
-    die "Indirizzi non validi: $ALLOW_IPS (es. 203.0.113.7 oppure 203.0.113.0/24)"
-  env_set ADMIN_ALLOW_IPS "$ALLOW_IPS"
+  # sono gli indirizzi della pagina Sicurezza del pannello: si scrivono a ProxPulse fermo
+  docker compose stop proxpulse >/dev/null 2>&1 || true
+  if [ "$ALLOW_IPS" = any ]; then
+    panel_access clear
+    sed -i '/^ADMIN_ALLOW_IPS=/d' "$ENV_FILE"
+  else
+    panel_access add "$ALLOW_IPS" || die "Indirizzi non accettati: $ALLOW_IPS"
+  fi
 fi
 
 c_step "Avvio"
@@ -286,13 +333,14 @@ docker compose ps
 
 echo
 c_ok "ProxPulse è pronto: https://$DOMAIN"
-ALLOWED=$(env_get ADMIN_ALLOW_IPS)
+ALLOWED=$(panel_access show 2>/dev/null || true)
 if [ -n "$ALLOWED" ]; then
-  echo "  Indirizzi sempre ammessi al pannello: ${ALLOWED//,/, }"
+  echo "  Il pannello risponde solo a questi indirizzi: $ALLOWED"
+  echo "  Se ti risponde \"Accesso non consentito dall'indirizzo X\", aggiungi X:"
+  echo "    bash deploy/install-vps.sh --app-only --allow-ip X"
 else
-  echo "  Per limitare il pannello ai tuoi indirizzi: pagina Sicurezza del pannello"
+  c_warn "Il pannello è raggiungibile da qualsiasi indirizzo: per limitarlo, pagina Sicurezza del pannello"
 fi
-echo "  (il certificato HTTPS viene emesso al primo accesso: può servire qualche secondo)"
 
 DNS_IP=$(getent ahostsv4 "$DOMAIN" 2>/dev/null | awk '{ print $1; exit }' || true)
 if [ -n "$PUBLIC_IP" ] && [ "$DNS_IP" != "$PUBLIC_IP" ]; then
@@ -310,5 +358,5 @@ fi
 echo
 echo "  Backup adesso:       bash deploy/backup.sh   (i backup automatici sono in $APP_DIR/data/backups)"
 echo "  Cambiare password:   bash deploy/install-vps.sh --reset-password"
-echo "  Indirizzi ammessi:   dal pannello (Sicurezza); dal server: bash deploy/install-vps.sh --app-only --allow-ip 203.0.113.7"
+echo "  White list:          dal pannello (Sicurezza); dal server: bash deploy/install-vps.sh --app-only --allow-ip X"
 echo "  Aggiornare:          bash deploy/update.sh"

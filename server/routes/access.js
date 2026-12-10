@@ -93,7 +93,7 @@ export function accessRoutes({ access, auth, config }) {
 
   r.put('/access', auth.requirePassword, (req, res) => {
     try {
-      access.setEntries(req.body?.entries, req.ip);
+      access.setEntries(req.body?.entries, { from: req.ip });
     } catch (err) {
       if (err instanceof AccessError) return res.status(400).json({ error: err.message });
       throw err;

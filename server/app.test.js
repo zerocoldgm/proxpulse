@@ -390,14 +390,14 @@ test('gli indirizzi scelti dal pannello restano dopo un riavvio e si sommano a q
   const { parseAllowList } = await import('./security/allow-ips.js');
   const { createAccess } = await import('./core/access.js');
   const { settings } = testServices();
-  createAccess({ settings }).setEntries(['203.0.113.7'], '203.0.113.7');
+  createAccess({ settings }).setEntries(['203.0.113.7'], { from: '203.0.113.7' });
 
   const restarted = createAccess({ settings, fixed: parseAllowList('192.0.2.1') });
   assert.equal(restarted.allows('203.0.113.7'), true);
   assert.equal(restarted.allows('192.0.2.1'), true);
   assert.equal(restarted.allows('198.51.100.9'), false);
   // chi arriva da un indirizzo fisso può svuotare l'elenco del pannello senza restare fuori
-  restarted.setEntries([], '192.0.2.1');
+  restarted.setEntries([], { from: '192.0.2.1' });
   assert.deepEqual(restarted.describe('192.0.2.1').fixed, ['192.0.2.1']);
   assert.equal(restarted.allows('203.0.113.7'), false);
 });
@@ -489,4 +489,32 @@ test('elenco degli indirizzi ammessi: vuoto = nessun limite, una voce sbagliata 
     '2001:db8::/129',
   ])
     assert.throws(() => parseAllowList(wrong), /ADMIN_ALLOW_IPS/, wrong);
+});
+
+test('indirizzi ammessi da riga di comando: la prima installazione li imposta, dal server si rientra', async () => {
+  const { spawnSync } = await import('node:child_process');
+  const { createAccess } = await import('./core/access.js');
+  const own = testServices();
+  own.store.flush();
+  const cli = (...args) =>
+    spawnSync(process.execPath, ['server/cli/panel-access.js', ...args], {
+      env: { ...process.env, DATA_DIR: own.config.dataDir, ADMIN_ALLOW_IPS: '' },
+      encoding: 'utf8',
+    });
+  const saved = () => createAccess({ settings: testServices({ dataDir: own.config.dataDir }).settings });
+
+  assert.equal(cli('add', '203.0.113.7').status, 0);
+  assert.equal(cli('add', '2001:db8:1::/64,203.0.113.7').status, 0); // si aggiunge a quelli che ci sono
+  assert.equal(cli('show').stdout, '203.0.113.7, 2001:db8:1::/64\n');
+  assert.equal(saved().allows('203.0.113.7'), true);
+  assert.equal(saved().allows('198.51.100.9'), false);
+
+  const wrong = cli('add', 'casa.example.it');
+  assert.equal(wrong.status, 1);
+  assert.match(wrong.stderr, /"casa\.example\.it" non è un indirizzo IP/);
+  assert.equal(cli('show').stdout, '203.0.113.7, 2001:db8:1::/64\n'); // un errore non cambia nulla
+
+  assert.equal(cli('clear').status, 0);
+  assert.equal(saved().allows('198.51.100.9'), true);
+  assert.equal(cli().status, 2);
 });

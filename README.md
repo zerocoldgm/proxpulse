@@ -79,8 +79,9 @@ cd /opt/proxpulse && bash deploy/install-vps.sh
 ```
 
 Lo script chiede il dominio, la password di accesso e la passphrase dei backup (minimo 16 caratteri; premendo Invio le genera lui)
-e, se vuoi, gli indirizzi IP da cui aprire il pannello (si possono scegliere anche dopo, dal pannello: vedi
-[Pannello solo dai tuoi indirizzi](#pannello-solo-dai-tuoi-indirizzi)), poi:
+e la **white list del pannello**: gli indirizzi IP da cui potrai aprirlo. Propone quello da cui sei collegato in quel momento
+(basta Invio); da ogni altro indirizzo il pannello non risponderà. Poi la gestisci dal pannello: vedi
+[Pannello solo dai tuoi indirizzi](#pannello-solo-dai-tuoi-indirizzi). Fatto questo, lo script:
 
 - aggiorna il sistema e attiva gli **aggiornamenti di sicurezza automatici**
 - attiva il **firewall** (aperte solo SSH, 80 e 443) e **fail2ban** contro gli attacchi SSH
@@ -322,7 +323,7 @@ indirizzi ammessi ProxPulse tiene pubblici solo i due percorsi che servono agli 
 dal token) e per tutto il resto risponde soltanto a te: chi arriva da un altro indirizzo riceve un rifiuto prima ancora che la
 password venga guardata, quindi una password rubata da sola non basta.
 
-Si fa tutto dal pannello, pagina **Sicurezza**:
+La white list viene chiesta alla prima installazione; da lì in poi si gestisce dal pannello, pagina **Sicurezza**:
 
 1. **Indirizzi ammessi** → *Aggiungi il mio indirizzo* → *Salva* (chiede di nuovo la password). Da quel momento il pannello
    risponde solo da lì. Puoi aggiungere altri indirizzi o reti (casa, ufficio: `203.0.113.7`, `203.0.113.0/24`); di una
@@ -336,12 +337,15 @@ Si fa tutto dal pannello, pagina **Sicurezza**:
 Togliendo tutti gli indirizzi dall'elenco il pannello torna raggiungibile da ovunque.
 
 Senza link di emergenza (o se l'hai perso) resta la strada del server: entra nella VPS con SSH, o dalla console web di Hetzner, e
-aggiungi il tuo indirizzo a quelli fissi (`ADMIN_ALLOW_IPS` nel file `.env`, sempre ammessi oltre a quelli scelti dal pannello):
+aggiungi il tuo indirizzo alla white list:
 
 ```bash
 cd /opt/proxpulse
-bash deploy/install-vps.sh --app-only --allow-ip 203.0.113.7    # più indirizzi separati da virgola; "any" li toglie
+bash deploy/install-vps.sh --app-only --allow-ip 203.0.113.7    # più indirizzi separati da virgola; "any" toglie il limite
 ```
+
+L'indirizzo aggiunto così compare nella pagina **Sicurezza** come gli altri. Chi usa Docker senza lo script può indicare
+indirizzi sempre ammessi con `ADMIN_ALLOW_IPS` nel file `.env`.
 
 ## Connessione diretta via API (avanzato)
 

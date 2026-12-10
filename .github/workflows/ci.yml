@@ -58,12 +58,14 @@ jobs:
             -v "$PWD/data:/data" -p 127.0.0.1:8080:8080 proxpulse:ci
       - name: L'app risponde, accetta l'accesso e salva i dati
         run: bash deploy/smoke-test.sh http://127.0.0.1:8080 proxpulse
-      - name: Con un elenco di indirizzi ammessi il pannello si chiude agli altri, non agli agent
+      # come fa deploy/install-vps.sh alla prima installazione: white list scritta a ProxPulse fermo
+      - name: Con una white list il pannello si chiude agli altri indirizzi, non agli agent
         run: |
           docker rm -f proxpulse
+          docker run --rm --network none -v "$PWD/data:/data" proxpulse:ci \
+            node server/cli/panel-access.js add 203.0.113.7
           docker run -d --name proxpulse $PROTEZIONI \
             -e ADMIN_PASSWORD="$PROVA_PASSWORD" -e SECURE_COOKIES=1 -e TRUST_PROXY=1 -e PUBLIC_URL="$PROVA_URL" \
-            -e ADMIN_ALLOW_IPS=203.0.113.7 \
             -v "$PWD/data:/data" -p 127.0.0.1:8080:8080 proxpulse:ci
           for _ in $(seq 1 30); do
             [ "$(docker inspect -f '{{.State.Health.Status}}' proxpulse)" = healthy ] && break
