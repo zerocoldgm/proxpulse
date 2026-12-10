@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useState } from 'react';
 import { LineChart, Table2 } from 'lucide-react';
-import { api } from '../api.js';
 import { bytes } from '../format.js';
-import { Card, CardHeader } from './ui.jsx';
+import { Card, CardHeader, ScrollX, Segmented } from './ui.jsx';
+import { Loading, useApi } from '../useApi.jsx';
 import { TrendChart, describeSpace, describeWear } from './charts.jsx';
 
 const DAY = 24 * 3600 * 1000;
@@ -46,11 +46,11 @@ function SeriesChart({ s, range, thresholds }) {
       ? [{ value: thresholds.storageWarn, label: `attenzione ${thresholds.storageWarn}%` }]
       : [{ value: thresholds.wearoutWarn, label: `usurato ${thresholds.wearoutWarn}%` }];
   return (
-    <div className="rounded-xl border border-line bg-surface-2/40 p-4">
+    <div className="min-w-0 rounded-xl border border-line bg-surface-2/40 p-4">
       <div className="mb-1 flex items-baseline justify-between gap-3">
-        <h4 className="truncate text-sm font-medium" title={s.label}>
+        <h3 className="truncate text-sm font-medium" title={s.label}>
           {s.label}
-        </h4>
+        </h3>
         <span className="shrink-0 text-sm font-semibold">
           {s.kind === 'space' ? `${last[1].toFixed(0)}%` : `${last[1]}% vita`}
         </span>
@@ -70,7 +70,7 @@ function SeriesChart({ s, range, thresholds }) {
 
 function SeriesTable({ series }) {
   return (
-    <div className="overflow-x-auto">
+    <ScrollX label="Andamento in tabella">
       <table className="w-full text-sm">
         <thead>
           <tr className="border-b border-line text-left text-[11px] uppercase tracking-wider text-faint">
@@ -94,28 +94,15 @@ function SeriesTable({ series }) {
           })}
         </tbody>
       </table>
-    </div>
+    </ScrollX>
   );
 }
 
 /** Scheda "Andamento e previsioni": grafici dello spazio e dell'usura degli SSD. */
 export function TrendsCard({ serverId }) {
   const [range, setRange] = useState('14d');
-  const [data, setData] = useState(null);
   const [table, setTable] = useState(false);
-  const load = useCallback(
-    () =>
-      api
-        .get(`/servers/${serverId}/metrics?range=${range}`)
-        .then(setData)
-        .catch(() => {}),
-    [serverId, range],
-  );
-  useEffect(() => {
-    load();
-    const timer = setInterval(load, 5 * 60 * 1000);
-    return () => clearInterval(timer);
-  }, [load]);
+  const { data, error } = useApi(`/servers/${serverId}/metrics?range=${range}`, { refreshMs: 5 * 60 * 1000 });
 
   const series = data?.series.filter((s) => s.points.length > 1) || [];
   const space = series.filter((s) => s.kind === 'space');
@@ -129,16 +116,7 @@ export function TrendsCard({ serverId }) {
         subtitle="Spazio occupato e usura degli SSD nel tempo; tratteggiata la proiezione al ritmo attuale"
         right={
           <div className="flex items-center gap-1">
-            {RANGES.map(([value, label]) => (
-              <button
-                key={value}
-                onClick={() => setRange(value)}
-                className={`rounded-lg px-2.5 py-1 text-xs ${range === value ? 'bg-surface-3 text-fg' : 'text-muted hover:text-fg'}`}
-                aria-pressed={range === value}
-              >
-                {label}
-              </button>
-            ))}
+            <Segmented label="Periodo" value={range} onChange={setRange} options={RANGES} />
             <button
               onClick={() => setTable(!table)}
               className={`ml-1 rounded-lg px-2.5 py-1 text-xs ${table ? 'bg-surface-3 text-fg' : 'text-muted hover:text-fg'}`}
@@ -151,7 +129,7 @@ export function TrendsCard({ serverId }) {
         }
       />
       {!data ? (
-        <p className="px-5 py-5 text-sm text-muted">Caricamento…</p>
+        <Loading error={error} className="px-5 py-5" />
       ) : !series.length ? (
         <p className="px-5 py-5 text-sm text-muted">
           Lo storico si costruisce da solo: i grafici compaiono dopo qualche ora, le previsioni di riempimento
@@ -170,9 +148,9 @@ export function TrendsCard({ serverId }) {
           )}
           {wear.length > 0 && (
             <>
-              <h4 className="text-xs font-medium uppercase tracking-wider text-faint">
+              <h3 className="text-xs font-medium uppercase tracking-wider text-faint">
                 Vita residua degli SSD
-              </h4>
+              </h3>
               <div className="grid gap-4 md:grid-cols-2 2xl:grid-cols-3">
                 {wear.map((s) => (
                   <SeriesChart key={s.key} s={s} range={range} thresholds={data.thresholds} />

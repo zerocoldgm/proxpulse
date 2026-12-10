@@ -94,6 +94,14 @@ test('login: password errata e corretta, cookie sicuro', async () => {
   assert.equal((await req('/api/overview')).status, 200);
 });
 
+test("avvisi: l'API dice se ProxPulse è ancora nell'attesa iniziale", async () => {
+  const body = await (await req('/api/alerts')).json();
+  assert.deepEqual(body, { active: [], history: [], starting: false });
+  assert.equal(services.alerts.inStartupGrace(), false);
+  // appena avviato (non nei test) gli avvisi restano in attesa dei dati di tutte le sedi
+  assert.equal(testServices({ startedAt: Date.now() }).alerts.inStartupGrace(), true);
+});
+
 test('sede in modalità agent: report compresso, dati visibili, tipo rilevato', async () => {
   const created = await req('/api/servers', { method: 'POST', body: { name: 'Sede Test' } });
   assert.equal(created.status, 201);

@@ -1,19 +1,20 @@
 import { useMemo, useState } from 'react';
-import { HardDrive, Database, Filter, CircuitBoard } from 'lucide-react';
+import { HardDrive, Database, CircuitBoard } from 'lucide-react';
 import { HwRaidNode, hwNodeStatus } from '../components/hwraid.jsx';
 import { useData } from '../data.jsx';
-import { Card, CardHeader, PageHeader, StatusDot } from '../components/ui.jsx';
+import { Card, CardHeader, PageHeader, Panel, Segmented, StatusDot } from '../components/ui.jsx';
+import { Loading } from '../useApi.jsx';
 import { DiskTable, PoolCard, diskStatus, poolStatus } from '../components/health.jsx';
 import { fullName } from '../../../shared/servers.js';
 
 const FILTERS = [
-  { id: 'all', label: 'Tutti' },
-  { id: 'problems', label: 'Con problemi' },
-  { id: 'ok', label: 'Sani' },
+  ['all', 'Tutti'],
+  ['problems', 'Con problemi'],
+  ['ok', 'Sani'],
 ];
 
 export default function Disks() {
-  const { overview } = useData();
+  const { overview, error } = useData();
   const [filter, setFilter] = useState('all');
   const [q, setQ] = useState('');
 
@@ -29,7 +30,7 @@ export default function Disks() {
     return { disks, pools, hw };
   }, [overview]);
 
-  if (!overview) return <p className="text-sm text-muted">Caricamento…</p>;
+  if (!overview) return <Loading error={error} />;
   const t = overview.thresholds;
   const rank = { critical: 0, warning: 1, pending: 2, ok: 3 };
   const needle = q.trim().toLowerCase();
@@ -64,7 +65,7 @@ export default function Disks() {
       />
 
       <div className="mb-6 grid gap-4 sm:grid-cols-2">
-        <Card className="flex items-center gap-4 p-5">
+        <Panel className="flex items-center gap-4 p-5">
           <StatusDot status={failed ? 'critical' : 'ok'} size="h-3 w-3" />
           <div>
             <div className="text-lg font-semibold">
@@ -74,20 +75,20 @@ export default function Disks() {
             </div>
             <div className="text-xs text-muted">Basato su SMART health e livello di usura SSD</div>
           </div>
-        </Card>
-        <Card className="flex items-center gap-4 p-5">
+        </Panel>
+        <Panel className="flex items-center gap-4 p-5">
           <StatusDot status={badPools ? 'critical' : 'ok'} size="h-3 w-3" />
           <div>
             <div className="text-lg font-semibold">
               {badPools
-                ? `${badPools} ${badPools === 1 ? 'array RAID' : 'array RAID'} con problemi`
+                ? `${badPools} array RAID con problemi`
                 : pools.length + hwArrays.length
                   ? 'Tutti gli array RAID sono integri'
                   : 'Nessun RAID rilevato'}
             </div>
             <div className="text-xs text-muted">ZFS (mirror / RAIDZ), controller hardware e mdadm</div>
           </div>
-        </Card>
+        </Panel>
       </div>
 
       <Card className="mb-6">
@@ -136,25 +137,16 @@ export default function Disks() {
           title="Dischi visti da Proxmox"
           subtitle={`${shown.length} di ${disks.length} · SMART e usura`}
           right={
-            <div className="flex items-center gap-2">
+            <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
               <input
-                className="input hidden w-56 py-1.5 sm:block"
+                type="search"
+                className="input w-full py-1.5 sm:w-56"
                 placeholder="Cerca modello, seriale, nodo…"
+                aria-label="Cerca tra i dischi"
                 value={q}
                 onChange={(e) => setQ(e.target.value)}
               />
-              <div className="flex rounded-lg border border-line bg-surface-2 p-0.5">
-                <Filter className="mx-1.5 my-auto h-3.5 w-3.5 text-faint" />
-                {FILTERS.map((f) => (
-                  <button
-                    key={f.id}
-                    onClick={() => setFilter(f.id)}
-                    className={`rounded-md px-2.5 py-1 text-xs transition ${filter === f.id ? 'bg-surface-3 text-fg' : 'text-muted hover:text-fg'}`}
-                  >
-                    {f.label}
-                  </button>
-                ))}
-              </div>
+              <Segmented label="Dischi da mostrare" value={filter} onChange={setFilter} options={FILTERS} />
             </div>
           }
         />

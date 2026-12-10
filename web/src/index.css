@@ -12,7 +12,7 @@
   --color-line-strong: #2e3a4c;
   --color-fg: #e6edf3;
   --color-muted: #8b98a9;
-  --color-faint: #5b6778;
+  --color-faint: #7a8799;
 
   --color-accent: #ff7a2f;
   --color-accent-2: #e5532d;
@@ -36,6 +36,12 @@ body {
     radial-gradient(1200px 600px at 100% -10%, rgb(255 122 47 / 0.07), transparent 60%),
     radial-gradient(900px 500px at -10% 110%, rgb(59 158 255 / 0.05), transparent 60%);
   background-attachment: fixed;
+}
+
+/* focus da tastiera sempre visibile, uguale su collegamenti e pulsanti */
+:where(a, button, [tabindex]):focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
 }
 
 ::selection {
@@ -67,8 +73,16 @@ body {
   animation: pulse-ring 1.8s ease-out infinite;
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .pulse-ring::after {
+    animation: none;
+    opacity: 0;
+  }
+}
+
 @utility card {
-  @apply rounded-2xl border border-line bg-surface/80 backdrop-blur-sm shadow-[0_1px_0_0_rgb(255_255_255/0.03)_inset,0_8px_24px_-12px_rgb(0_0_0/0.6)];
+  /* min-w-0: dentro una griglia la scheda si restringe con lo schermo invece di uscirne */
+  @apply min-w-0 rounded-2xl border border-line bg-surface/80 backdrop-blur-sm shadow-[0_1px_0_0_rgb(255_255_255/0.03)_inset,0_8px_24px_-12px_rgb(0_0_0/0.6)];
 }
 
 @utility input {

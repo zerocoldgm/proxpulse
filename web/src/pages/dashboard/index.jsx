@@ -1,4 +1,4 @@
-import { Link, useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import {
   Server,
   Cpu,
@@ -11,19 +11,28 @@ import {
   MapPin,
 } from 'lucide-react';
 import { useData } from '../../data.jsx';
-import { Card, Stat, StatusBadge, StatusDot, Empty, PageHeader, tone } from '../../components/ui.jsx';
+import {
+  Panel,
+  Segmented,
+  Stat,
+  StatusBadge,
+  StatusDot,
+  Empty,
+  PageHeader,
+  tone,
+} from '../../components/ui.jsx';
+import { Loading } from '../../useApi.jsx';
 import { ProblemServers, hasProblems } from '../../components/ProblemServers.jsx';
 import { STATUS_LABEL } from '../../format.js';
 import { groupBySite } from '../../sites.js';
 import { ServerCard, plural } from './ServerCard.jsx';
 import { FillingUp } from './FillingUp.jsx';
-import { useSitesFilter, FilterTabs } from './SitesFilter.jsx';
+import { useSitesFilter } from './SitesFilter.jsx';
 
 export default function Dashboard() {
   const { overview, error } = useData();
-  const nav = useNavigate();
   const [filter, setFilter] = useSitesFilter();
-  if (!overview) return <p className="text-sm text-muted">{error || 'Caricamento…'}</p>;
+  if (!overview) return <Loading error={error} />;
   const { summary, servers, issues, thresholds } = overview;
   const active = issues.filter((i) => i.severity !== 'info');
   const critical = active.filter((i) => i.severity === 'critical' || i.severity === 'offline');
@@ -44,7 +53,7 @@ export default function Dashboard() {
     return (
       <>
         <PageHeader title="Panoramica" subtitle="Stato complessivo dell'infrastruttura" />
-        <Card>
+        <Panel>
           <Empty icon={Server} title="Nessun server collegato">
             Aggiungi il primo server di una sede: basta un comando sui nodi Proxmox VE o Backup Server.
             <div className="mt-5">
@@ -53,7 +62,7 @@ export default function Dashboard() {
               </Link>
             </div>
           </Empty>
-        </Card>
+        </Panel>
       </>
     );
 
@@ -72,8 +81,8 @@ export default function Dashboard() {
       />
 
       {critical.length > 0 && (
-        <button
-          onClick={() => nav('/alerts')}
+        <Link
+          to="/alerts"
           className="mb-6 flex w-full items-center gap-3 rounded-2xl border border-crit/35 bg-gradient-to-r from-crit/15 to-crit/[0.03] px-5 py-3.5 text-left transition hover:border-crit/60"
         >
           <ShieldAlert className="h-5 w-5 shrink-0 text-crit" />
@@ -87,7 +96,7 @@ export default function Dashboard() {
             </p>
           </div>
           <ArrowUpRight className="h-4 w-4 text-crit" />
-        </button>
+        </Link>
       )}
 
       <div className="mb-6 grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-5">
@@ -129,7 +138,7 @@ export default function Dashboard() {
                 : 'SMART OK'
           }
           status={summary.disks.failed ? 'critical' : summary.disks.worn ? 'warning' : 'ok'}
-          onClick={() => nav('/disks')}
+          to="/disks"
         />
         <Stat
           icon={Database}
@@ -147,7 +156,7 @@ export default function Dashboard() {
                 : 'Nessun RAID rilevato'
           }
           status={summary.raid.problems ? 'critical' : 'ok'}
-          onClick={() => nav('/disks')}
+          to="/disks"
         />
         <Stat
           icon={Boxes}
@@ -166,11 +175,14 @@ export default function Dashboard() {
             <h2 id="dashboard-sites" className="text-sm font-semibold">
               Sedi
             </h2>
-            <FilterTabs
+            <Segmented
+              label="Server da mostrare"
               value={filter}
               onChange={setFilter}
-              total={servers.length}
-              problems={withProblems.length}
+              options={[
+                ['all', `Tutti (${servers.length})`],
+                ['problems', `Con problemi (${withProblems.length})`],
+              ]}
             />
           </div>
           <Link to="/settings" className="text-xs text-muted hover:text-accent">
@@ -196,11 +208,11 @@ export default function Dashboard() {
             ))}
           </div>
         ) : (
-          <Card>
+          <Panel>
             <Empty icon={Server} title="Nessun server con problemi">
               Tutte le sedi collegate funzionano correttamente.
             </Empty>
-          </Card>
+          </Panel>
         )}
       </section>
     </>

@@ -1,6 +1,6 @@
 import { Pencil, Trash2, CircuitBoard } from 'lucide-react';
 import { ago } from '../../format.js';
-import { TypeBadge, StatusBadge } from '../../components/ui.jsx';
+import { ScrollX, TypeBadge, StatusBadge } from '../../components/ui.jsx';
 
 function AgentCell({ nodes, onClick }) {
   if (!nodes.length)
@@ -26,7 +26,7 @@ function AgentCell({ nodes, onClick }) {
 
 export function ServerTable({ servers, snapOf, onAgent, onEdit, onRemove }) {
   return (
-    <div className="overflow-x-auto">
+    <ScrollX label="Server della sede">
       <table className="w-full min-w-[860px] table-fixed text-sm">
         <colgroup>
           <col className="w-[24%]" />
@@ -45,7 +45,9 @@ export function ServerTable({ servers, snapOf, onAgent, onEdit, onRemove }) {
             <th className="px-3 py-2.5 font-medium">Dettagli</th>
             <th className="px-3 py-2.5 font-medium">Stato</th>
             <th className="px-3 py-2.5 font-medium">Nodi con agent</th>
-            <th className="px-5 py-2.5" />
+            <th className="px-5 py-2.5">
+              <span className="sr-only">Azioni</span>
+            </th>
           </tr>
         </thead>
         <tbody className="divide-y divide-line/70">
@@ -108,6 +110,6 @@ export function ServerTable({ servers, snapOf, onAgent, onEdit, onRemove }) {
           ))}
         </tbody>
       </table>
-    </div>
+    </ScrollX>
   );
 }

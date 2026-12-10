@@ -1,4 +1,5 @@
-import { createContext, useContext, useId } from 'react';
+import { createContext, useContext, useEffect, useId } from 'react';
+import { Link } from 'react-router-dom';
 import { Wrench } from 'lucide-react';
 import { STATUS_LABEL, until } from '../format.js';
 
@@ -9,18 +10,25 @@ const TONE = {
   offline: { text: 'text-off', bg: 'bg-off', soft: 'bg-off/15 text-muted border-off/30' },
   info: { text: 'text-info', bg: 'bg-info', soft: 'bg-info/10 text-info border-info/25' },
   pending: { text: 'text-muted', bg: 'bg-muted', soft: 'bg-surface-3 text-muted border-line' },
-  disabled: { text: 'text-faint', bg: 'bg-faint', soft: 'bg-surface-3 text-faint border-line' },
+  disabled: { text: 'text-faint', bg: 'bg-faint', soft: 'bg-surface-3 text-muted border-line' },
 };
 
 export const tone = (s) => TONE[s] || TONE.pending;
 
-export function StatusDot({ status, size = 'h-2.5 w-2.5', pulse }) {
+/**
+ * Pallino colorato dello stato. Da solo il colore non basta: dove accanto non c'è già un testo
+ * con lo stato, `label` lo dice a chi usa un lettore di schermo (e nel suggerimento al passaggio).
+ */
+export function StatusDot({ status, size = 'h-2.5 w-2.5', pulse, label }) {
   const t = tone(status);
   const animate = pulse ?? (status === 'critical' || status === 'offline');
   return (
     <span
       className={`relative inline-flex shrink-0 ${size} rounded-full ${t.bg} ${t.text} ${animate ? 'pulse-ring' : ''}`}
-    />
+      title={label}
+    >
+      {label && <span className="sr-only">{label}</span>}
+    </span>
   );
 }
 
@@ -36,14 +44,20 @@ export function StatusBadge({ status, label, className = '' }) {
   );
 }
 
+/** Riquadro semplice, senza titolo. */
+export function Panel({ className = '', children }) {
+  return <div className={`card ${className}`}>{children}</div>;
+}
+
 /** Id del titolo della scheda: la scheda è una sezione con quel nome (lettori di schermo, test). */
 const CardTitle = createContext(undefined);
 
-export function Card({ className = '', children, ...rest }) {
+/** Scheda con titolo: va sempre usata con un `CardHeader` dentro. */
+export function Card({ className = '', children }) {
   const titleId = useId();
   return (
     <CardTitle.Provider value={titleId}>
-      <section className={`card ${className}`} aria-labelledby={titleId} {...rest}>
+      <section className={`card ${className}`} aria-labelledby={titleId}>
         {children}
       </section>
     </CardTitle.Provider>
@@ -53,17 +67,27 @@ export function Card({ className = '', children, ...rest }) {
 export function CardHeader({ icon: Icon, title, subtitle, right }) {
   const titleId = useContext(CardTitle);
   return (
-    <div className="flex items-center justify-between gap-3 border-b border-line px-5 py-3.5">
+    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-3.5">
       <div className="flex min-w-0 items-center gap-2.5">
         {Icon && <Icon className="h-4 w-4 shrink-0 text-muted" />}
         <div className="min-w-0">
-          <h3 id={titleId} className="truncate text-sm font-semibold">
+          <h2 id={titleId} className="truncate text-sm font-semibold">
             {title}
-          </h3>
+          </h2>
           {subtitle && <p className="truncate text-xs text-muted">{subtitle}</p>}
         </div>
       </div>
       {right}
+    </div>
+  );
+}
+
+/** Contenitore di una tabella larga: scorre in orizzontale, anche da tastiera. */
+export function ScrollX({ label, className = '', children }) {
+  return (
+    // relative: gli elementi fuori flusso (es. testi per lettori di schermo) restano dentro l'area che scorre
+    <div role="group" aria-label={label} tabIndex={0} className={`relative overflow-x-auto ${className}`}>
+      {children}
     </div>
   );
 }
@@ -81,12 +105,14 @@ export function Bar({ value, warn = 85, crit = 95, className = '' }) {
   );
 }
 
-export function Stat({ icon: Icon, label, value, sub, status, onClick }) {
+/** Numero in evidenza; con `to` l'intero riquadro è un collegamento. */
+export function Stat({ icon: Icon, label, value, sub, status, to }) {
   const t = status ? tone(status) : null;
+  const Tag = to ? Link : 'div';
   return (
-    <Card
-      className={`group relative overflow-hidden p-4 ${onClick ? 'cursor-pointer transition hover:border-line-strong' : ''}`}
-      onClick={onClick}
+    <Tag
+      to={to}
+      className={`card group relative block overflow-hidden p-4 ${to ? 'transition hover:border-line-strong' : ''}`}
     >
       {status && status !== 'ok' && <div className={`absolute inset-x-0 top-0 h-0.5 ${t.bg}`} />}
       <div className="flex items-start justify-between">
@@ -101,7 +127,7 @@ export function Stat({ icon: Icon, label, value, sub, status, onClick }) {
       </div>
       <div className="mt-2 text-2xl font-semibold tabular-nums tracking-tight">{value}</div>
       {sub && <div className="mt-0.5 text-xs text-muted">{sub}</div>}
-    </Card>
+    </Tag>
   );
 }
 
@@ -113,7 +139,7 @@ export function Empty({ icon: Icon, title, children }) {
           <Icon className="h-5 w-5" />
         </span>
       )}
-      <h3 className="text-sm font-semibold">{title}</h3>
+      <p className="text-sm font-semibold">{title}</p>
       {children && <div className="mt-1 max-w-md text-sm text-muted">{children}</div>}
     </div>
   );
@@ -131,7 +157,15 @@ export function TypeBadge({ type }) {
   );
 }
 
+/** Titolo della scheda del browser: il nome della pagina aperta. */
+export function useTitle(title) {
+  useEffect(() => {
+    document.title = title ? `${title} · ProxPulse` : 'ProxPulse';
+  }, [title]);
+}
+
 export function PageHeader({ title, subtitle, right }) {
+  useTitle(title);
   return (
     <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
       <div>
@@ -142,6 +176,7 @@ export function PageHeader({ title, subtitle, right }) {
     </div>
   );
 }
+
 /** Sede in manutenzione: notifiche silenziate fino a `untilIso`. */
 export function MaintenanceBadge({ untilIso }) {
   if (!untilIso) return null;
@@ -176,5 +211,30 @@ export function Field({ label, hint, children }) {
       {children}
       {hint && <span className="mt-1 block text-[11px] text-faint">{hint}</span>}
     </label>
+  );
+}
+
+/** Gruppo di pulsanti a scelta singola (filtri, intervalli). `options`: [[valore, etichetta]]. */
+export function Segmented({ value, onChange, options, label, className = '' }) {
+  return (
+    <div
+      role="group"
+      aria-label={label}
+      className={`flex rounded-lg border border-line bg-surface p-0.5 ${className}`}
+    >
+      {options.map(([id, text]) => (
+        <button
+          key={id}
+          type="button"
+          onClick={() => onChange(id)}
+          aria-pressed={value === id}
+          className={`rounded-md px-2.5 py-1 text-xs transition ${
+            value === id ? 'bg-surface-3 font-medium text-fg' : 'text-muted hover:text-fg'
+          }`}
+        >
+          {text}
+        </button>
+      ))}
+    </div>
   );
 }

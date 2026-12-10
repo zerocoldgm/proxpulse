@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { ArchiveRestore, EyeOff, Eye } from 'lucide-react';
 import { api } from '../api.js';
 import { ago, dateTime } from '../format.js';
-import { Card, CardHeader, StatusBadge } from './ui.jsx';
+import { Card, CardHeader, ScrollX, StatusBadge } from './ui.jsx';
 import { severityRank } from '../../../shared/severity.js';
 
 /** Stato del backup di una VM/CT con le soglie della sede. */
@@ -48,9 +48,13 @@ function PveBackups({ server, b, thresholds, now, onChange }) {
           </span>
         )}
       </div>
-      {error && <p className="px-5 pt-3 text-sm text-crit">{error}</p>}
+      {error && (
+        <p role="alert" className="px-5 pt-3 text-sm text-crit">
+          {error}
+        </p>
+      )}
       {visible.length ? (
-        <div className="overflow-x-auto">
+        <ScrollX label="Backup delle VM/CT">
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-line text-left text-[11px] uppercase tracking-wider text-faint">
@@ -58,7 +62,9 @@ function PveBackups({ server, b, thresholds, now, onChange }) {
                 <th className="px-3 py-2.5 font-medium">VM / CT</th>
                 <th className="px-3 py-2.5 font-medium">Nodo</th>
                 <th className="px-3 py-2.5 font-medium">Ultimo backup</th>
-                <th className="px-5 py-2.5" />
+                <th className="px-5 py-2.5">
+                  <span className="sr-only">Azioni</span>
+                </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-line/70">
@@ -105,7 +111,7 @@ function PveBackups({ server, b, thresholds, now, onChange }) {
               ))}
             </tbody>
           </table>
-        </div>
+        </ScrollX>
       ) : (
         <p className="px-5 py-5 text-sm text-ok">Tutte le {rows.length} VM/CT hanno un backup recente.</p>
       )}
@@ -137,7 +143,7 @@ function PbsBackups({ b, thresholds, now }) {
     return { store, groups, last, st };
   });
   return (
-    <div className="overflow-x-auto">
+    <ScrollX label="Backup ricevuti">
       <table className="w-full text-sm">
         <thead>
           <tr className="border-b border-line text-left text-[11px] uppercase tracking-wider text-faint">
@@ -176,7 +182,7 @@ function PbsBackups({ b, thresholds, now }) {
           Non leggibili: {b.errors.join(', ')}
         </p>
       )}
-    </div>
+    </ScrollX>
   );
 }
 

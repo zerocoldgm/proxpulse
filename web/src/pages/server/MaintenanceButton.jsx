@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Wrench } from 'lucide-react';
 import { api } from '../../api.js';
 
@@ -15,6 +15,21 @@ const DURATIONS = [
 export function MaintenanceButton({ serverId, active, onChange }) {
   const [open, setOpen] = useState(false);
   const [error, setError] = useState('');
+  const box = useRef(null);
+
+  // il menu si chiude con Esc o cliccando fuori
+  useEffect(() => {
+    if (!open) return undefined;
+    const onKey = (e) => e.key === 'Escape' && setOpen(false);
+    const onDown = (e) => !box.current?.contains(e.target) && setOpen(false);
+    document.addEventListener('keydown', onKey);
+    document.addEventListener('pointerdown', onDown);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      document.removeEventListener('pointerdown', onDown);
+    };
+  }, [open]);
+
   const call = async (fn) => {
     setError('');
     try {
@@ -27,16 +42,23 @@ export function MaintenanceButton({ serverId, active, onChange }) {
   };
   if (active)
     return (
-      <button
-        className="btn-ghost"
-        onClick={() => call(() => api.del(`/servers/${serverId}/maintenance`))}
-        title="Riattiva subito le notifiche"
-      >
-        <Wrench className="h-4 w-4" /> Termina manutenzione
-      </button>
+      <div>
+        <button
+          className="btn-ghost"
+          onClick={() => call(() => api.del(`/servers/${serverId}/maintenance`))}
+          title="Riattiva subito le notifiche"
+        >
+          <Wrench className="h-4 w-4" /> Termina manutenzione
+        </button>
+        {error && (
+          <p role="alert" className="mt-1 text-xs text-crit">
+            {error}
+          </p>
+        )}
+      </div>
     );
   return (
-    <div className="relative">
+    <div className="relative" ref={box}>
       <button className="btn-ghost" onClick={() => setOpen(!open)} aria-expanded={open}>
         <Wrench className="h-4 w-4" /> Manutenzione
       </button>
@@ -55,7 +77,11 @@ export function MaintenanceButton({ serverId, active, onChange }) {
               {label}
             </button>
           ))}
-          {error && <p className="px-2 pt-1 text-xs text-crit">{error}</p>}
+          {error && (
+            <p role="alert" className="px-2 pt-1 text-xs text-crit">
+              {error}
+            </p>
+          )}
         </div>
       )}
     </div>

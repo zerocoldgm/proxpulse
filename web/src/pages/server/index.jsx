@@ -1,13 +1,23 @@
 import { useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
-import { RefreshCw, Archive, PowerOff, Settings2, Network, CircuitBoard, Wrench, MapPin } from 'lucide-react';
+import {
+  RefreshCw,
+  Archive,
+  ArrowLeft,
+  PowerOff,
+  Settings2,
+  Network,
+  CircuitBoard,
+  Wrench,
+  MapPin,
+} from 'lucide-react';
 import AgentModal from '../../components/AgentModal.jsx';
 import { BackupsCard } from '../../components/backups.jsx';
 import { TrendsCard } from '../../components/trends.jsx';
 import { api } from '../../api.js';
 import { useData } from '../../data.jsx';
 import { Loading, useApi } from '../../useApi.jsx';
-import { Card, StatusBadge, TypeBadge, tone, MaintenanceBadge } from '../../components/ui.jsx';
+import { Panel, StatusBadge, TypeBadge, tone, MaintenanceBadge, useTitle } from '../../components/ui.jsx';
 import { ago, until } from '../../format.js';
 import { MaintenanceButton } from './MaintenanceButton.jsx';
 import { HwCard } from './HwCard.jsx';
@@ -19,19 +29,36 @@ export default function ServerDetail() {
   // si aggiorna insieme alla panoramica; cambiando server non si mostra il vecchio
   const { data, error, reload: load } = useApi(`/servers/${id}`, { refreshOn: overview });
   const [busy, setBusy] = useState(false);
+  const [refreshError, setRefreshError] = useState('');
   const [agentOpen, setAgentOpen] = useState(false);
+  useTitle(data?.server.name);
 
   const forceRefresh = async () => {
     setBusy(true);
+    setRefreshError('');
     try {
       await api.post(`/servers/${id}/refresh`);
       await Promise.all([load(), refreshAll()]);
+    } catch (err) {
+      setRefreshError(err.message);
     } finally {
       setBusy(false);
     }
   };
 
-  if (!data) return <Loading error={error} />;
+  if (!data && error)
+    return (
+      <Panel className="mx-auto mt-10 max-w-lg p-6 text-center">
+        <h1 className="font-semibold">Server non disponibile</h1>
+        <p role="alert" className="mt-1 text-sm text-muted">
+          {error}
+        </p>
+        <Link to="/" className="btn-ghost mt-5">
+          <ArrowLeft className="h-4 w-4" /> Torna alla panoramica
+        </Link>
+      </Panel>
+    );
+  if (!data) return <Loading />;
   const { server, snapshot: s, thresholds, maintenance } = data;
   const status = s?.status || 'pending';
 
@@ -80,7 +107,7 @@ export default function ServerDetail() {
           <button className="btn-ghost" onClick={() => setAgentOpen(true)}>
             <CircuitBoard className="h-4 w-4" /> {server.mode === 'agent' ? 'Collega nodi' : 'Agent RAID'}
           </button>
-          <Link to="/settings" className="btn-ghost">
+          <Link to={`/settings?edit=${server.id}`} className="btn-ghost">
             <Settings2 className="h-4 w-4" /> Modifica
           </Link>
           <button className="btn-primary" onClick={forceRefresh} disabled={busy}>
@@ -89,6 +116,14 @@ export default function ServerDetail() {
         </div>
       </div>
 
+      {refreshError && (
+        <p
+          role="alert"
+          className="mb-6 rounded-xl border border-crit/30 bg-crit/10 px-4 py-3 text-sm text-crit"
+        >
+          Verifica non riuscita: {refreshError}
+        </p>
+      )}
       {maintenance && (
         <div className="mb-6 flex items-start gap-3 rounded-xl border border-info/30 bg-info/10 px-4 py-3 text-sm text-info">
           <Wrench className="mt-0.5 h-4 w-4 shrink-0" />
@@ -99,20 +134,28 @@ export default function ServerDetail() {
         </div>
       )}
       {!s ? (
-        <Card className="p-6 text-sm text-muted">Primo controllo in corso…</Card>
+        <Panel className="p-6 text-sm text-muted">Primo controllo in corso…</Panel>
       ) : !s.reachable ? (
         <div className="space-y-6">
-          <Card className="flex items-start gap-4 border-off/40 p-6">
+          <Panel className="flex items-start gap-4 border-off/40 p-6">
             <PowerOff className="h-6 w-6 shrink-0 text-off" />
             <div>
-              <h2 className="font-semibold">Server non raggiungibile</h2>
+              <h2 className="font-semibold">
+                {server.mode === 'agent' ? 'Nessun dato dalla sede' : 'Server non raggiungibile'}
+              </h2>
               <p className="mt-1 text-sm text-muted">{s.error}</p>
               <p className="mt-3 text-xs text-faint">
-                Verifica che il server sia acceso, che la porta {server.port} sia raggiungibile da ProxPulse e
-                che il token API sia valido.
+                {server.mode === 'agent' ? (
+                  <>
+                    Verifica che i nodi siano accesi e che la sede abbia la connessione a internet. Per
+                    provare l'invio, sul nodo esegui <span className="font-mono">proxpulse-agent test</span>.
+                  </>
+                ) : (
+                  `Verifica che il server sia acceso, che la porta ${server.port} sia raggiungibile da ProxPulse e che il token API sia valido.`
+                )}
               </p>
             </div>
-          </Card>
+          </Panel>
           {s.hwraid?.length > 0 && <HwCard s={s} onAgent={() => setAgentOpen(true)} />}
         </div>
       ) : (

@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom';
 import { Cpu, BatteryCharging, AlertTriangle, Layers, HardDrive, Clock } from 'lucide-react';
-import { StatusBadge, StatusDot, tone } from './ui.jsx';
+import { ScrollX, StatusBadge, StatusDot, tone } from './ui.jsx';
 import { ago } from '../format.js';
 
 const H = { ok: 'ok', warning: 'warning', critical: 'critical', unknown: 'pending' };
@@ -93,7 +93,7 @@ export function HwRaidNode({ h, serverName, serverId }) {
       )}
 
       {h.arrays.length > 0 && (
-        <div className="overflow-x-auto border-t border-line">
+        <ScrollX label={`Array del nodo ${h.node}`} className="border-t border-line">
           <table className="w-full min-w-[560px] text-sm">
             <thead>
               <tr className="text-left text-[10px] uppercase tracking-wider text-faint">
@@ -121,11 +121,11 @@ export function HwRaidNode({ h, serverName, serverId }) {
               ))}
             </tbody>
           </table>
-        </div>
+        </ScrollX>
       )}
 
       {h.drives.length > 0 && (
-        <div className="overflow-x-auto border-t border-line">
+        <ScrollX label={`Dischi del controller sul nodo ${h.node}`} className="border-t border-line">
           <table className="w-full min-w-[720px] text-sm">
             <thead>
               <tr className="text-left text-[10px] uppercase tracking-wider text-faint">
@@ -176,7 +176,7 @@ export function HwRaidNode({ h, serverName, serverId }) {
               ))}
             </tbody>
           </table>
-        </div>
+        </ScrollX>
       )}
     </div>
   );

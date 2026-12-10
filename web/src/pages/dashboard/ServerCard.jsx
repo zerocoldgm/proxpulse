@@ -48,9 +48,9 @@ export function ServerCard({ s, thresholds }) {
           {s.type === 'pbs' ? <Database className="h-5 w-5" /> : <Server className="h-5 w-5" />}
         </span>
         <div className="min-w-0 flex-1">
-          <h3 className="truncate font-semibold" title={s.name}>
+          <h4 className="truncate font-semibold" title={s.name}>
             {s.name}
-          </h3>
+          </h4>
           <div className="mt-0.5 flex items-center gap-2">
             <TypeBadge type={s.type} />
             <p className="truncate font-mono text-xs text-muted">

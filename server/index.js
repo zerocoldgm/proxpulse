@@ -15,7 +15,8 @@ async function main() {
 
   // tutti i dati vengono letti (e se serve aggiornati di formato) prima di partire: con un file
   // danneggiato ProxPulse si ferma invece di ripartire vuoto e sovrascriverlo
-  const services = createServices({ config });
+  // nella demo i dati simulati arrivano subito: niente attesa iniziale prima di aprire gli avvisi
+  const services = createServices({ config, ...(config.demoMode ? { startedAt: 0 } : {}) });
   const broken = services.store.open();
   if (broken.length) {
     for (const msg of broken) log.error(`Dati non leggibili: ${msg}`);

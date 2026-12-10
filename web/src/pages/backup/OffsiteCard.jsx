@@ -86,9 +86,9 @@ export function OffsiteCard({ offsite, autoEnabled, onSaved }) {
         <div className="grid gap-6 lg:grid-cols-2">
           <div className="space-y-4">
             <div className="flex items-center justify-between gap-3">
-              <h4 className="flex items-center gap-2 text-sm font-semibold">
+              <h3 className="flex items-center gap-2 text-sm font-semibold">
                 <PlugZap className="h-4 w-4 text-muted" /> Cartella WebDAV
-              </h4>
+              </h3>
               <Toggle checked={form.webdav.enabled} onChange={setW('enabled')} label="Attiva" />
             </div>
             <p className="text-xs text-muted">
@@ -145,9 +145,9 @@ export function OffsiteCard({ offsite, autoEnabled, onSaved }) {
 
           <div className="space-y-4">
             <div className="flex items-center justify-between gap-3">
-              <h4 className="flex items-center gap-2 text-sm font-semibold">
+              <h3 className="flex items-center gap-2 text-sm font-semibold">
                 <Mail className="h-4 w-4 text-muted" /> Email con allegato
-              </h4>
+              </h3>
               <Toggle checked={form.email.enabled} onChange={setE('enabled')} label="Attiva" />
             </div>
             <p className="text-xs text-muted">

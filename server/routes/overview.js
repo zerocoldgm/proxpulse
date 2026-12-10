@@ -24,7 +24,7 @@ const placeholder = (s, hwraid) => ({
 
 export function overviewRoutes({ config, servers, poller, alerts, maintenance, reports }) {
   const r = Router();
-  const { getActiveIssues, getHistory, acknowledge, withAlertState } = alerts;
+  const { getActiveIssues, getHistory, acknowledge, withAlertState, inStartupGrace } = alerts;
 
   r.get('/overview', (_req, res) => {
     const snaps = servers
@@ -49,7 +49,12 @@ export function overviewRoutes({ config, servers, poller, alerts, maintenance, r
   });
 
   r.get('/alerts', (_req, res) => {
-    res.json({ active: getActiveIssues().sort(bySeverity), history: getHistory() });
+    // starting: appena partito, ProxPulse non apre ancora avvisi (aspetta i dati di tutte le sedi)
+    res.json({
+      active: getActiveIssues().sort(bySeverity),
+      history: getHistory(),
+      starting: inStartupGrace(),
+    });
   });
 
   /** Presa in carico di un problema: niente più promemoria finché resta aperto. */

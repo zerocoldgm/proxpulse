@@ -1,51 +1,63 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Plus, Pencil, Server, MapPin } from 'lucide-react';
 import AgentModal from '../../components/AgentModal.jsx';
+import { ActionResult, useAction } from '../../components/feedback.jsx';
 import { api } from '../../api.js';
 import { useData } from '../../data.jsx';
-import { Card, CardHeader, PageHeader, Empty } from '../../components/ui.jsx';
+import { Loading, useApi } from '../../useApi.jsx';
+import { Card, CardHeader, PageHeader, Panel, Empty } from '../../components/ui.jsx';
 import { groupBySite, siteNames } from '../../sites.js';
 import { ServerForm } from './ServerForm.jsx';
 import { ServerTable } from './ServerTable.jsx';
 
 export default function Settings() {
   const { overview, refresh } = useData();
-  const [servers, setServers] = useState([]);
+  // l'elenco segue la panoramica: lo stato degli agent resta aggiornato mentre la pagina è aperta
+  const { data: servers, error, reload } = useApi('/servers', { refreshOn: overview });
+  const [params, setParams] = useSearchParams();
   const [editing, setEditing] = useState(null);
   const [agentFor, setAgentFor] = useState(null);
+  const [busy, result, run] = useAction();
 
-  const load = () => api.get('/servers').then(setServers);
-  useEffect(() => {
-    load();
-  }, []);
+  // "Modifica" dalla pagina di un server apre direttamente il suo form (?edit=id)
+  const form = editing ?? servers?.find((s) => s.id === params.get('edit')) ?? null;
+  const closeForm = () => {
+    setEditing(null);
+    if (params.has('edit')) setParams({}, { replace: true });
+  };
 
   const snapOf = (id) => overview?.servers.find((s) => s.id === id);
-
-  const remove = async (s) => {
-    if (!confirm(`Rimuovere "${s.name}" dal monitoraggio?`)) return;
-    await api.del(`/servers/${s.id}`);
-    await load();
+  const changed = async () => {
+    await reload();
     refresh();
   };
 
-  const rename = async (site) => {
+  const remove = (s) => {
+    if (!confirm(`Rimuovere "${s.name}" dal monitoraggio?`)) return;
+    run(async () => {
+      await api.del(`/servers/${s.id}`);
+      await changed();
+      return `"${s.name}" rimosso dal monitoraggio.`;
+    });
+  };
+
+  const rename = (site) => {
     const to = prompt(
       `Nuovo nome della sede "${site}" (con il nome di un'altra sede, le due vengono unite):`,
       site,
-    );
-    if (!to || to.trim() === site) return;
-    try {
+    )?.trim();
+    if (!to || to === site) return;
+    run(async () => {
       await api.put('/sites', { from: site, to });
-    } catch (e) {
-      alert(e.message);
-    }
-    await load();
-    refresh();
+      await changed();
+      return `Sede "${site}" rinominata in "${to}".`;
+    });
   };
 
   const saved = async (created) => {
-    setEditing(null);
-    await load();
+    closeForm();
+    await reload();
     // un server nuovo va subito collegato: mostriamo il comando da incollare sui nodi
     if (created?.mode === 'agent') setAgentFor(created);
     setTimeout(refresh, 1500);
@@ -62,7 +74,14 @@ export default function Settings() {
           </button>
         }
       />
-      {servers.length ? (
+      {result && (
+        <div className="mb-6">
+          <ActionResult result={result} />
+        </div>
+      )}
+      {!servers ? (
+        <Loading error={error} />
+      ) : servers.length ? (
         <div className="space-y-6">
           {groupBySite(servers).map((g) => (
             <Card key={g.name}>
@@ -77,7 +96,11 @@ export default function Settings() {
                 right={
                   <div className="flex shrink-0 gap-1.5">
                     {!g.unassigned && (
-                      <button className="btn-ghost px-2.5 py-1.5 text-xs" onClick={() => rename(g.name)}>
+                      <button
+                        className="btn-ghost px-2.5 py-1.5 text-xs"
+                        onClick={() => rename(g.name)}
+                        disabled={busy}
+                      >
                         <Pencil className="h-3.5 w-3.5" /> Rinomina
                       </button>
                     )}
@@ -101,28 +124,22 @@ export default function Settings() {
           ))}
         </div>
       ) : (
-        <Card>
+        <Panel>
           <Empty icon={Server} title="Nessun server collegato">
             Clicca “Aggiungi server”: scegli la sede, poi ti mostreremo il comando da incollare sul server
             Proxmox.
           </Empty>
-        </Card>
+        </Panel>
       )}
-      {editing && (
-        <ServerForm
-          initial={editing}
-          sites={siteNames(servers)}
-          onClose={() => setEditing(null)}
-          onSaved={saved}
-        />
+      {form && (
+        <ServerForm initial={form} sites={siteNames(servers || [])} onClose={closeForm} onSaved={saved} />
       )}
       {agentFor && (
         <AgentModal
           server={agentFor}
           onClose={() => {
             setAgentFor(null);
-            load();
-            refresh();
+            changed();
           }}
         />
       )}

@@ -1,5 +1,5 @@
-import { Cpu, HardDrive, Database, Archive, ListChecks, Boxes } from 'lucide-react';
-import { Card, CardHeader, StatusBadge, StatusDot, Bar, Stat } from '../../components/ui.jsx';
+import { Cpu, HardDrive, Database, Archive, ListChecks, Boxes, TriangleAlert } from 'lucide-react';
+import { Card, CardHeader, ScrollX, StatusBadge, StatusDot, Bar, Stat } from '../../components/ui.jsx';
 import { DiskTable, PoolCard, IssueList, diskStatus, poolStatus } from '../../components/health.jsx';
 import { bytes, pct, uptime, dateTime } from '../../format.js';
 
@@ -63,6 +63,7 @@ export function Details({ s, thresholds, hwCard, backupsCard, trendsCard }) {
 
       <Card>
         <CardHeader
+          icon={TriangleAlert}
           title="Problemi rilevati"
           subtitle={issues.length ? `${issues.length} segnalazioni` : undefined}
         />
@@ -80,7 +81,7 @@ export function Details({ s, thresholds, hwCard, backupsCard, trendsCard }) {
 
       <Card>
         <CardHeader icon={Cpu} title="Nodi" subtitle={s.cluster ? `Cluster ${s.cluster.name}` : undefined} />
-        <div className="overflow-x-auto">
+        <ScrollX label="Nodi">
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-line text-left text-[11px] uppercase tracking-wider text-faint">
@@ -96,7 +97,7 @@ export function Details({ s, thresholds, hwCard, backupsCard, trendsCard }) {
                 <tr key={n.name}>
                   <td className="px-5 py-3 font-medium">
                     <div className="flex items-center gap-2.5">
-                      <StatusDot status={n.online ? 'ok' : 'critical'} />
+                      <StatusDot status={n.online ? 'ok' : 'critical'} pulse={false} />
                       {n.name}
                     </div>
                   </td>
@@ -135,7 +136,7 @@ export function Details({ s, thresholds, hwCard, backupsCard, trendsCard }) {
               ))}
             </tbody>
           </table>
-        </div>
+        </ScrollX>
       </Card>
 
       <Card>

@@ -6,6 +6,9 @@ import { Card, CardHeader, Field } from '../../components/ui.jsx';
 import { ActionResult, useAction } from '../../components/feedback.jsx';
 import { PasswordField } from './PasswordField.jsx';
 
+/** Come sul server (server/core/backup.js): un backup vero pesa pochi kB. */
+const MAX_FILE_BYTES = 2 * 1024 * 1024;
+
 export function RestoreCard({ onRestored }) {
   const [file, setFile] = useState(null);
   const [f, setF] = useState({ passphrase: '', password: '', confirm: false });
@@ -15,7 +18,7 @@ export function RestoreCard({ onRestored }) {
     e.preventDefault();
     run(async () => {
       if (!file) throw new Error('Scegli il file di backup (.ppbak)');
-      if (file.size > 5 * 1024 * 1024)
+      if (file.size > MAX_FILE_BYTES)
         throw new Error('Il file è troppo grande per essere un backup di ProxPulse');
       const res = await api.post('/backup/restore', {
         backup: await file.text(),

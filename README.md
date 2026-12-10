@@ -348,6 +348,8 @@ npm run build && npm run e2e   # test dell'interfaccia nel browser (Playwright) 
 ```
 
 Per i test dell'interfaccia serve Chromium: la prima volta `npx playwright install chromium`.
+Oltre alle funzioni, controllano ogni pagina su computer e su telefono: accessibilità (regole WCAG 2 A/AA con axe),
+nessun contenuto fuori dallo schermo, uso da tastiera, comportamento quando ProxPulse non risponde.
 Partono da una copia nuova dei dati demo ogni volta e non toccano `data/`. La CI esegue tutto a ogni push.
 
 Stack: Node.js 22 + Express 5, React 19 + Vite + Tailwind CSS 4, agent in bash. Nessun database: i dati stanno in `data/`.
@@ -366,9 +368,11 @@ server/
   routes/       API HTTP
 shared/         regole comuni a server e interfaccia: gravità e ordinamento, nomi, etichette, tipi
 web/src/        interfaccia React
-  pages/        una cartella per ogni pagina grande (index.jsx + i suoi componenti)
-  components/   componenti comuni; feedback.jsx: esito delle azioni dei form
+  api.js        chiamate al server: tempo massimo di attesa, errori di rete distinti dagli errori del server
   useApi.jsx    caricamento dei dati di una pagina (attesa, errore, aggiornamento) in un solo posto
+  pages/        una cartella per ogni pagina grande (index.jsx + i suoi componenti)
+  components/   componenti comuni; ui.jsx: schede, stati, tabelle; Drawer.jsx: finestre laterali;
+                feedback.jsx: esito delle azioni; ErrorBoundary.jsx: un errore non lascia lo schermo vuoto
 e2e/            test dell'interfaccia (Playwright)
 deploy/         installazione e aggiornamento su VPS, configurazione Caddy
 ```

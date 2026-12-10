@@ -10,8 +10,8 @@ import {
   UserCheck,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { StatusBadge, StatusDot, Bar, tone } from './ui.jsx';
-import { bytes, pct, CATEGORY_LABEL, ago } from '../format.js';
+import { ScrollX, StatusBadge, StatusDot, Bar, tone } from './ui.jsx';
+import { bytes, pct, CATEGORY_LABEL, STATUS_LABEL, ago } from '../format.js';
 
 const DEVICE_OK = new Set(['ONLINE', 'AVAIL', 'INUSE', '']);
 const nonZero = (v) => String(v ?? '0').trim() !== '0' && String(v ?? '').trim() !== '';
@@ -44,7 +44,7 @@ export function DiskTable({ disks, thresholds, showServer }) {
   if (!disks.length)
     return <p className="px-5 py-8 text-center text-sm text-muted">Nessun disco rilevato.</p>;
   return (
-    <div className="overflow-x-auto">
+    <ScrollX label="Dischi">
       <table className="w-full text-sm">
         <thead>
           <tr className="border-b border-line text-left text-[11px] uppercase tracking-wider text-faint">
@@ -70,7 +70,7 @@ export function DiskTable({ disks, thresholds, showServer }) {
                 className={`transition hover:bg-surface-2/60 ${st === 'critical' ? 'bg-crit/[0.04]' : ''}`}
               >
                 <td className="px-5 py-2.5">
-                  <StatusDot status={st} />
+                  <StatusDot status={st} label={STATUS_LABEL[st]} />
                 </td>
                 {showServer && (
                   <td className="px-3 py-2.5">
@@ -118,7 +118,7 @@ export function DiskTable({ disks, thresholds, showServer }) {
           })}
         </tbody>
       </table>
-    </div>
+    </ScrollX>
   );
 }
 
@@ -237,7 +237,7 @@ export function PoolCard({ pool, serverName, serverId }) {
         </div>
       )}
       {pool.devices?.length > 0 && (
-        <div className="overflow-x-auto border-t border-line">
+        <ScrollX label={`Dischi del pool ${pool.name}`} className="border-t border-line">
           <table className="w-full min-w-[560px] table-fixed">
             <thead>
               <tr className="text-left text-[10px] uppercase tracking-wider text-faint">
@@ -254,7 +254,7 @@ export function PoolCard({ pool, serverName, serverId }) {
               ))}
             </tbody>
           </table>
-        </div>
+        </ScrollX>
       )}
       {(pool.scan || pool.errors) && (
         <div className="space-y-0.5 border-t border-line px-4 py-2 text-[11px] text-muted">

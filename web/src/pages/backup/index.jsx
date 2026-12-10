@@ -1,6 +1,6 @@
 import { Info, ShieldCheck } from 'lucide-react';
 import { useData } from '../../data.jsx';
-import { useApi } from '../../useApi.jsx';
+import { Loading, useApi } from '../../useApi.jsx';
 import { Card, CardHeader, PageHeader } from '../../components/ui.jsx';
 import { ExportCard } from './ExportCard.jsx';
 import { AutoCard } from './AutoCard.jsx';
@@ -18,7 +18,7 @@ const STEPS = [
 
 export default function Backup() {
   const { refresh } = useData();
-  const { data: info, reload: load } = useApi('/backup');
+  const { data: info, error, reload: load } = useApi('/backup');
 
   return (
     <>
@@ -43,6 +43,7 @@ export default function Backup() {
           (AES-256-GCM) e non si apre senza la passphrase.
         </p>
       </Card>
+      {error && <Loading error={error} className="mb-6" />}
       <div className="grid gap-6 xl:grid-cols-2">
         <ExportCard />
         <AutoCard auto={info?.auto} />

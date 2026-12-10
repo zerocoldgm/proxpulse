@@ -1,8 +1,10 @@
-import { useEffect, useState } from 'react';
-import { BrowserRouter, Route, Routes } from 'react-router-dom';
-import { api } from './api.js';
+import { useCallback, useEffect, useState } from 'react';
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { WifiOff } from 'lucide-react';
+import { api, NetworkError } from './api.js';
 import { DataProvider } from './data.jsx';
 import Layout from './components/Layout.jsx';
+import Logo from './components/Logo.jsx';
 import Login from './pages/Login.jsx';
 import Dashboard from './pages/dashboard/index.jsx';
 import ServerDetail from './pages/server/index.jsx';
@@ -12,28 +14,54 @@ import Settings from './pages/settings/index.jsx';
 import Backup from './pages/backup/index.jsx';
 import Notifications from './pages/notifications/index.jsx';
 
+/** ProxPulse non risponde all'apertura: non è il momento di chiedere la password. */
+function Unreachable({ onRetry }) {
+  return (
+    <main className="grid min-h-full place-items-center px-4">
+      <div role="alert" className="w-full max-w-sm text-center">
+        <Logo className="mx-auto h-12 w-12" />
+        <h1 className="mt-4 flex items-center justify-center gap-2 text-lg font-semibold">
+          <WifiOff className="h-5 w-5 text-warn" /> ProxPulse non risponde
+        </h1>
+        <p className="mt-2 text-sm text-muted">
+          Controlla la connessione a internet. Se il problema continua, il server potrebbe essere fermo o in
+          riavvio.
+        </p>
+        <button className="btn-primary mt-5" onClick={onRetry}>
+          Riprova
+        </button>
+      </div>
+    </main>
+  );
+}
+
 export default function App() {
+  // null = verifica in corso; poi { authenticated, demo } oppure { unreachable: true }
   const [auth, setAuth] = useState(null);
 
-  const check = () =>
-    api
-      .get('/me')
-      .then(setAuth)
-      .catch(() => setAuth({ authenticated: false }));
+  const check = useCallback(
+    () =>
+      api
+        .get('/me')
+        .then(setAuth)
+        .catch((err) =>
+          setAuth(err instanceof NetworkError ? { unreachable: true } : { authenticated: false }),
+        ),
+    [],
+  );
   useEffect(() => {
     check();
     const onUnauth = () => setAuth((a) => ({ ...a, authenticated: false }));
     window.addEventListener('pp:unauthorized', onUnauth);
     return () => window.removeEventListener('pp:unauthorized', onUnauth);
-  }, []);
+  }, [check]);
 
   if (!auth) return null;
+  if (auth.unreachable) return <Unreachable onRetry={check} />;
   if (!auth.authenticated) return <Login onLogin={check} />;
 
-  const logout = async () => {
-    await api.post('/logout');
-    setAuth({ ...auth, authenticated: false });
-  };
+  // l'esito si legge dal server: se la richiesta non è arrivata, la sessione è ancora aperta
+  const logout = () => api.post('/logout').then(check, check);
 
   return (
     <BrowserRouter>
@@ -47,7 +75,7 @@ export default function App() {
             <Route path="settings" element={<Settings />} />
             <Route path="notifications" element={<Notifications />} />
             <Route path="backup" element={<Backup />} />
-            <Route path="*" element={<Dashboard />} />
+            <Route path="*" element={<Navigate to="/" replace />} />
           </Route>
         </Routes>
       </DataProvider>
