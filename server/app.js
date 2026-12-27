@@ -58,7 +58,7 @@ export function createApp({ auth, services }) {
 
   if (fs.existsSync(webDist)) {
     app.use(express.static(webDist, { index: false, maxAge: '1h' }));
-    app.get(/^\/(?!api\/|agent\/).*/, (_req, res) => res.sendFile(path.join(webDist, 'index.html')));
+    app.get(/^\/(?!api\/|agent\/).*/, (_req, res) => res.sendFile('index.html', { root: webDist }));
   }
 
   app.use((err, _req, res, _next) => {

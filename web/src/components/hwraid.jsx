@@ -2,20 +2,52 @@ import { Link } from 'react-router-dom';
 import { Cpu, BatteryCharging, AlertTriangle, Layers, HardDrive, Clock } from 'lucide-react';
 import { ScrollX, StatusBadge, StatusDot, tone } from './ui.jsx';
 import { ago } from '../format.js';
+import { hwDriveStatus } from '../../../shared/health.js';
 
 const H = { ok: 'ok', warning: 'warning', critical: 'critical', unknown: 'pending' };
 export const hwHealth = (x) => H[x] || 'pending';
 
-export function hwNodeStatus(h) {
-  const all = [...h.controllers, ...h.arrays, ...h.drives].map((x) => x.health);
+/** @param {any} h @param {any} [thresholds] */
+export function hwNodeStatus(h, thresholds) {
+  const all = [
+    ...h.controllers.map((x) => x.health),
+    ...h.arrays.map((x) => x.health),
+    ...h.drives.map((d) => hwDriveStatus(d, thresholds)),
+  ];
   if (all.includes('critical')) return 'critical';
   if (all.includes('warning') || h.stale || h.missingTools.length) return 'warning';
   return 'ok';
 }
 
-/** @param {{ h: any, serverName?: string, serverId?: string }} props */
-export function HwRaidNode({ h, serverName, serverId }) {
-  const st = hwNodeStatus(h);
+function driveMeta(d, thresholds) {
+  const parts = [];
+  if (d.notes) parts.push({ text: d.notes, cls: 'text-warn' });
+  if (typeof d.tempC === 'number') {
+    const cls =
+      d.tempC >= (thresholds?.diskTempCrit ?? 65)
+        ? 'text-crit font-semibold'
+        : d.tempC >= (thresholds?.diskTempWarn ?? 55)
+          ? 'text-warn font-semibold'
+          : 'text-faint';
+    parts.push({ text: `${d.tempC}°C`, cls });
+  } else if (d.temperature) {
+    parts.push({ text: d.temperature, cls: 'text-faint' });
+  }
+  if (typeof d.wearout === 'number') {
+    const cls =
+      d.wearout <= (thresholds?.wearoutCrit ?? 5)
+        ? 'text-crit font-semibold'
+        : d.wearout <= (thresholds?.wearoutWarn ?? 20)
+          ? 'text-warn font-semibold'
+          : 'text-faint';
+    parts.push({ text: `SSD ${d.wearout}% residuo`, cls });
+  }
+  return parts;
+}
+
+/** @param {{ h: any, serverName?: string, serverId?: string, thresholds?: any }} props */
+export function HwRaidNode({ h, serverName, serverId, thresholds }) {
+  const st = hwNodeStatus(h, thresholds);
   const ctrls = h.controllers.filter((c) => c.id !== 'md');
   const empty = !h.controllers.length && !h.missingTools.length;
   return (
@@ -141,40 +173,47 @@ export function HwRaidNode({ h, serverName, serverId }) {
                 <th className="px-2 py-2 font-medium">Capacità</th>
                 <th className="px-2 py-2 font-medium">Array</th>
                 <th className="px-2 py-2 font-medium">Stato</th>
-                <th className="px-2 py-2 pr-4 font-medium">Note</th>
+                <th className="px-2 py-2 pr-4 font-medium">Temp. / Note</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-line/60">
-              {h.drives.map((d, i) => (
-                <tr
-                  key={d.controller + d.slot + i}
-                  className={d.health === 'critical' ? 'bg-crit/[0.06]' : ''}
-                >
-                  <td className="py-2 pl-4 pr-2">
-                    <div className="flex items-center gap-2">
-                      <StatusDot status={hwHealth(d.health)} size="h-2 w-2" pulse={d.health === 'critical'} />
-                      <span className="font-mono text-xs">{d.slot}</span>
-                    </div>
-                  </td>
-                  <td className="px-2 py-2">
-                    <div className="max-w-[240px] truncate">{d.model || '—'}</div>
-                    {d.serial && <div className="font-mono text-[11px] text-faint">{d.serial}</div>}
-                  </td>
-                  <td className="px-2 py-2 text-xs text-muted">{d.type || '—'}</td>
-                  <td className="px-2 py-2 text-xs text-muted">{d.size || '—'}</td>
-                  <td className="px-2 py-2 text-xs text-muted">{d.array || '—'}</td>
-                  <td className="px-2 py-2">
-                    <StatusBadge status={hwHealth(d.health)} label={d.state} />
-                  </td>
-                  <td className="px-2 py-2 pr-4 text-xs">
-                    {d.notes ? (
-                      <span className="text-warn">{d.notes}</span>
-                    ) : (
-                      <span className="text-faint">{d.temperature || '—'}</span>
-                    )}
-                  </td>
-                </tr>
-              ))}
+              {h.drives.map((d, i) => {
+                const eff = hwDriveStatus(d, thresholds);
+                const meta = driveMeta(d, thresholds);
+                return (
+                  <tr key={d.controller + d.slot + i} className={eff === 'critical' ? 'bg-crit/[0.06]' : ''}>
+                    <td className="py-2 pl-4 pr-2">
+                      <div className="flex items-center gap-2">
+                        <StatusDot status={eff} size="h-2 w-2" pulse={eff === 'critical'} />
+                        <span className="font-mono text-xs">{d.slot}</span>
+                      </div>
+                    </td>
+                    <td className="px-2 py-2">
+                      <div className="max-w-[240px] truncate">{d.model || '—'}</div>
+                      {d.serial && <div className="font-mono text-[11px] text-faint">{d.serial}</div>}
+                    </td>
+                    <td className="px-2 py-2 text-xs text-muted">{d.type || '—'}</td>
+                    <td className="px-2 py-2 text-xs text-muted">{d.size || '—'}</td>
+                    <td className="px-2 py-2 text-xs text-muted">{d.array || '—'}</td>
+                    <td className="px-2 py-2">
+                      <StatusBadge status={eff} label={d.state} />
+                    </td>
+                    <td className="px-2 py-2 pr-4 text-xs">
+                      {meta.length ? (
+                        <div className="flex flex-wrap gap-x-2 gap-y-0.5">
+                          {meta.map((m, k) => (
+                            <span key={k} className={m.cls}>
+                              {m.text}
+                            </span>
+                          ))}
+                        </div>
+                      ) : (
+                        <span className="text-faint">—</span>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </ScrollX>

@@ -62,6 +62,8 @@ export const config = {
     storageCrit: num('STORAGE_CRIT_PCT', 95, pct),
     wearoutWarn: num('WEAROUT_WARN_PCT', 20, pct), // vita residua SSD %
     wearoutCrit: num('WEAROUT_CRIT_PCT', 5, pct),
+    diskTempWarn: num('DISK_TEMP_WARN', 55, { min: 20, max: 120 }), // temperatura dischi °C
+    diskTempCrit: num('DISK_TEMP_CRIT', 65, { min: 20, max: 120 }),
     failedTaskHours: num('FAILED_TASK_HOURS', 24),
     agentStaleMin: num('AGENT_STALE_MIN', 3, { min: 2, max: 24 * 60 }), // minuti senza report prima di considerare offline
     guestBackupWarnHours: num('GUEST_BACKUP_WARN_HOURS', 48, { min: 1 }), // VM/CT senza backup da più di…

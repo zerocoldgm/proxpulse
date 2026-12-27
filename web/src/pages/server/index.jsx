@@ -81,6 +81,11 @@ export default function ServerDetail() {
               <h1 className="text-xl font-semibold tracking-tight">{server.name}</h1>
               <TypeBadge type={server.type} />
               <StatusBadge status={status} />
+              {server.profile === 'essential' && (
+                <span className="rounded-full border border-line bg-surface-2 px-2.5 py-0.5 text-xs text-muted">
+                  Essenziale (online, dischi, RAID)
+                </span>
+              )}
               <MaintenanceBadge untilIso={maintenance?.until} />
             </div>
             <p className="mt-1 font-mono text-xs text-muted">
@@ -156,13 +161,15 @@ export default function ServerDetail() {
               </p>
             </div>
           </Panel>
-          {s.hwraid?.length > 0 && <HwCard s={s} onAgent={() => setAgentOpen(true)} />}
+          {s.hwraid?.length > 0 && (
+            <HwCard s={s} thresholds={thresholds} onAgent={() => setAgentOpen(true)} />
+          )}
         </div>
       ) : (
         <Details
           s={s}
           thresholds={thresholds}
-          hwCard={<HwCard s={s} onAgent={() => setAgentOpen(true)} />}
+          hwCard={<HwCard s={s} thresholds={thresholds} onAgent={() => setAgentOpen(true)} />}
           backupsCard={<BackupsCard s={s} server={server} thresholds={thresholds} onChange={load} />}
           trendsCard={<TrendsCard serverId={server.id} />}
         />

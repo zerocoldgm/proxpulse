@@ -7,11 +7,24 @@
 
 import { isWorse } from './severity.js';
 
-/** @typedef {{ wearoutWarn: number, wearoutCrit: number, storageWarn: number, storageCrit: number, guestBackupWarnHours: number, guestBackupCritHours: number }} Thresholds */
+/**
+ * @typedef {{
+ *   wearoutWarn: number,
+ *   wearoutCrit: number,
+ *   storageWarn: number,
+ *   storageCrit: number,
+ *   guestBackupWarnHours: number,
+ *   guestBackupCritHours: number,
+ *   diskTempWarn?: number,
+ *   diskTempCrit?: number,
+ * }} Thresholds
+ */
 /** @typedef {{ severity: 'warning' | 'critical', kind: string, [extra: string]: any }} Problem */
 
 const POOL_OK = new Set(['ONLINE']);
 const DEVICE_OK = new Set(['ONLINE', 'AVAIL', 'INUSE', '']);
+const tempWarn = (/** @type {Thresholds | undefined} */ t) => t?.diskTempWarn ?? 55;
+const tempCrit = (/** @type {Thresholds | undefined} */ t) => t?.diskTempCrit ?? 65;
 
 /** La più grave tra le gravità dei problemi, `ok` se non ce ne sono. */
 export const worst = (/** @type {{ severity: string }[]} */ problems) =>
@@ -28,23 +41,58 @@ export const fillStatus = (/** @type {number} */ pct, /** @type {Thresholds} */ 
 /* ---------------- dischi visti da Proxmox ---------------- */
 
 /**
- * Problemi di un disco: SMART fallito (`failed`) e SSD usurato (`worn`).
+ * Problemi di un disco: SMART fallito (`failed`), SSD usurato (`worn`), temperatura alta (`hot`)
+ * e contatori SMART pre-guasto (`smart_errors`).
  * @returns {Problem[]}
  */
 export function diskProblems(d, t) {
+  /** @type {Problem[]} */
   const out = [];
   if (d.health === 'FAILED') out.push({ severity: 'critical', kind: 'failed' });
   if (d.wearout !== null && d.wearout !== undefined) {
     if (d.wearout <= t.wearoutCrit) out.push({ severity: 'critical', kind: 'worn' });
     else if (d.wearout <= t.wearoutWarn) out.push({ severity: 'warning', kind: 'worn' });
   }
+  if (typeof d.temp === 'number' && Number.isFinite(d.temp)) {
+    if (d.temp >= tempCrit(t)) out.push({ severity: 'critical', kind: 'hot', temp: d.temp });
+    else if (d.temp >= tempWarn(t)) out.push({ severity: 'warning', kind: 'hot', temp: d.temp });
+  }
+  if (d.reallocated > 0 || d.pending > 0 || d.uncorrectable > 0 || d.mediaErrors > 0) {
+    out.push({ severity: 'warning', kind: 'smart_errors' });
+  }
   return out;
 }
 
-/** Stato di un disco; `pending` se SMART non dice nulla. */
+/** Stato di un disco; `pending` se SMART non dice nulla e non ci sono altri problemi. */
 export function diskStatus(d, t) {
   const status = worst(diskProblems(d, t));
   return status === 'ok' && d.health === 'UNKNOWN' ? 'pending' : status;
+}
+
+/**
+ * Problemi aggiuntivi di un disco di controller RAID hardware / mdadm rispetto alle soglie:
+ * temperatura elevata (`hot`) e usura SSD (`worn`).
+ * @returns {Problem[]}
+ */
+export function hwDriveProblems(d, t) {
+  /** @type {Problem[]} */
+  const out = [];
+  if (typeof d.tempC === 'number' && Number.isFinite(d.tempC)) {
+    if (d.tempC >= tempCrit(t)) out.push({ severity: 'critical', kind: 'hot', temp: d.tempC });
+    else if (d.tempC >= tempWarn(t)) out.push({ severity: 'warning', kind: 'hot', temp: d.tempC });
+  }
+  if (d.wearout !== null && d.wearout !== undefined && typeof d.wearout === 'number') {
+    if (d.wearout <= (t?.wearoutCrit ?? 5)) out.push({ severity: 'critical', kind: 'worn' });
+    else if (d.wearout <= (t?.wearoutWarn ?? 20)) out.push({ severity: 'warning', kind: 'worn' });
+  }
+  return out;
+}
+
+/** Stato complessivo di un disco RAID hardware / mdadm (salute del controller + temperatura/usura). */
+export function hwDriveStatus(d, t) {
+  const base = d.health === 'critical' || d.health === 'warning' || d.health === 'ok' ? d.health : 'pending';
+  const extra = worst(hwDriveProblems(d, t));
+  return isWorse(extra, base) ? extra : base;
 }
 
 /* ---------------- pool ZFS ---------------- */
@@ -90,7 +138,7 @@ export function findBadDevices(devices, path = []) {
 
 /**
  * Problemi di un pool ZFS: pool non ONLINE (`health`), disco in stato anomalo (`device`),
- * disco con errori di I/O (`io`), errori sui dati segnalati da zpool (`errors`).
+ * disco con errori di I/O (`io`), ricostruzione in corso (`resilver`), errori sui dati (`errors`).
  * Lo spazio occupato è a parte (fillStatus).
  * @returns {Problem[]}
  */
@@ -103,6 +151,9 @@ export function poolProblems(pool) {
       // un gruppo degradato è già detto dal suo disco e dallo stato del pool
       if (device.leaf) out.push({ severity: 'critical', kind: 'device', device });
     } else out.push({ severity: 'warning', kind: 'io', device });
+  }
+  if (pool.scan && /resilver in progress/i.test(pool.scan)) {
+    out.push({ severity: 'warning', kind: 'resilver' });
   }
   if (pool.errors && !/no known data errors/i.test(pool.errors))
     out.push({ severity: 'warning', kind: 'errors' });

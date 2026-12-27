@@ -16,6 +16,7 @@ function emptySnapshot(server) {
     site: server.site || '',
     type: server.type,
     mode: server.mode,
+    profile: server.profile || 'full',
     host: server.host || null,
     port: server.port || null,
     enabled: server.enabled !== false,
@@ -44,6 +45,75 @@ function emptySnapshot(server) {
 
 const fmtTime = (iso) =>
   new Date(iso).toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Europe/Rome' });
+
+/** Ricava il dispositivo fisico di base da una partizione mdadm (es. sda1 → /dev/sda, nvme0n1p2 → /dev/nvme0n1). */
+function baseBlockDev(slot) {
+  const s = String(slot || '').replace(/^\/dev\//, '');
+  const nvme = s.match(/^(nvme\d+n\d+)(?:p\d+)?$/);
+  if (nvme) return `/dev/${nvme[1]}`;
+  const sd = s.match(/^([shv]d[a-z]+)\d*$/);
+  if (sd) return `/dev/${sd[1]}`;
+  return null;
+}
+
+function fmtSizeBytes(bytes) {
+  if (!bytes || bytes <= 0) return '';
+  if (bytes >= 1024 ** 4) return `${(bytes / 1024 ** 4).toFixed(2)} TB`;
+  if (bytes >= 1024 ** 3) return `${(bytes / 1024 ** 3).toFixed(1)} GB`;
+  return `${Math.round(bytes / 1024 ** 2)} MB`;
+}
+
+/** Arricchisce i dischi fisici con temperatura e contatori SMART inviati dall'agent. */
+function attachDiskSmart(disks, nodeReports) {
+  const byNode = new Map();
+  for (const r of nodeReports) {
+    if (r.smart && Object.keys(r.smart).length) byNode.set(r.node, r.smart);
+  }
+  if (!byNode.size) return;
+  for (const d of disks) {
+    const s = byNode.get(d.node)?.[d.devpath];
+    if (!s) continue;
+    if (s.temp !== undefined) d.temp = s.temp;
+    if (s.reallocated !== undefined) d.reallocated = s.reallocated;
+    if (s.pending !== undefined) d.pending = s.pending;
+    if (s.uncorrectable !== undefined) d.uncorrectable = s.uncorrectable;
+    if (s.mediaErrors !== undefined) d.mediaErrors = s.mediaErrors;
+  }
+}
+
+/**
+ * Arricchisce i dischi di RAID software `mdadm` con modello, seriale, capacità, temperatura e
+ * usura del disco fisico visto da Proxmox sullo stesso nodo. Non modifica i report salvati.
+ */
+function enrichMdadm(hwraid, disks) {
+  if (!hwraid.length || !disks.length) return hwraid;
+  const diskByKey = new Map(disks.map((d) => [`${d.node}|${d.devpath}`, d]));
+  return hwraid.map((h) => {
+    if (!h.drives.some((d) => d.controller === 'md')) return h;
+    return {
+      ...h,
+      drives: h.drives.map((d) => {
+        if (d.controller !== 'md') return d;
+        const dev = baseBlockDev(d.slot);
+        const phys = dev && diskByKey.get(`${h.node}|${dev}`);
+        if (!phys) return d;
+        const model = d.model || [phys.vendor, phys.model].filter(Boolean).join(' ');
+        const tempC = d.tempC ?? (typeof phys.temp === 'number' ? phys.temp : null);
+        return {
+          ...d,
+          model,
+          serial: d.serial || phys.serial || '',
+          size: d.size || fmtSizeBytes(phys.size),
+          type: d.type || (phys.type && phys.type !== 'unknown' ? phys.type.toUpperCase() : ''),
+          tempC,
+          temperature: d.temperature || (tempC !== null ? `${tempC}°C` : ''),
+          wearout: d.wearout ?? (typeof phys.wearout === 'number' ? phys.wearout : null),
+          smartAlert: d.smartAlert || phys.health === 'FAILED',
+        };
+      }),
+    };
+  });
+}
 
 /**
  * Problemi che non si possono verificare con questo controllo: tutti se il server non risponde,
@@ -77,6 +147,8 @@ export function createPoller({
 }) {
   /** Ultimo snapshot per server (in memoria). */
   const snapshots = new Map();
+  /** Controlli in corso per server (evita sovrapposizioni quando più nodi inviano report insieme). */
+  const inFlight = new Map();
   let running = false;
 
   /** Modalità agent: i dati arrivano dalla sede; offline se nessun nodo ha inviato di recente. */
@@ -129,7 +201,9 @@ export function createPoller({
       snap.error = err.message || String(err);
     }
     snap.lastCheck = new Date().toISOString();
-    snap.hwraid = reports.getHwRaid(server.id);
+    const nodeReports = reports.getNodeReports(server.id);
+    if (snap.disks.length && nodeReports.length) attachDiskSmart(snap.disks, nodeReports);
+    snap.hwraid = enrichMdadm(reports.getHwRaid(server.id), snap.disks);
     snap.backupIgnore = server.backupIgnore || [];
     if (history && snap.reachable) {
       metrics.record(server.id, snap);
@@ -159,14 +233,25 @@ export function createPoller({
     }
   }
 
-  async function update(server) {
-    const snap = await checkServer(server, { history: true });
-    const events = alerts.trackIssues({ id: server.id, name: fullName(server) }, snap.issues, {
-      unseen: unseenCheck(snap),
-      muted: maintenance.inMaintenance(server.id),
+  /** Esegue `update` in modo serializzato per singolo server. */
+  function update(server) {
+    const prev = inFlight.get(server.id) || Promise.resolve();
+    const next = prev
+      .catch(() => {})
+      .then(async () => {
+        const snap = await checkServer(server, { history: true });
+        const events = alerts.trackIssues({ id: server.id, name: fullName(server) }, snap.issues, {
+          unseen: unseenCheck(snap),
+          muted: maintenance.inMaintenance(server.id),
+        });
+        snapshots.set(server.id, snap);
+        return events;
+      });
+    const tracked = next.finally(() => {
+      if (inFlight.get(server.id) === tracked) inFlight.delete(server.id);
     });
-    snapshots.set(server.id, snap);
-    return events;
+    inFlight.set(server.id, tracked);
+    return next;
   }
 
   async function pollAll() {

@@ -1,13 +1,16 @@
 import { Cpu, HardDrive, Database, Archive, ListChecks, Boxes, TriangleAlert } from 'lucide-react';
 import { Card, CardHeader, ScrollX, StatusBadge, StatusDot, Bar, Stat } from '../../components/ui.jsx';
 import { DiskTable, PoolCard, IssueList } from '../../components/health.jsx';
-import { diskStatus, poolStatus, storageStatus } from '../../../../shared/health.js';
+import { diskStatus, hwDriveStatus, poolStatus, storageStatus } from '../../../../shared/health.js';
 import { bytes, pct, uptime, dateTime } from '../../format.js';
 
 export function Details({ s, thresholds, hwCard, backupsCard, trendsCard }) {
   const failed =
     s.disks.filter((d) => diskStatus(d, thresholds) === 'critical').length +
-    (s.hwraid || []).reduce((n, h) => n + h.drives.filter((d) => d.health === 'critical').length, 0);
+    (s.hwraid || []).reduce(
+      (n, h) => n + h.drives.filter((d) => hwDriveStatus(d, thresholds) === 'critical').length,
+      0,
+    );
   const badPools =
     s.pools.filter((p) => poolStatus(p) !== 'ok').length +
     (s.hwraid || []).reduce((n, h) => n + h.arrays.filter((a) => a.health !== 'ok').length, 0);

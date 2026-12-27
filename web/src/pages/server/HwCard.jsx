@@ -2,7 +2,7 @@ import { CircuitBoard, Plug } from 'lucide-react';
 import { HwRaidNode } from '../../components/hwraid.jsx';
 import { Card, CardHeader } from '../../components/ui.jsx';
 
-export function HwCard({ s, onAgent }) {
+export function HwCard({ s, thresholds, onAgent }) {
   const nodes = s.hwraid || [];
   return (
     <Card>
@@ -26,7 +26,7 @@ export function HwCard({ s, onAgent }) {
       {nodes.length ? (
         <div className="space-y-4 p-5">
           {nodes.map((h) => (
-            <HwRaidNode key={h.node} h={h} />
+            <HwRaidNode key={h.node} h={h} thresholds={thresholds} />
           ))}
         </div>
       ) : (

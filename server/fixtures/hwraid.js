@@ -181,6 +181,80 @@ Smart Array P440ar in Slot 0 (Embedded)   (sn: PDNLH0BRH8A0WH)
       physicaldrive 2I:1:5 (port 2I:box 1:bay 5, SAS HDD, 300 GB, Predictive Failure)
 `;
 
+export const ssacliDetail = `
+Smart Array P440ar in Slot 0 (Embedded)
+   Controller Status: OK
+   Serial Number: PDNLH0BRH8A0WH
+   Firmware Version: 7.00
+   Cache Status: OK
+   Battery/Capacitor Status: OK
+
+   Array: A
+      Interface Type: SAS
+      Unused Space: 0  MB
+
+      Logical Drive: 1
+         Size: 279.4 GB
+         Fault Tolerance: 1
+         Status: OK
+
+      physicaldrive 1I:1:1
+         Port: 1I
+         Box: 1
+         Bay: 1
+         Status: OK
+         Interface Type: Solid State SAS
+         Size: 300 GB
+         Model: HPE     MO0400JFFCF
+         Serial Number: K4G0A1B2C3D4
+         Current Temperature (C): 33
+         Usage remaining: 94.00%
+
+      physicaldrive 1I:1:2
+         Port: 1I
+         Box: 1
+         Bay: 2
+         Status: OK
+         Interface Type: Solid State SAS
+         Size: 300 GB
+         Model: HPE     MO0400JFFCF
+         Serial Number: K4G0A1B2C3D5
+         Current Temperature (C): 35
+         Usage remaining: 93.00%
+`;
+
+export const ssacliDetailWarn = `
+Smart Array P440ar in Slot 0 (Embedded)
+   Controller Status: OK
+   Serial Number: PDNLH0BRH8A0WH
+   Firmware Version: 7.00
+
+   Array: A
+
+      Logical Drive: 1
+         Size: 960 GB
+         Fault Tolerance: 1+0
+         Status: Interim Recovery Mode
+
+      physicaldrive 1I:1:1
+         Status: OK
+         Interface Type: Solid State SATA
+         Size: 480 GB
+         Model: VK000480GWSRR
+         Serial Number: HPE-SSD-001
+         Current Temperature (C): 67
+         Usage remaining: 14.00%
+
+      physicaldrive 1I:1:2
+         Status: Failed
+         Interface Type: Solid State SATA
+         Size: 480 GB
+         Model: VK000480GWSRR
+         Serial Number: HPE-SSD-002
+         Current Temperature (C): 41
+         Usage remaining: 88.00%
+`;
+
 export const arcconfConfig = `Controllers found: 1
 ----------------------------------------------------------------------
 Controller information

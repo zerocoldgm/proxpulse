@@ -14,6 +14,7 @@
  * @property {string} [site]          sede: più server con la stessa sede sono raggruppati
  * @property {'pve' | 'pbs'} type     Proxmox VE o Proxmox Backup Server
  * @property {'api' | 'agent'} mode   interrogato da ProxPulse oppure dati inviati dall'agent
+ * @property {'full' | 'essential'} [profile]  controlli attivi: completo o solo online, dischi e RAID
  * @property {string} [host]
  * @property {number} [port]
  * @property {boolean} [enabled]

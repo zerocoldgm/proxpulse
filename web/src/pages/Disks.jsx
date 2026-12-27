@@ -5,7 +5,7 @@ import { useData } from '../data.jsx';
 import { Card, CardHeader, PageHeader, Panel, Segmented, StatusDot } from '../components/ui.jsx';
 import { Loading } from '../useApi.jsx';
 import { DiskTable, PoolCard } from '../components/health.jsx';
-import { diskStatus, poolStatus } from '../../../shared/health.js';
+import { diskStatus, hwDriveStatus, poolStatus } from '../../../shared/health.js';
 import { fullName } from '../../../shared/servers.js';
 
 /** @type {[string, string][]} */
@@ -55,11 +55,11 @@ export default function Disks() {
   const hwArrays = hw.flatMap((h) => h.arrays);
   const failed =
     disks.filter((d) => diskStatus(d, t) === 'critical').length +
-    hwDrives.filter((d) => d.health === 'critical').length;
+    hwDrives.filter((d) => hwDriveStatus(d, t) === 'critical').length;
   const badPools =
     pools.filter((p) => poolStatus(p) !== 'ok').length + hwArrays.filter((a) => a.health !== 'ok').length;
   const hwRank = { critical: 0, warning: 1, ok: 2 };
-  const sortedHw = [...hw].sort((a, b) => hwRank[hwNodeStatus(a)] - hwRank[hwNodeStatus(b)]);
+  const sortedHw = [...hw].sort((a, b) => hwRank[hwNodeStatus(a, t)] - hwRank[hwNodeStatus(b, t)]);
 
   return (
     <>
@@ -124,7 +124,13 @@ export default function Disks() {
         />
         <div className="space-y-4 p-5">
           {sortedHw.map((h) => (
-            <HwRaidNode key={h.serverId + h.node} h={h} serverName={h.serverName} serverId={h.serverId} />
+            <HwRaidNode
+              key={h.serverId + h.node}
+              h={h}
+              serverName={h.serverName}
+              serverId={h.serverId}
+              thresholds={t}
+            />
           ))}
           {!hw.length && (
             <p className="text-sm text-muted">

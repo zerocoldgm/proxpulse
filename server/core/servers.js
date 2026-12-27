@@ -12,6 +12,7 @@ import nodeCrypto from 'node:crypto';
  */
 export const MODES = ['agent', 'api'];
 export const TYPES = ['pve', 'pbs'];
+export const PROFILES = ['full', 'essential'];
 const AGENT_TOKEN_RE = /^ppa_[a-f0-9]{40}$/;
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -51,6 +52,13 @@ export function validateServer(input, existing = null) {
   }
   if (!existing || has('site')) value.site = cleanSite(src.site);
   if (has('enabled') || !existing) value.enabled = has('enabled') ? Boolean(src.enabled) : true;
+  if (has('profile')) {
+    const profile = str(src.profile) || 'full';
+    if (!PROFILES.includes(profile)) errors.push('Profilo di monitoraggio non valido');
+    else value.profile = profile;
+  } else if (!existing) {
+    value.profile = 'full';
+  }
 
   if (mode === 'api') {
     const needAll = !existing || existing.mode !== 'api';
@@ -259,6 +267,7 @@ export function createServers({ store, crypto }) {
     'type',
     'mode',
     'enabled',
+    'profile',
     'createdAt',
     'updatedAt',
     'backupIgnore',

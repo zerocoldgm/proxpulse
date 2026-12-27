@@ -4,6 +4,8 @@ import {
   deviceStatus,
   diskStatus,
   guestBackupState,
+  hwDriveProblems,
+  hwDriveStatus,
   newestByStore,
   poolProblems,
   poolStatus,
@@ -14,6 +16,8 @@ import {
 const t = {
   wearoutWarn: 20,
   wearoutCrit: 5,
+  diskTempWarn: 55,
+  diskTempCrit: 65,
   storageWarn: 80,
   storageCrit: 90,
   guestBackupWarnHours: 36,
@@ -30,6 +34,19 @@ test('disco: SMART fallito e usura contano, SMART sconosciuto resta in attesa', 
   assert.equal(diskStatus({ health: 'PASSED', wearout: 5 }, t), 'critical');
   assert.equal(diskStatus({ health: 'UNKNOWN', wearout: null }, t), 'pending');
   assert.equal(diskStatus({ health: 'UNKNOWN', wearout: 3 }, t), 'critical');
+  assert.equal(diskStatus({ health: 'PASSED', wearout: null, temp: 55 }, t), 'warning');
+  assert.equal(diskStatus({ health: 'PASSED', wearout: null, temp: 66 }, t), 'critical');
+  assert.equal(diskStatus({ health: 'PASSED', wearout: null, reallocated: 2 }, t), 'warning');
+  assert.equal(diskStatus({ health: 'PASSED', wearout: null, mediaErrors: 1 }, t), 'warning');
+});
+
+test('dischi RAID hardware: temperatura e usura SSD aggravano lo stato', () => {
+  assert.equal(hwDriveStatus({ health: 'ok', tempC: 35, wearout: 90 }, t), 'ok');
+  assert.equal(hwDriveStatus({ health: 'ok', tempC: 56, wearout: 90 }, t), 'warning');
+  assert.equal(hwDriveStatus({ health: 'ok', tempC: 66, wearout: 90 }, t), 'critical');
+  assert.equal(hwDriveStatus({ health: 'ok', tempC: 35, wearout: 15 }, t), 'warning');
+  assert.equal(hwDriveStatus({ health: 'ok', tempC: 35, wearout: 4 }, t), 'critical');
+  assert.deepEqual(kinds(hwDriveProblems({ health: 'ok', tempC: 67, wearout: 12 }, t)), ['hot', 'worn']);
 });
 
 test('riga di un pool: un disco guasto è critico, il suo gruppo solo da guardare', () => {

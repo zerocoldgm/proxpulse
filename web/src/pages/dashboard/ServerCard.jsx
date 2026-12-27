@@ -1,18 +1,22 @@
 import { Link } from 'react-router-dom';
 import { Server, Database, ArrowUpRight, CircleAlert } from 'lucide-react';
 import { StatusBadge, Bar, TypeBadge, MaintenanceBadge, tone } from '../../components/ui.jsx';
-import { diskStatus, poolStatus } from '../../../../shared/health.js';
+import { diskStatus, hwDriveStatus, poolStatus } from '../../../../shared/health.js';
 import { bytes, pct, ago } from '../../format.js';
 
 export function ServerCard({ s, thresholds }) {
   const st = s.status;
   const onlineNodes = s.nodes.filter((n) => n.online).length;
   const failed0 = s.disks.filter((d) => diskStatus(d, thresholds) === 'critical').length;
+  const warn0 = s.disks.filter((d) => diskStatus(d, thresholds) === 'warning').length;
   const hwArrays = (s.hwraid || []).flatMap((h) => h.arrays);
-  const hwDrivesBad = (s.hwraid || []).flatMap((h) => h.drives).filter((d) => d.health === 'critical').length;
+  const hwDrives = (s.hwraid || []).flatMap((h) => h.drives);
+  const hwDrivesBad = hwDrives.filter((d) => hwDriveStatus(d, thresholds) === 'critical').length;
+  const hwDrivesWarn = hwDrives.filter((d) => hwDriveStatus(d, thresholds) === 'warning').length;
   const raidTotal = s.pools.length + hwArrays.length;
   const failed = failed0 + hwDrivesBad;
-  const diskTotal = s.disks.length + (s.hwraid || []).reduce((n, h) => n + h.drives.length, 0);
+  const diskWarn = warn0 + hwDrivesWarn;
+  const diskTotal = s.disks.length + hwDrives.length;
   const critPools =
     s.pools.filter((p) => poolStatus(p) === 'critical').length +
     hwArrays.filter((a) => a.health === 'critical').length;
@@ -76,8 +80,14 @@ export function ServerCard({ s, thresholds }) {
             />
             <Mini
               label="Dischi"
-              value={failed ? plural(failed, 'guasto', 'guasti') : `${diskTotal} OK`}
-              status={failed ? 'critical' : 'ok'}
+              value={
+                failed
+                  ? plural(failed, 'guasto', 'guasti')
+                  : diskWarn
+                    ? plural(diskWarn, 'avviso', 'avvisi')
+                    : `${diskTotal} OK`
+              }
+              status={failed ? 'critical' : diskWarn ? 'warning' : 'ok'}
             />
             <Mini
               label="RAID"

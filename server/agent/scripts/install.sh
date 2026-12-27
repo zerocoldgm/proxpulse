@@ -1,16 +1,18 @@
 #!/usr/bin/env bash
 # Installa (o aggiorna) l'agent ProxPulse su un server Proxmox VE / Proxmox Backup Server.
-# Il comando completo si copia dal pannello ProxPulse (pulsante "Comando agent" del server).
+# Il comando completo si copia dal pannello ProxPulse ("Collega una sede" oppure "Comando agent").
 #
-#   --url URL --token TOKEN   indirizzo di ProxPulse e token del server; senza, restano quelli
-#                             già salvati su questo nodo (aggiornamento)
-#   --insecure, -k            ProxPulse usa un certificato self-signed
-#   --update-key CHIAVE       attiva su questo nodo l'aggiornamento dal pannello: l'agent installerà
-#                             solo versioni firmate con questa chiave pubblica (parte AAAA… del
-#                             file .pub). Senza l'opzione l'aggiornamento resta solo manuale
-#   --all-nodes               cluster Proxmox VE: installa anche sugli altri nodi, con il
-#                             collegamento SSH che i nodi di un cluster hanno già tra loro
-#   --uninstall               rimuove l'agent da questo nodo
+#   --url URL --token TOKEN        indirizzo di ProxPulse e token del singolo server; senza,
+#                                  restano quelli già salvati su questo nodo (aggiornamento)
+#   --url URL --site-token TOKEN   comando unico di registrazione per una sede: ProxPulse riconosce
+#                                  automaticamente PVE/cluster/PBS e assegna al nodo il suo token definitivo
+#   --insecure, -k                 ProxPulse usa un certificato self-signed
+#   --update-key CHIAVE            attiva su questo nodo l'aggiornamento dal pannello: l'agent installerà
+#                                  solo versioni firmate con questa chiave pubblica (parte AAAA… del
+#                                  file .pub). Senza l'opzione l'aggiornamento resta solo manuale
+#   --all-nodes                    cluster Proxmox VE: installa anche sugli altri nodi, con il
+#                                  collegamento SSH che i nodi di un cluster hanno già tra loro
+#   --uninstall                    rimuove l'agent da questo nodo
 set -euo pipefail
 
 ROOT="${PROXPULSE_ROOT:-}" # cartella usata al posto di / : serve solo alle prove automatiche
@@ -27,6 +29,7 @@ FILES=(
 
 URL=""
 TOKEN=""
+SITE_TOKEN=""
 INSECURE=""
 UPDATE_KEY=""
 ALL_NODES=0
@@ -55,12 +58,18 @@ install_files() {
   echo "→ Salvo la configurazione in /etc/proxpulse-agent.conf"
   (
     umask 077
-    printf 'PROXPULSE_URL="%s"\nPROXPULSE_TOKEN="%s"\nPROXPULSE_INSECURE=%s\n' "$URL" "$TOKEN" "$INSECURE" > "$CONF.new"
+    printf 'PROXPULSE_URL="%s"\n' "$URL" > "$CONF.new"
+    if [ -n "$TOKEN" ]; then
+      printf 'PROXPULSE_TOKEN="%s"\n' "$TOKEN" >> "$CONF.new"
+    else
+      printf 'PROXPULSE_SITE_TOKEN="%s"\n' "$SITE_TOKEN" >> "$CONF.new"
+    fi
+    printf 'PROXPULSE_INSECURE=%s\n' "$INSECURE" >> "$CONF.new"
     [ -z "$UPDATE_KEY" ] || printf 'PROXPULSE_UPDATE_KEY="%s"\n' "$UPDATE_KEY" >> "$CONF.new"
   )
   mv "$CONF.new" "$CONF"
 
-  echo "→ Attivo il timer systemd (un controllo al minuto)"
+  echo "→ Attivo il timer systemd (un controllo al minuto, priorità I/O e CPU minime)"
   cat > "$UNIT.service" <<'UNIT'
 [Unit]
 Description=ProxPulse agent - invio stato del server
@@ -71,7 +80,10 @@ Wants=network-online.target
 Type=oneshot
 ExecStart=/usr/local/bin/proxpulse-agent
 Nice=10
-TimeoutStartSec=300
+IOSchedulingClass=idle
+CPUQuota=15%
+MemoryMax=128M
+TimeoutStartSec=180
 UNIT
   cat > "$UNIT.timer" <<'UNIT'
 [Unit]
@@ -158,6 +170,10 @@ main() {
         TOKEN="$2"
         shift 2
         ;;
+      --site-token)
+        SITE_TOKEN="$2"
+        shift 2
+        ;;
       --insecure | -k)
         INSECURE=1
         shift
@@ -177,19 +193,26 @@ main() {
 
   [ "$(id -u)" -eq 0 ] || die "Esegui come root (sul nodo Proxmox)."
   # aggiornamento: indirizzo, token e chiave di firma restano quelli già salvati su questo nodo
-  if [ -z "$URL$TOKEN" ] && [ -r "$CONF" ]; then
+  if [ -z "$URL$TOKEN$SITE_TOKEN" ] && [ -r "$CONF" ]; then
     # shellcheck disable=SC1090
     . "$CONF"
     URL=${PROXPULSE_URL:-}
     TOKEN=${PROXPULSE_TOKEN:-}
+    SITE_TOKEN=${PROXPULSE_SITE_TOKEN:-}
     INSECURE=${INSECURE:-${PROXPULSE_INSECURE:-0}}
     UPDATE_KEY=${UPDATE_KEY:-${PROXPULSE_UPDATE_KEY:-}}
   fi
   INSECURE=${INSECURE:-0}
-  [ -n "$URL$TOKEN" ] || die "Mancano --url e --token: copia il comando completo dal pannello ProxPulse."
+  if [ -z "$URL" ] || [ -z "$TOKEN$SITE_TOKEN" ]; then
+    die "Mancano --url e --token (oppure --site-token): copia il comando completo dal pannello ProxPulse."
+  fi
   local url_re='^https?://[][A-Za-z0-9._:-]+(/[A-Za-z0-9._/-]*)?$'
   [[ "$URL" =~ $url_re ]] || die "URL di ProxPulse non valido: '$URL'"
-  [[ "$TOKEN" =~ ^ppa_[a-f0-9]{40}$ ]] || die "Token non valido: copia di nuovo il comando dal pannello ProxPulse."
+  if [ -n "$TOKEN" ]; then
+    [[ "$TOKEN" =~ ^ppa_[a-f0-9]{40}$ ]] || die "Token non valido: copia di nuovo il comando dal pannello ProxPulse."
+  else
+    [[ "$SITE_TOKEN" =~ ^pps_[a-f0-9]{40}$ ]] || die "Token della sede non valido: copia di nuovo il comando dal pannello ProxPulse."
+  fi
   # chiave pubblica Ed25519 nel formato di OpenSSH: sempre 68 caratteri con questo inizio
   if [ -n "$UPDATE_KEY" ]; then
     [[ "$UPDATE_KEY" =~ ^AAAAC3NzaC1lZDI1NTE5AAAAI[A-Za-z0-9+/]{43}$ ]] ||

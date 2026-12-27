@@ -4,6 +4,7 @@ import {
   diskProblems,
   fillStatus,
   guestBackupState,
+  hwDriveProblems,
   newestByStore,
   poolProblems,
   storageProblems,
@@ -16,12 +17,23 @@ import {
 const fmtTime = (iso) =>
   new Date(iso).toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Europe/Rome' });
 
+/** Descrizione leggibile dei contatori SMART pre-guasto di un disco. */
+function smartErrorsText(d) {
+  const parts = [];
+  if (d.reallocated > 0) parts.push(`${d.reallocated} settori riallocati`);
+  if (d.pending > 0) parts.push(`${d.pending} settori pendenti`);
+  if (d.uncorrectable > 0) parts.push(`${d.uncorrectable} settori non correggibili`);
+  if (d.mediaErrors > 0) parts.push(`${d.mediaErrors} errori media NVMe`);
+  return parts.join(', ');
+}
+
 /** Calcola problemi e stato complessivo di uno snapshot, con le soglie di `thresholds` (vedi config). */
 export function evaluate(snapshot, thresholds) {
   const issues = [];
   const add = (severity, category, message, extra = {}) =>
     issues.push({ severity, category, message, ...extra });
   const t = thresholds;
+  const essential = snapshot.profile === 'essential';
 
   if (snapshot.awaitingAgent) {
     add('info', 'agent', snapshot.error);
@@ -31,7 +43,7 @@ export function evaluate(snapshot, thresholds) {
     const what = snapshot.mode === 'agent' ? 'Server offline' : 'Server non raggiungibile';
     add('offline', 'server', `${what}: ${snapshot.error}`, { id: 'offline' });
     // in modalità agent l'avviso "agent non risponde" è già compreso in "server offline"
-    evaluateHwRaid(snapshot.hwraid, add, { skipStale: snapshot.mode === 'agent' });
+    evaluateHwRaid(snapshot.hwraid, add, t, { skipStale: snapshot.mode === 'agent' });
     return { status: 'offline', issues };
   }
 
@@ -47,9 +59,22 @@ export function evaluate(snapshot, thresholds) {
     const where = { node: d.node, target: d.devpath };
     for (const p of diskProblems(d, t)) {
       if (p.kind === 'failed') add(p.severity, 'disk', `Disco guasto (SMART FAILED): ${label}`, where);
-      else if (p.severity === 'critical')
-        add('critical', 'disk', `SSD a fine vita (${d.wearout}% residuo): ${label}`, where);
-      else add('warning', 'disk', `SSD molto usurato (${d.wearout}% residuo): ${label}`, where);
+      else if (p.kind === 'worn') {
+        if (p.severity === 'critical')
+          add('critical', 'disk', `SSD a fine vita (${d.wearout}% residuo): ${label}`, where);
+        else add('warning', 'disk', `SSD molto usurato (${d.wearout}% residuo): ${label}`, where);
+      } else if (p.kind === 'hot') {
+        const prefix = p.severity === 'critical' ? 'Temperatura disco critica' : 'Temperatura disco alta';
+        add(p.severity, 'disk', `${prefix} (${p.temp}°C): ${label}`, {
+          ...where,
+          id: `disk-temp|${d.node}|${d.devpath}`,
+        });
+      } else if (p.kind === 'smart_errors') {
+        add('warning', 'disk', `Errori SMART pre-guasto (${smartErrorsText(d)}): ${label}`, {
+          ...where,
+          id: `disk-smart|${d.node}|${d.devpath}`,
+        });
+      }
     }
   }
 
@@ -74,6 +99,11 @@ export function evaluate(snapshot, thresholds) {
           `Errori I/O sul disco ${b.name} nel pool ${p.name} (read ${b.read}, write ${b.write}, cksum ${b.cksum})`,
           { ...where, id: `zfs-err|${p.node}|${p.name}|${b.name}` },
         );
+      } else if (problem.kind === 'resilver') {
+        add('warning', 'raid', `Pool ZFS ${p.name}: ricostruzione (resilver) in corso`, {
+          ...where,
+          id: `zfs-resilver|${p.node}|${p.name}`,
+        });
       } else add(problem.severity, 'raid', `Pool ${p.name}: ${p.errors}`, where);
     }
     const cap = usedPct(p.alloc, p.size);
@@ -99,30 +129,37 @@ export function evaluate(snapshot, thresholds) {
     }
   }
 
-  const since = Date.now() / 1000 - t.failedTaskHours * 3600;
-  for (const task of snapshot.failedTasks || []) {
-    if (task.starttime < since) continue;
-    const isBackup = /vzdump|backup|verif|sync|garbage|prune/i.test(task.type);
-    add(
-      isBackup ? 'warning' : 'info',
-      'task',
-      `Task ${task.type}${task.id ? ` ${task.id}` : ''} fallito su ${task.node}: ${task.status}`,
-      { node: task.node },
-    );
+  if (!essential) {
+    const since = Date.now() / 1000 - t.failedTaskHours * 3600;
+    for (const task of snapshot.failedTasks || []) {
+      if (task.starttime < since) continue;
+      const isBackup = /vzdump|backup|verif|sync|garbage|prune/i.test(task.type);
+      add(
+        isBackup ? 'warning' : 'info',
+        'task',
+        `Task ${task.type}${task.id ? ` ${task.id}` : ''} fallito su ${task.node}: ${task.status}`,
+        { node: task.node },
+      );
+    }
+
+    evaluateBackups(snapshot.backups, add, t, new Set(snapshot.backupIgnore || []));
+
+    for (const f of snapshot.forecasts || []) {
+      if (f.alert)
+        add(
+          'warning',
+          'storage',
+          `${f.label} si riempirà in circa ${f.daysToFull} giorni (al ritmo attuale)`,
+          {
+            node: f.node,
+            target: f.name,
+            id: `forecast|${f.key}`,
+          },
+        );
+    }
   }
 
-  evaluateBackups(snapshot.backups, add, t, new Set(snapshot.backupIgnore || []));
-
-  for (const f of snapshot.forecasts || []) {
-    if (f.alert)
-      add('warning', 'storage', `${f.label} si riempirà in circa ${f.daysToFull} giorni (al ritmo attuale)`, {
-        node: f.node,
-        target: f.name,
-        id: `forecast|${f.key}`,
-      });
-  }
-
-  evaluateHwRaid(snapshot.hwraid, add, { skipStale: snapshot.mode === 'agent' });
+  evaluateHwRaid(snapshot.hwraid, add, t, { skipStale: snapshot.mode === 'agent' });
 
   const offlineNodes = new Set(snapshot.nodes.filter((n) => !n.online).map((n) => n.name));
   for (const a of snapshot.agentNodes || []) {
@@ -196,7 +233,7 @@ function evaluateBackups(backups, add, t, ignored, now = Date.now() / 1000) {
 }
 
 /** Problemi del RAID hardware / mdadm segnalati dall'agent. */
-function evaluateHwRaid(hwraid, add, { skipStale = false } = {}) {
+function evaluateHwRaid(hwraid, add, t, { skipStale = false } = {}) {
   for (const h of hwraid || []) {
     const where = { node: h.node };
     if (h.stale && !skipStale) {
@@ -230,18 +267,41 @@ function evaluateHwRaid(hwraid, add, { skipStale = false } = {}) {
       });
     }
     for (const d of h.drives) {
-      if (d.health === 'ok') continue;
       const label = [d.model, d.serial && `S/N ${d.serial}`].filter(Boolean).join(', ');
-      add(
-        d.health,
-        'hwraid',
-        `Disco ${d.slot}${label ? ` (${label})` : ''} su ${h.node}: ${d.state}${d.notes ? ` — ${d.notes}` : ''}`,
-        {
-          ...where,
-          target: d.slot,
-          id: `hw-drive|${h.node}|${d.controller}|${d.slot}|${d.rawState}|${d.health}`,
-        },
-      );
+      if (d.health !== 'ok') {
+        add(
+          d.health,
+          'hwraid',
+          `Disco ${d.slot}${label ? ` (${label})` : ''} su ${h.node}: ${d.state}${d.notes ? ` — ${d.notes}` : ''}`,
+          {
+            ...where,
+            target: d.slot,
+            id: `hw-drive|${h.node}|${d.controller}|${d.slot}|${d.rawState}|${d.health}`,
+          },
+        );
+      }
+      // temperatura e usura SSD sui dischi del controller RAID (non mdadm, già controllati nei dischi Proxmox)
+      if (d.controller !== 'md') {
+        for (const p of hwDriveProblems(d, t)) {
+          if (p.kind === 'hot') {
+            const prefix = p.severity === 'critical' ? 'Temperatura disco critica' : 'Temperatura disco alta';
+            add(
+              p.severity,
+              'hwraid',
+              `${prefix} (${p.temp}°C) su ${h.node}: disco ${d.slot}${label ? ` (${label})` : ''}`,
+              { ...where, target: d.slot, id: `hw-temp|${h.node}|${d.controller}|${d.slot}` },
+            );
+          } else if (p.kind === 'worn') {
+            const prefix = p.severity === 'critical' ? 'SSD a fine vita' : 'SSD molto usurato';
+            add(
+              p.severity,
+              'hwraid',
+              `${prefix} (${d.wearout}% residuo) su ${h.node}: disco ${d.slot}${label ? ` (${label})` : ''}`,
+              { ...where, target: d.slot, id: `hw-wear|${h.node}|${d.controller}|${d.slot}` },
+            );
+          }
+        }
+      }
     }
     for (const m of h.missingTools) {
       add(

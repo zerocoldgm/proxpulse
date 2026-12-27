@@ -362,12 +362,28 @@ const SERVERS = [
     site: 'Milano',
     name: 'Cluster produzione',
     reports: () => [
-      { host: 'pve01', product: 'pve', api: milanoPve01() },
+      {
+        host: 'pve01',
+        product: 'pve',
+        api: milanoPve01(),
+        extra: {
+          disk_smart: JSON.stringify([
+            { dev: '/dev/nvme0n1', temp: 38, mediaErrors: 0 },
+            { dev: '/dev/nvme1n1', temp: 39, mediaErrors: 0 },
+            { dev: '/dev/sda', temp: 33, reallocated: 0, pending: 0, uncorrectable: 0 },
+            { dev: '/dev/sdb', temp: 47, reallocated: 18, pending: 4, uncorrectable: 2 },
+          ]),
+        },
+      },
       {
         host: 'pve02',
         product: 'pve',
         api: milanoPve02(),
         extra: {
+          disk_smart: JSON.stringify([
+            { dev: '/dev/nvme0n1', temp: 41, mediaErrors: 0 },
+            { dev: '/dev/nvme1n1', temp: 44, mediaErrors: 0 },
+          ]),
           lspci:
             '02:00.0 RAID bus controller [0104]: Broadcom / LSI MegaRAID SAS-3 3108 [Invader] [1000:005d]',
           storcli_ctrl: hw.storcliCtrl,
@@ -386,7 +402,17 @@ const SERVERS = [
         host: 'pve-roma',
         product: 'pve',
         api: romaLab(),
-        extra: { mdstat: hw.mdstatOk },
+        extra: {
+          mdstat: hw.mdstatOk,
+          disk_smart: JSON.stringify([
+            { dev: '/dev/nvme0n1', temp: 37, mediaErrors: 0 },
+            { dev: '/dev/sda', temp: 32, reallocated: 0, pending: 0, uncorrectable: 0 },
+            { dev: '/dev/sdb', temp: 33, reallocated: 0, pending: 0, uncorrectable: 0 },
+            { dev: '/dev/sdc', temp: 32, reallocated: 0, pending: 0, uncorrectable: 0 },
+            { dev: '/dev/sdd', temp: 30, reallocated: 0, pending: 0, uncorrectable: 0 },
+            { dev: '/dev/sde', temp: 31, reallocated: 0, pending: 0, uncorrectable: 0 },
+          ]),
+        },
         agentVersion: AGENT_VERSION - 1,
       },
     ],
@@ -411,7 +437,7 @@ const SERVERS = [
           lspci:
             '03:00.0 RAID bus controller [0104]: Hewlett-Packard Company Smart Array Gen9 Controllers [103c:3239]',
           ssacli_status: hw.ssacliStatus,
-          ssacli_config: hw.ssacliConfig,
+          ssacli_detail: hw.ssacliDetail,
           tools: 'ssacli',
         },
       },

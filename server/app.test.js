@@ -627,3 +627,87 @@ test('indirizzi ammessi da riga di comando: la prima installazione li imposta, d
   assert.equal(saved().allows('198.51.100.9'), true);
   assert.equal(cli().status, 2);
 });
+
+test('comando unico di sede: auto-registra PVE cluster, PVE singolo e PBS, assegna token definitivi', async () => {
+  const { from, login, close } = await behindProxy();
+  try {
+    const c = await login('203.0.113.10');
+    const call = (p, opts = {}) =>
+      from('203.0.113.10', p, { ...opts, headers: { Cookie: c, ...opts.headers } });
+
+    const issued = await (
+      await call('/api/sites/enrollment', {
+        method: 'POST',
+        body: { site: 'Bologna', profile: 'essential', ttlHours: 24 },
+      })
+    ).json();
+    assert.equal(issued.site, 'Bologna');
+    assert.equal(issued.profile, 'essential');
+    assert.match(issued.token, /^pps_[a-f0-9]{40}$/);
+
+    // elenco pubblico: nessun segreto esposto
+    const listText = await (await call('/api/sites/enrollments')).text();
+    assert.ok(!listText.includes(issued.token));
+    assert.ok(listText.includes('Bologna'));
+
+    const postReport = (token, body) =>
+      from('198.51.100.50', '/api/agent/report', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'text/plain' },
+        body,
+      });
+
+    // 1) Nodo 1 di un cluster PVE -> crea il server Cluster lab e assegna token definitivo
+    const r1 = await postReport(issued.token, agentReport('pve1', 'pve', PVE_API));
+    assert.equal(r1.status, 200);
+    const clusterToken = r1.headers.get('x-proxpulse-token');
+    assert.match(clusterToken, /^ppa_[a-f0-9]{40}$/);
+    assert.match(await r1.text(), /registrato automaticamente nella sede "Bologna"/);
+
+    // 2) Nodo 2 dello STESSO cluster con lo stesso comando di sede -> riaggancia lo stesso server!
+    const pve2Api = {
+      ...PVE_API,
+      '/cluster/status': [
+        { type: 'cluster', name: 'lab', quorate: 1, nodes: 2 },
+        { type: 'node', name: 'pve1', local: 0, online: 1 },
+        { type: 'node', name: 'pve2', local: 1, online: 1 },
+      ],
+    };
+    const r2 = await postReport(issued.token, agentReport('pve2', 'pve', pve2Api));
+    assert.equal(r2.status, 200);
+    assert.equal(r2.headers.get('x-proxpulse-token'), clusterToken);
+
+    // 3) Un Proxmox VE standalone separato nella stessa sede -> crea un secondo server
+    const soloApi = {
+      ...PVE_API,
+      '/cluster/status': [{ type: 'node', name: 'pve-solo', local: 1, online: 1 }],
+      '/nodes': [{ node: 'pve-solo', status: 'online', cpu: 0.1, maxcpu: 4, mem: 1, maxmem: 2, uptime: 10 }],
+    };
+    const r3 = await postReport(issued.token, agentReport('pve-solo', 'pve', soloApi));
+    assert.equal(r3.status, 200);
+    const soloToken = r3.headers.get('x-proxpulse-token');
+    assert.match(soloToken, /^ppa_[a-f0-9]{40}$/);
+    assert.notEqual(soloToken, clusterToken);
+
+    // 4) Un PBS nella stessa sede con lo stesso comando -> crea un terzo server PBS
+    const r4 = await postReport(issued.token, agentReport('pbs-bo', 'pbs', PBS_API));
+    assert.equal(r4.status, 200);
+    const pbsToken = r4.headers.get('x-proxpulse-token');
+    assert.match(pbsToken, /^ppa_[a-f0-9]{40}$/);
+    assert.notEqual(pbsToken, clusterToken);
+    assert.notEqual(pbsToken, soloToken);
+
+    const servers = await (await call('/api/servers')).json();
+    assert.equal(servers.length, 3);
+    assert.ok(servers.every((s) => s.site === 'Bologna' && s.profile === 'essential'));
+    assert.equal(servers.filter((s) => s.type === 'pbs').length, 1);
+
+    // 5) Revoca del token di sede: nuovi server rifiutati, quelli già collegati continuano a funzionare
+    assert.equal((await call('/api/sites/enrollment?site=Bologna', { method: 'DELETE' })).status, 200);
+    assert.equal((await postReport(issued.token, agentReport('nuovo', 'pbs', PBS_API))).status, 401);
+    assert.equal((await postReport(pbsToken, agentReport('pbs-bo', 'pbs', PBS_API))).status, 200);
+    assert.equal((await postReport(pbsToken, agentReport('pbs-bo', 'pbs', PBS_API))).status, 429);
+  } finally {
+    close();
+  }
+});

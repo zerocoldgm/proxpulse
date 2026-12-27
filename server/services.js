@@ -6,6 +6,7 @@ import { createSettings } from './core/settings.js';
 import { createAccess } from './core/access.js';
 import { createAgentUpdates } from './core/agent-updates.js';
 import { createServers } from './core/servers.js';
+import { createEnrollment } from './core/enrollment.js';
 import { createAlerts } from './core/alerts.js';
 import { createMaintenance } from './core/maintenance.js';
 import { createSystemIssues } from './core/system-issues.js';
@@ -49,6 +50,7 @@ export function createServices({
   const notifySettings = createNotifySettings({ store, crypto });
   const alerts = createAlerts({ store, staleMin, startedAt });
   const reports = createReports({ store, staleMin });
+  const enrollment = createEnrollment({ store, crypto, servers, reports });
   const maintenance = createMaintenance({ settings });
   const systemIssues = createSystemIssues({ settings, alerts });
   const metrics = createMetrics({ dir: path.join(config.dataDir, 'metrics'), thresholds: config.thresholds });
@@ -89,6 +91,7 @@ export function createServices({
     access,
     agentUpdates,
     servers,
+    enrollment,
     notifySettings,
     channels,
     notifier,

@@ -36,3 +36,21 @@ test('"+ Server" in una sede apre il form con la sede già scelta', async ({ pag
   const options = await form.locator('datalist option').evaluateAll((o) => o.map((e) => e.value));
   expect(options).toEqual(expect.arrayContaining(['Milano', 'Napoli', 'Roma']));
 });
+
+test('comando unico di sede: genera --site-token e permette di disattivarlo', async ({ page }) => {
+  await page.goto('/settings');
+  await page.getByRole('main').getByRole('button', { name: 'Collega una sede' }).click();
+
+  const dialog = page.getByRole('dialog', { name: 'Collega i server di una sede' });
+  await dialog.getByLabel('Sede').fill('Bologna');
+  await dialog.getByRole('button', { name: /Genera comando per Bologna/ }).click();
+
+  await expect(dialog.getByText(/curl -fsSL .* --site-token pps_[a-f0-9]{40} .*--all-nodes/)).toBeVisible();
+
+  page.once('dialog', (d) => d.accept());
+  await dialog.getByRole('button', { name: 'Disattiva comando' }).click();
+  await expect(dialog.getByRole('status')).toContainText(
+    'Comando di registrazione disattivato per "Bologna"',
+  );
+  await dialog.getByRole('button', { name: 'Fatto' }).click();
+});

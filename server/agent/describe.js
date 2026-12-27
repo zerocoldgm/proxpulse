@@ -1,8 +1,9 @@
 import { fullName } from '../../shared/servers.js';
 
 /** Testo mostrato nel terminale del nodo dopo l'invio (installazione e `proxpulse-agent test`). */
-export function describeReport(server, r) {
+export function describeReport(server, r, { enrolled = false } = {}) {
   const lines = [`✓ Collegato a ProxPulse: nodo "${r.node}" → "${fullName(server)}"`];
+  if (enrolled) lines.push(`  Server registrato automaticamente nella sede "${server.site || server.name}"`);
   if (r.product) {
     const count = (p) => (Array.isArray(r.api?.[p]?.data) ? r.api[p].data.length : 0);
     const n = encodeURIComponent(r.node);

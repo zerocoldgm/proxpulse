@@ -84,3 +84,44 @@ test('comando usato sul server sbagliato: dati rifiutati invece di mescolarli', 
   // primo invio su un server nuovo: nessun confronto possibile
   assert.equal(reports.reportConflict('nuovo', report('x', 'pbs')), null);
 });
+
+test('mdadm: i dischi software ereditano modello, seriale e temperatura dai dischi fisici Proxmox', async () => {
+  const { servers, reports, poller } = testServices();
+  const s = servers.createServer({ mode: 'agent', type: 'pve', site: 'Roma', name: 'MD' });
+  const raw = [
+    '===PP:meta===',
+    'agent_version=8',
+    'hostname=pve-md',
+    'product=pve',
+    '===PP:api /version===',
+    '{"version":"8.3.2"}',
+    '===PP:api /nodes===',
+    '[{"node":"pve-md","status":"online"}]',
+    '===PP:api /nodes/pve-md/disks/list===',
+    JSON.stringify([
+      {
+        devpath: '/dev/sda',
+        vendor: 'Samsung',
+        model: '870 EVO',
+        serial: 'SER-MD-1',
+        size: 500 * 1024 ** 3,
+        type: 'ssd',
+        health: 'PASSED',
+        wearout: 91,
+      },
+    ]),
+    '===PP:disk_smart===',
+    JSON.stringify([{ dev: '/dev/sda', temp: 34, reallocated: 0 }]),
+    '===PP:mdstat===',
+    'md0 : active raid1 sda1[0]\n      488253440 blocks super 1.2 [1/1] [U]',
+  ].join('\n');
+  reports.storeReport(s.id, parseAgentReport(raw));
+  const snap = await poller.pollOne(s.id);
+  assert.equal(snap.disks[0].temp, 34);
+  const mdDrive = snap.hwraid[0].drives[0];
+  assert.equal(mdDrive.slot, 'sda1');
+  assert.equal(mdDrive.serial, 'SER-MD-1');
+  assert.equal(mdDrive.model, 'Samsung 870 EVO');
+  assert.equal(mdDrive.tempC, 34);
+  assert.equal(mdDrive.wearout, 91);
+});

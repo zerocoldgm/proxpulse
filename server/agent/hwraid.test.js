@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseHwRaid } from './hwraid.js';
+import { parseHwRaid, parseTempC } from './hwraid.js';
 import { splitSections } from './sections.js';
 import { parseAgentReport } from './report.js';
 import * as fx from '../fixtures/hwraid.js';
@@ -66,6 +66,68 @@ test('ssacli: disco guasto e array in Interim Recovery Mode', () => {
   assert.equal(r.arrays[0].health, 'critical');
   assert.equal(r.drives.find((d) => d.slot === '1I:1:2').health, 'critical');
   assert.equal(r.drives.find((d) => d.slot === '2I:1:5').health, 'warning');
+});
+
+test('ssacli detail: estrae modello, seriale, firmware, temperatura e usura SSD', () => {
+  const r = parseReport(
+    fx.report({
+      host: 'pbs',
+      sections: { ssacli_status: fx.ssacliStatus, ssacli_detail: fx.ssacliDetail },
+    }),
+  );
+  assert.equal(r.controllers[0].model, 'Smart Array P440ar');
+  assert.equal(r.controllers[0].serial, 'PDNLH0BRH8A0WH');
+  assert.equal(r.controllers[0].firmware, '7.00');
+  assert.equal(r.arrays[0].level, 'RAID 1');
+  assert.equal(r.arrays[0].health, 'ok');
+  assert.equal(r.drives.length, 2);
+  const d1 = r.drives.find((d) => d.slot === '1I:1:1');
+  assert.equal(d1.serial, 'K4G0A1B2C3D4');
+  assert.match(d1.model, /MO0400JFFCF/);
+  assert.equal(d1.tempC, 33);
+  assert.equal(d1.temperature, '33°C');
+  assert.equal(d1.wearout, 94);
+
+  const warn = parseReport(
+    fx.report({
+      host: 'pbs',
+      sections: { ssacli_detail: fx.ssacliDetailWarn },
+    }),
+  );
+  assert.equal(warn.arrays[0].level, 'RAID 10');
+  assert.equal(warn.arrays[0].health, 'critical');
+  const hot = warn.drives.find((d) => d.slot === '1I:1:1');
+  assert.equal(hot.tempC, 67);
+  assert.equal(hot.wearout, 14);
+  assert.equal(hot.serial, 'HPE-SSD-001');
+  assert.equal(warn.drives.find((d) => d.slot === '1I:1:2').health, 'critical');
+});
+
+test('parseTempC e sezione disk_smart nei report agent', () => {
+  assert.equal(parseTempC(' 29C (84.20 F)'), 29);
+  assert.equal(parseTempC('41 C'), 41);
+  assert.equal(parseTempC('250C'), null);
+  assert.equal(parseTempC('n/a'), null);
+
+  const parsed = parseAgentReport(
+    [
+      '===PP:meta===',
+      'agent_version=8',
+      'hostname=pve01',
+      'product=pve',
+      '===PP:disk_smart===',
+      JSON.stringify([
+        { dev: '/dev/sda', temp: 58, reallocated: 3, pending: 1, uncorrectable: 0 },
+        { dev: '/dev/nvme0n1', temp: 42, mediaErrors: 2 },
+        { dev: '../malevolo', temp: 30 },
+        { dev: '/dev/sdb', temp: 999, reallocated: -5 },
+      ]),
+    ].join('\n'),
+  );
+  assert.deepEqual(parsed.smart['/dev/sda'], { temp: 58, reallocated: 3, pending: 1, uncorrectable: 0 });
+  assert.deepEqual(parsed.smart['/dev/nvme0n1'], { temp: 42, mediaErrors: 2 });
+  assert.equal(parsed.smart['../malevolo'], undefined);
+  assert.equal(parsed.smart['/dev/sdb'], undefined);
 });
 
 test('arcconf: logical device degradato e disco guasto', () => {

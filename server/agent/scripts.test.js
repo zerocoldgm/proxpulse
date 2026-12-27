@@ -436,3 +436,65 @@ test('la chiave di firma arriva anche sugli altri nodi del cluster e resta dopo 
     'la configurazione resta quella di prima',
   );
 });
+
+test('agent a impatto ridotto: unit systemd con limiti, nessun log storcli residuo e cache lenta', async () => {
+  cluster(['pve1']);
+  const storcliLog = `${base}/storcli-calls.log`;
+  fs.writeFileSync(
+    `${base}/bin/storcli64`,
+    `#!/usr/bin/env bash\necho "$*" >> "${storcliLog}"\ntouch MegaSAS.log\necho '{"Controllers":[{"Command Status":{"Status":"Failure","Description":"No Controller found"}}]}'\n`,
+    { mode: 0o755 },
+  );
+  const run = await onNode('pve1', `${scripts}/install.sh`, ['--url', url, '--token', token]);
+  assert.equal(run.code, 0, run.output);
+
+  const unit = read('pve1', 'etc/systemd/system/proxpulse-agent.service');
+  assert.match(unit, /IOSchedulingClass=idle/);
+  assert.match(unit, /CPUQuota=15%/);
+  assert.match(unit, /MemoryMax=128M/);
+
+  // storcli viene chiamato con nolog e MegaSAS.log viene comunque ripulito
+  const calls1 = fs.readFileSync(storcliLog, 'utf8').trim().split('\n');
+  assert.ok(calls1.every((line) => line.includes('nolog')));
+  assert.equal(fs.existsSync(`${base}/pve1/var/lib/proxpulse-agent/MegaSAS.log`), false);
+
+  // un'esecuzione normale entro la finestra di cache non interroga di nuovo storcli
+  const run2 = await onNode('pve1', agentOf('pve1'), []);
+  assert.equal(run2.code, 0, run2.output);
+  const calls2 = fs.readFileSync(storcliLog, 'utf8').trim().split('\n');
+  assert.equal(calls2.length, calls1.length);
+
+  // "proxpulse-agent test" forza invece la rilettura fresca
+  const run3 = await onNode('pve1', agentOf('pve1'), ['test']);
+  assert.equal(run3.code, 0, run3.output);
+  const calls3 = fs.readFileSync(storcliLog, 'utf8').trim().split('\n');
+  assert.ok(calls3.length > calls2.length);
+  fs.rmSync(`${base}/bin/storcli64`, { force: true });
+});
+
+test('comando unico di sede (--site-token): registra il cluster e distribuisce il token definitivo', async () => {
+  cluster(['pve1', 'pve2']);
+  const enrolled = services.enrollment.issue('Firenze', { profile: 'essential', ttlHours: 24 });
+  const run = await onNode('pve1', `${scripts}/install.sh`, [
+    '--url',
+    url,
+    '--site-token',
+    enrolled.token,
+    '--all-nodes',
+  ]);
+  assert.equal(run.code, 0, run.output);
+  assert.match(run.output, /registrato automaticamente nella sede "Firenze"/);
+  assert.match(run.output, /anche sugli altri nodi del cluster: pve2/);
+
+  // entrambi i nodi hanno ora il token definitivo ppa_... e non più il token temporaneo pps_...
+  const conf1 = read('pve1', 'etc/proxpulse-agent.conf');
+  const conf2 = read('pve2', 'etc/proxpulse-agent.conf');
+  assert.match(conf1, /PROXPULSE_TOKEN="ppa_[a-f0-9]{40}"/);
+  assert.ok(!conf1.includes('PROXPULSE_SITE_TOKEN'));
+  assert.equal(conf2, conf1);
+
+  // revocando il token di sede entrambi i nodi continuano a inviare normalmente
+  services.enrollment.revoke('Firenze');
+  assert.equal((await onNode('pve1', agentOf('pve1'), [])).code, 0);
+  assert.equal((await onNode('pve2', agentOf('pve2'), [])).code, 0);
+});

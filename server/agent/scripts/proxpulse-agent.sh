@@ -7,17 +7,20 @@
 #  - RAID hardware (Dell PERC, Broadcom/LSI MegaRAID, HPE Smart Array, Adaptec) e mdadm
 #
 # Esegue SOLO letture: nessuna modifica a VM, storage, controller o dischi.
+# Raccolta a due velocità per tenere il carico minimo:
+#  - ogni minuto: stato online/nodi, ZFS, mdadm, risorse, storage e task
+#  - ogni 10 minuti (in cache locale, forzato con "test"): dischi SMART, temperature e controller RAID hardware
 # Da ProxPulse accetta soltanto, e solo se attivato all'installazione, una nuova versione di questo
 # script firmata con la chiave salvata sul nodo (vedi self_update).
 #
 # Uso:  proxpulse-agent            invia un report (lo fa il timer systemd ogni minuto)
-#       proxpulse-agent test       invia un report e mostra cosa è stato rilevato
+#       proxpulse-agent test       invia un report fresco (senza cache) e mostra cosa è stato rilevato
 #       proxpulse-agent update     aggiorna l'agent all'ultima versione, su tutti i nodi del cluster
 #       proxpulse-agent uninstall  rimuove l'agent
 set -uo pipefail
 umask 077   # report, cache e file temporanei leggibili solo da root
 
-AGENT_VERSION=7
+AGENT_VERSION=8
 ROOT="${PROXPULSE_ROOT:-}"   # cartella usata al posto di / : serve solo alle prove automatiche
 BIN="$ROOT/usr/local/bin/proxpulse-agent"
 CONF="$ROOT/etc/proxpulse-agent.conf"
@@ -44,6 +47,12 @@ esac
 # shellcheck disable=SC1090
 . "$CONF"
 
+SLOW_CACHE_SEC="${PROXPULSE_SLOW_CACHE:-600}"
+BACKUP_CACHE_SEC="${PROXPULSE_BACKUP_CACHE:-1800}"
+CMD_TIMEOUT="${PROXPULSE_TIMEOUT:-45}"
+AUTH_TOKEN="${PROXPULSE_TOKEN:-${PROXPULSE_SITE_TOKEN:-}}"
+[ -n "$AUTH_TOKEN" ] || { echo "Token mancante in $CONF: reinstalla l'agent dal pannello ProxPulse." >&2; exit 1; }
+
 # Aggiornamento: scarica da ProxPulse l'installazione e la esegue con l'indirizzo e il token già
 # salvati qui, su tutti i nodi del cluster. Parte solo a mano, da root su questo nodo: l'agent non
 # esegue mai nulla su richiesta del server.
@@ -57,13 +66,33 @@ if [ "$UPDATE" = 1 ]; then
   exec bash "$WORKDIR/install.sh" --all-nodes
 fi
 
-mkdir -p "$WORKDIR" && cd "$WORKDIR" || exit 1   # storcli/perccli scrivono il loro log nella cartella corrente
+mkdir -p "$WORKDIR" && cd "$WORKDIR" || exit 1   # storcli/perccli possono scrivere log nella cartella corrente
+
+# Evita esecuzioni sovrapposte sugli stessi controller RAID o file di cache (timer vs "test" manuale)
+if command -v flock >/dev/null; then
+  exec 9>"$WORKDIR/agent.lock"
+  if [ "$VERBOSE" = 1 ]; then
+    flock -w 30 9 || { echo "Un altro invio dell'agent è già in corso: riprova tra qualche secondo." >&2; exit 1; }
+  else
+    flock -n 9 || exit 0
+  fi
+fi
+
 OUT=$(mktemp)
-trap 'rm -f "$OUT" "$OUT.gz" "$OUT.hdr"' EXIT
+CLUSTER_STATUS_TMP=""
+STORAGE_TMP=""
+cleanup() {
+  rm -f "$OUT" "$OUT.gz" "$OUT.hdr"
+  [ -n "$CLUSTER_STATUS_TMP" ] && rm -f "$CLUSTER_STATUS_TMP"
+  [ -n "$STORAGE_TMP" ] && rm -f "$STORAGE_TMP"
+  # rimuove eventuali log prodotti da storcli/perccli anche su versioni che ignorano "nolog"
+  rm -f "$WORKDIR/MegaSAS.log" "$WORKDIR/CmdTool.log" "$WORKDIR/storcli.log" "$WORKDIR/perccli.log"
+}
+trap cleanup EXIT
 
 log() { if [ "$VERBOSE" = 1 ]; then echo "$@"; fi; }
 section() { printf '===PP:%s===\n' "$1" >> "$OUT"; }
-run() { local name=$1; shift; section "$name"; timeout 120 "$@" >> "$OUT" 2>&1; echo >> "$OUT"; }
+run() { local name=$1; shift; section "$name"; timeout "$CMD_TIMEOUT" "$@" >> "$OUT" 2>&1; echo >> "$OUT"; }
 find_tool() {
   local t p
   for t in "$@"; do
@@ -76,16 +105,47 @@ find_tool() {
   return 1
 }
 
+cache_file() { printf '%s/cache-%s' "$WORKDIR" "$(printf '%s' "$1" | tr -c 'A-Za-z0-9._-' '_')"; }
+
+# Sezione riletta al massimo ogni MAXAGE secondi (sempre riletta con "test" o se manca la cache).
+# Un comando che termina con errore o stato non-zero viene comunque inviato subito ma non salvato in cache.
+cached() {
+  local name=$1 maxage=$2 file age tmp
+  shift 2
+  file=$(cache_file "$name")
+  age=$(( $(date +%s) - $(stat -c %Y "$file" 2>/dev/null || echo 0) ))
+  section "$name"
+  if [ -s "$file" ] && [ "$age" -lt "$maxage" ] && [ "$VERBOSE" = 0 ]; then
+    cat "$file" >> "$OUT"
+  else
+    tmp="$file.tmp.$$"
+    if "$@" > "$tmp" 2>&1; then
+      mv "$tmp" "$file" && cat "$file" >> "$OUT"
+    else
+      cat "$tmp" >> "$OUT"; rm -f "$tmp"
+    fi
+  fi
+  echo >> "$OUT"
+}
+
+run_cached() {
+  local name=$1 maxage=$2
+  shift 2
+  cached "$name" "$maxage" timeout "$CMD_TIMEOUT" "$@"
+}
+
 PRODUCT=""
 if command -v pvesh >/dev/null; then PRODUCT=pve
 elif command -v proxmox-backup-debug >/dev/null; then PRODUCT=pbs
 fi
 
-# Nome del nodo secondo Proxmox (può differire dall'hostname): voce "local" di /cluster/status
+# Nome del nodo secondo Proxmox (può differire dall'hostname): voce "local" di /cluster/status.
+# Lo stesso output viene riutilizzato sotto per evitare una seconda chiamata a pvesh ogni minuto.
 NODE=""
 if [ "$PRODUCT" = pve ]; then
-  NODE=$(pvesh get /cluster/status --output-format json 2>/dev/null |
-    perl -MJSON::PP -0ne 'for (@{ decode_json($_) }) { print $_->{name} if $_->{type} eq "node" && $_->{local} }' 2>/dev/null)
+  CLUSTER_STATUS_TMP=$(mktemp)
+  timeout "$CMD_TIMEOUT" pvesh get /cluster/status --output-format json > "$CLUSTER_STATUS_TMP" 2>&1 || true
+  NODE=$(perl -MJSON::PP -0ne 'for (@{ decode_json($_) }) { print $_->{name} if $_->{type} eq "node" && $_->{local} }' < "$CLUSTER_STATUS_TMP" 2>/dev/null)
 fi
 [ -n "$NODE" ] || NODE=$(hostname -s 2>/dev/null || hostname)
 
@@ -108,86 +168,158 @@ api() {
   else run "api $p" proxmox-backup-debug api get "$p" --output-format json "$@"
   fi
 }
+api_cached() {
+  local p=$1 maxage=$2; shift 2
+  if [ "$PRODUCT" = pve ]; then run_cached "api $p" "$maxage" pvesh get "$p" --output-format json "$@"
+  else run_cached "api $p" "$maxage" proxmox-backup-debug api get "$p" --output-format json "$@"
+  fi
+}
 zpools() { command -v zpool >/dev/null && zpool list -H -o name 2>/dev/null; }
 
-# Sezione riletta al massimo ogni MAXAGE secondi: l'elenco dei backup cambia di rado e leggerlo
-# ogni minuto peserebbe sugli storage (es. un PBS remoto). Con "test" viene sempre riletta.
-cached() {
-  local name=$1 maxage=$2 file age
-  shift 2
-  file="$WORKDIR/cache-$(printf '%s' "$name" | tr -c 'A-Za-z0-9._-' '_')"
-  age=$(( $(date +%s) - $(stat -c %Y "$file" 2>/dev/null || echo 0) ))
-  section "$name"
-  if [ -s "$file" ] && [ "$age" -lt "$maxage" ] && [ "$VERBOSE" = 0 ]; then
-    cat "$file" >> "$OUT"
-  elif "$@" > "$file.tmp" 2>&1; then
-    mv "$file.tmp" "$file" && cat "$file" >> "$OUT"
-  else
-    cat "$file.tmp" >> "$OUT"; rm -f "$file.tmp"   # errore: inviato com'è, non salvato
-  fi
-  echo >> "$OUT"
-}
 # Stampa il campo $1 degli elementi di un array JSON che soddisfano la condizione perl $2
 json_names() { perl -MJSON::PP -0ne "print \"\$_->{$1}\n\" for grep { $2 } @{ decode_json(\$_) }" 2>/dev/null; }
 
-# Storage del nodo che contengono backup (attivi)
-backup_storages() {
-  pvesh get "/nodes/$NODE/storage" --content backup --enabled 1 --output-format json 2>/dev/null |
-    json_names storage '$_->{active}'
-}
 # Per ogni VM/CT solo il backup più recente: bastano vmid e data
 latest_backups() {
-  timeout 120 pvesh get "/nodes/$NODE/storage/$1/content" --content backup --output-format json |
+  timeout 60 pvesh get "/nodes/$NODE/storage/$1/content" --content backup --output-format json |
     perl -MJSON::PP -0ne 'my %l; for (@{ decode_json($_) }) { my $v = $_->{vmid}; next unless defined $v && $_->{ctime};
       $l{$v} = $_->{ctime} if ($l{$v} // 0) < $_->{ctime} }
       print encode_json([map { { vmid => $_ + 0, ctime => $l{$_} } } sort keys %l])'
 }
 
+# Temperature e contatori SMART pre-guasto sui dischi reali (saltando i dischi virtuali di RAID hardware
+# e senza mai svegliare dischi in standby grazie a "-n standby"). Sempre eseguito in cache lenta.
+collect_disk_smart() {
+  local disks_cache=$1 dev devs
+  command -v smartctl >/dev/null || { echo '[]'; return 0; }
+  [ -s "$disks_cache" ] || { echo '[]'; return 0; }
+  devs=$(perl -MJSON::PP -0ne '
+    my $arr = eval { decode_json($_) };
+    exit 0 unless ref($arr) eq "ARRAY";
+    my %seen; my $n = 0;
+    for my $d (@$arr) {
+      my $p = $d->{devpath} || ($d->{name} ? "/dev/$d->{name}" : "");
+      my $h = uc($d->{health} // $d->{status} // "");
+      next if !$p || $h eq "UNKNOWN" || $seen{$p}++;
+      next unless $p =~ m{^/dev/(?:sd[a-z]+|nvme[0-9]+n[0-9]+)$};
+      print "$p\n";
+      last if ++$n >= 32;
+    }
+  ' < "$disks_cache" 2>/dev/null)
+  [ -n "$devs" ] || { echo '[]'; return 0; }
+  local lines="" item
+  while IFS= read -r dev; do
+    [ -b "$dev" ] || continue
+    item=$(timeout 10 smartctl -n standby -A -j "$dev" 2>/dev/null | DEV="$dev" perl -MJSON::PP -0ne '
+      my $d = eval { decode_json($_) };
+      exit 0 unless ref($d) eq "HASH";
+      my %r = (dev => $ENV{DEV});
+      if (ref($d->{temperature}) eq "HASH" && defined $d->{temperature}{current}) {
+        $r{temp} = int($d->{temperature}{current});
+      }
+      if (ref($d->{ata_smart_attributes}) eq "HASH" && ref($d->{ata_smart_attributes}{table}) eq "ARRAY") {
+        for my $a (@{$d->{ata_smart_attributes}{table}}) {
+          my $id = $a->{id} // 0;
+          my $raw = $a->{raw}{string} // $a->{raw}{value} // next;
+          my ($v) = ($raw =~ /^(\d+)/);
+          next unless defined $v;
+          $r{reallocated} = $v + 0 if $id == 5;
+          $r{pending} = $v + 0 if $id == 197;
+          $r{uncorrectable} = $v + 0 if $id == 198;
+        }
+      }
+      if (ref($d->{nvme_smart_health_information_log}) eq "HASH") {
+        my $n = $d->{nvme_smart_health_information_log};
+        $r{mediaErrors} = $n->{media_errors} + 0 if defined $n->{media_errors};
+        $r{temp} = int($n->{temperature}) if !defined $r{temp} && defined $n->{temperature};
+      }
+      if (defined $d->{scsi_grown_defect_list}) {
+        $r{reallocated} = $d->{scsi_grown_defect_list} + 0;
+      }
+      print encode_json(\%r), "\n" if keys(%r) > 1;
+    ' 2>/dev/null)
+    [ -n "$item" ] && lines="${lines}${lines:+,}${item}"
+  done <<< "$devs"
+  printf '[%s]\n' "$lines"
+}
+
 if [ "$PRODUCT" = pve ]; then
   log "• Agent versione $AGENT_VERSION su Proxmox VE, nodo $NODE"
-  for p in /version /cluster/status /nodes /cluster/resources /cluster/tasks \
-           "/nodes/$NODE/disks/list" "/nodes/$NODE/disks/zfs" "/nodes/$NODE/storage"; do
+  api_cached /version "$SLOW_CACHE_SEC"
+  section "api /cluster/status"
+  cat "$CLUSTER_STATUS_TMP" >> "$OUT"
+  echo >> "$OUT"
+  for p in /nodes /cluster/resources /cluster/tasks "/nodes/$NODE/disks/zfs"; do
     api "$p"
   done
+  STORAGE_TMP=$(mktemp)
+  timeout "$CMD_TIMEOUT" pvesh get "/nodes/$NODE/storage" --output-format json > "$STORAGE_TMP" 2>&1 || true
+  section "api /nodes/$NODE/storage"
+  cat "$STORAGE_TMP" >> "$OUT"
+  echo >> "$OUT"
   [ -e /etc/pve/ceph.conf ] && api /cluster/ceph/status
   for pool in $(zpools); do api "/nodes/$NODE/disks/zfs/$pool"; done
-  api /cluster/backup-info/not-backed-up
-  for st in $(backup_storages); do cached "api /nodes/$NODE/storage/$st/content" 1800 latest_backups "$st"; done
+  api_cached "/nodes/$NODE/disks/list" "$SLOW_CACHE_SEC"
+  cached disk_smart "$SLOW_CACHE_SEC" collect_disk_smart "$(cache_file "api /nodes/$NODE/disks/list")"
+  api_cached /cluster/backup-info/not-backed-up "$SLOW_CACHE_SEC"
+  for st in $(json_names storage '$_->{active} && (!defined $_->{enabled} || $_->{enabled}) && (($_->{content} // "") =~ /(?:^|,)backup(?:,|$)/)' < "$STORAGE_TMP"); do
+    cached "api /nodes/$NODE/storage/$st/content" "$BACKUP_CACHE_SEC" latest_backups "$st"
+  done
 elif [ "$PRODUCT" = pbs ]; then
   log "• Agent versione $AGENT_VERSION su Proxmox Backup Server, nodo $NODE"
-  for p in /version /nodes/localhost/status /nodes/localhost/disks/list /nodes/localhost/disks/zfs /status/datastore-usage; do
+  api_cached /version "$SLOW_CACHE_SEC"
+  for p in /nodes/localhost/status /nodes/localhost/disks/zfs; do
     api "$p"
   done
+  STORAGE_TMP=$(mktemp)
+  timeout "$CMD_TIMEOUT" proxmox-backup-debug api get /status/datastore-usage --output-format json > "$STORAGE_TMP" 2>&1 || true
+  section "api /status/datastore-usage"
+  cat "$STORAGE_TMP" >> "$OUT"
+  echo >> "$OUT"
   api /nodes/localhost/tasks --errors true --limit 50
   for pool in $(zpools); do api "/nodes/localhost/disks/zfs/$pool"; done
-  for store in $(proxmox-backup-debug api get /admin/datastore --output-format json 2>/dev/null | json_names store 1); do
-    cached "api /admin/datastore/$store/groups" 600 \
-      timeout 120 proxmox-backup-debug api get "/admin/datastore/$store/groups" --output-format json
-  done
+  api_cached /nodes/localhost/disks/list "$SLOW_CACHE_SEC"
+  cached disk_smart "$SLOW_CACHE_SEC" collect_disk_smart "$(cache_file "api /nodes/localhost/disks/list")"
+  PBS_STORES=$(json_names store 1 < "$STORAGE_TMP")
+  if [ -z "$PBS_STORES" ]; then
+    PBS_STORES=$(timeout "$CMD_TIMEOUT" proxmox-backup-debug api get /admin/datastore --output-format json 2>/dev/null | json_names store 1)
+  fi
+  while IFS= read -r store; do
+    [ -n "$store" ] || continue
+    cached "api /admin/datastore/$store/groups" "$SLOW_CACHE_SEC" \
+      timeout 60 proxmox-backup-debug api get "/admin/datastore/$store/groups" --output-format json
+  done <<< "$PBS_STORES"
 else
   log "• Agent versione $AGENT_VERSION, Proxmox non rilevato: invio solo lo stato RAID"
 fi
 
-# ---------------- RAID hardware e mdadm ----------------
+# ---------------- RAID hardware (in cache lenta) e mdadm (leggero, ogni minuto) ----------------
+collect_lspci() { lspci -nn 2>/dev/null | grep -Ei 'raid|serial attached scsi|smart array' || true; }
 if command -v lspci >/dev/null; then
-  section lspci
-  lspci -nn 2>/dev/null | grep -Ei 'raid|serial attached scsi|smart array' >> "$OUT"
+  cached lspci 3600 collect_lspci
 fi
 TOOLS=""
 if STORCLI=$(find_tool storcli64 storcli perccli64 perccli /opt/MegaRAID/storcli/storcli64 /opt/MegaRAID/perccli/perccli64 /opt/MegaRAID/storcli/storcli /opt/lsi/storcli/storcli64); then
   TOOLS="$TOOLS $(basename "$STORCLI")"; log "• Trovato $STORCLI"
-  run storcli_ctrl "$STORCLI" /call show all J
-  run storcli_pd "$STORCLI" /call/eall/sall show all J
+  run_cached storcli_ctrl "$SLOW_CACHE_SEC" "$STORCLI" /call show all J nolog
+  run_cached storcli_pd "$SLOW_CACHE_SEC" "$STORCLI" /call/eall/sall show all J nolog
 fi
 if SSACLI=$(find_tool ssacli hpssacli /opt/smartstorageadmin/ssacli/bin/ssacli); then
   TOOLS="$TOOLS $(basename "$SSACLI")"; log "• Trovato $SSACLI"
-  run ssacli_status "$SSACLI" ctrl all show status
-  run ssacli_config "$SSACLI" ctrl all show config
+  run_cached ssacli_status "$SLOW_CACHE_SEC" "$SSACLI" ctrl all show status
+  run_cached ssacli_detail "$SLOW_CACHE_SEC" "$SSACLI" ctrl all show config detail
 fi
 if ARCCONF=$(find_tool arcconf /usr/Arcconf/arcconf /usr/StorMan/arcconf); then
   TOOLS="$TOOLS $(basename "$ARCCONF")"; log "• Trovato $ARCCONF"
-  n=$("$ARCCONF" LIST 2>/dev/null | awk -F: '/Controllers found/ {gsub(/[^0-9]/,"",$2); print $2}')
-  for i in $(seq 1 "${n:-0}"); do run "arcconf_$i" "$ARCCONF" GETCONFIG "$i" AL; done
+  arc_list_cache=$(cache_file arcconf_list)
+  arc_age=$(( $(date +%s) - $(stat -c %Y "$arc_list_cache" 2>/dev/null || echo 0) ))
+  if [ -s "$arc_list_cache" ] && [ "$arc_age" -lt "$SLOW_CACHE_SEC" ] && [ "$VERBOSE" = 0 ]; then
+    n=$(<"$arc_list_cache")
+  else
+    n=$(timeout "$CMD_TIMEOUT" "$ARCCONF" LIST 2>/dev/null | awk -F: '/Controllers found/ {gsub(/[^0-9]/,"",$2); print $2}')
+    [ -n "$n" ] && printf '%s\n' "$n" > "$arc_list_cache"
+  fi
+  for i in $(seq 1 "${n:-0}"); do run_cached "arcconf_$i" "$SLOW_CACHE_SEC" "$ARCCONF" GETCONFIG "$i" AL; done
 fi
 if [ -r /proc/mdstat ] && grep -q '^md' /proc/mdstat; then
   log "• Trovato RAID software mdadm"
@@ -209,20 +341,39 @@ fi
 # Valore di un'intestazione nella risposta di ProxPulse (maiuscole e minuscole non contano).
 header() { tr -d '\r' < "$OUT.hdr" | sed -n "s/^$1: *//Ip" | tail -n1; }
 
-# send URL INSECURE: invia il report; imposta CODE, BODY, MOVE_TO (nuovo indirizzo indicato dal server)
-# e UPDATE_TO (versione che il pannello propone di installare).
+# send URL INSECURE: invia il report; imposta CODE, BODY, ASSIGNED_TOKEN (registrazione sede),
+# MOVE_TO (nuovo indirizzo indicato dal server) e UPDATE_TO (versione proposta dal pannello).
 # Il token passa a curl dallo standard input (-K -), non dalla riga di comando: non compare in "ps".
 send() {
   local opts=(-sS --max-time 60 -X POST -K - "${BODY_OPTS[@]}" -D "$OUT.hdr" -w '\n%{http_code}')
   [ "$2" = 1 ] && opts+=(-k)
   : > "$OUT.hdr"
   local resp
-  resp=$(printf 'header = "Authorization: Bearer %s"\n' "$PROXPULSE_TOKEN" |
+  resp=$(printf 'header = "Authorization: Bearer %s"\n' "$AUTH_TOKEN" |
     curl "${opts[@]}" "$1/api/agent/report" 2>&1)
   CODE=$(printf '%s' "$resp" | tail -n1)
   BODY=$(printf '%s' "$resp" | sed '$d')
+  ASSIGNED_TOKEN=$(header X-ProxPulse-Token)
   MOVE_TO=$(header X-ProxPulse-Move-To)
   UPDATE_TO=$(header X-ProxPulse-Update)
+}
+
+# Primo invio con il token di registrazione della sede (--site-token): ProxPulse assegna a questo
+# server il suo token definitivo (ppa_...) e l'agent lo salva al posto del token di sede.
+# Non sovrascrive mai un token definitivo già salvato.
+save_enrolled_token() {
+  local tok=$1 tmp
+  if [ -n "${PROXPULSE_TOKEN:-}" ] || [ -z "${PROXPULSE_SITE_TOKEN:-}" ]; then return 0; fi
+  [[ "$tok" =~ ^ppa_[a-f0-9]{40}$ ]] || return 0
+  tmp=$(mktemp "$CONF.XXXX") || return 0
+  {
+    grep -v -E '^PROXPULSE_(TOKEN|SITE_TOKEN)=' "$CONF" || true
+    printf 'PROXPULSE_TOKEN="%s"\n' "$tok"
+  } > "$tmp" && chmod 600 "$tmp" && mv "$tmp" "$CONF"
+  PROXPULSE_TOKEN="$tok"
+  PROXPULSE_SITE_TOKEN=""
+  AUTH_TOKEN="$tok"
+  log "• Token definitivo del server salvato in $CONF"
 }
 
 # ProxPulse è stato spostato su un nuovo indirizzo: l'agent lo prova e, se il nuovo server
@@ -283,6 +434,7 @@ OFFERED=$UPDATE_TO
 case "$CODE" in
   200)
     log "$BODY"
+    [ -n "$ASSIGNED_TOKEN" ] && save_enrolled_token "$ASSIGNED_TOKEN"
     if [ -n "${PROXPULSE_UPDATE_KEY:-}" ]; then log "• Aggiornamento dal pannello: attivo, solo versioni firmate con la chiave di questo nodo"
     else log "• Aggiornamento dal pannello: non attivo su questo nodo"; fi
     [ -n "$MOVE_TO" ] && move_to "$MOVE_TO"

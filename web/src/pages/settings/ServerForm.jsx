@@ -7,6 +7,7 @@ import { Field } from '../../components/ui.jsx';
 const EMPTY = {
   mode: 'agent',
   type: 'pve',
+  profile: 'full',
   site: '',
   name: '',
   host: '',
@@ -83,8 +84,15 @@ export function ServerForm({ initial, sites, onClose, onSaved }) {
     try {
       const body =
         f.mode === 'agent'
-          ? { mode: 'agent', site: f.site, name: f.name, type: f.type, enabled: f.enabled }
-          : { ...f, port: Number(f.port) };
+          ? {
+              mode: 'agent',
+              site: f.site,
+              name: f.name,
+              type: f.type,
+              profile: f.profile || 'full',
+              enabled: f.enabled,
+            }
+          : { ...f, profile: f.profile || 'full', port: Number(f.port) };
       if (editing) {
         if (!body.tokenSecret) delete body.tokenSecret;
         await api.put(`/servers/${initial.id}`, body);
@@ -179,6 +187,29 @@ export function ServerForm({ initial, sites, onClose, onSaved }) {
           maxLength={80}
           required
         />
+      </Field>
+      <Field label="Controlli attivi" hint="Scegli cosa genera avvisi su questo server">
+        <div className="grid grid-cols-2 gap-2">
+          {[
+            ['full', 'Completo', 'Online, dischi, RAID, storage e backup VM/CT'],
+            ['essential', 'Essenziale', 'Solo online, nodi, dischi SMART/temp e RAID'],
+          ].map(([key, title, desc]) => (
+            <button
+              key={key}
+              type="button"
+              onClick={() => setF({ ...f, profile: key })}
+              aria-pressed={(f.profile || 'full') === key}
+              className={`rounded-xl border px-3 py-2 text-left transition ${
+                (f.profile || 'full') === key
+                  ? 'border-accent/60 bg-accent/10'
+                  : 'border-line hover:border-faint'
+              }`}
+            >
+              <span className="block text-xs font-medium text-fg">{title}</span>
+              <span className="mt-0.5 block text-[11px] leading-snug text-muted">{desc}</span>
+            </button>
+          ))}
+        </div>
       </Field>
       {f.mode === 'agent' ? (
         <div className="rounded-xl border border-line bg-bg/40 px-4 py-3 text-xs leading-relaxed text-muted">

@@ -1,4 +1,4 @@
-import { diskProblems, poolStatus } from '../../shared/health.js';
+import { diskProblems, hwDriveStatus, poolStatus } from '../../shared/health.js';
 
 /**
  * Totali per la panoramica: server, nodi, dischi (Proxmox + RAID hardware), RAID (ZFS + hardware), guest.
@@ -8,7 +8,7 @@ export function summarize(snaps, thresholds) {
   const s = {
     servers: { total: snaps.length, online: 0, offline: 0, warning: 0, critical: 0 },
     nodes: { total: 0, online: 0 },
-    disks: { total: 0, ok: 0, failed: 0, unknown: 0, worn: 0 },
+    disks: { total: 0, ok: 0, failed: 0, unknown: 0, worn: 0, warn: 0 },
     pools: { total: 0, ok: 0, degraded: 0 },
     raid: { total: 0, ok: 0, problems: 0, hw: 0 },
     guests: { vmRunning: 0, vmTotal: 0, ctRunning: 0, ctTotal: 0 },
@@ -25,8 +25,12 @@ export function summarize(snaps, thresholds) {
     for (const d of x.disks) {
       s.disks.total++;
       const problems = diskProblems(d, thresholds);
-      if (problems.some((p) => p.kind === 'failed')) s.disks.failed++;
-      else if (d.health === 'PASSED') s.disks.ok++;
+      if (problems.some((p) => p.severity === 'critical')) s.disks.failed++;
+      else if (problems.length) {
+        s.disks.warn++;
+        if (d.health === 'PASSED') s.disks.ok++;
+        else s.disks.unknown++;
+      } else if (d.health === 'PASSED') s.disks.ok++;
       else s.disks.unknown++;
       if (problems.some((p) => p.kind === 'worn')) s.disks.worn++;
     }
@@ -38,8 +42,12 @@ export function summarize(snaps, thresholds) {
     for (const h of x.hwraid || []) {
       for (const d of h.drives) {
         s.disks.total++;
-        if (d.health === 'critical') s.disks.failed++;
-        else s.disks.ok++;
+        const st = hwDriveStatus(d, thresholds);
+        if (st === 'critical') s.disks.failed++;
+        else if (st === 'warning') {
+          s.disks.warn++;
+          s.disks.ok++;
+        } else s.disks.ok++;
       }
       for (const a of h.arrays) {
         s.raid.hw++;

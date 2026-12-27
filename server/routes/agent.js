@@ -1,8 +1,8 @@
 import express, { Router } from 'express';
-import path from 'node:path';
 import { parseAgentReport } from '../agent/report.js';
 import { SCRIPTS_DIR } from '../agent/scripts.js';
 import { describeReport } from '../agent/describe.js';
+import { EnrollmentError } from '../core/enrollment.js';
 import { clientKey, createFailureLimiter, createThrottle } from '../security/rate-limit.js';
 import { log } from '../lib/log.js';
 import { AGENT_MOVE_KEY } from '../core/settings.js';
@@ -18,7 +18,7 @@ export function agentScriptRoutes({ agentUpdates }) {
   for (const name of ['install.sh', 'proxpulse-agent.sh']) {
     r.get(`/agent/${name}`, (_req, res) => {
       res.type('text/x-shellscript; charset=utf-8').setHeader('Cache-Control', 'no-store');
-      res.sendFile(path.join(SCRIPTS_DIR, name));
+      res.sendFile(name, { root: SCRIPTS_DIR });
     });
   }
   r.get('/agent/proxpulse-agent.sh.sig', (_req, res) => {
@@ -31,15 +31,24 @@ export function agentScriptRoutes({ agentUpdates }) {
 }
 
 /**
- * Endpoint su cui gli agent inviano i report. Autenticato con il token dell'agent (uno per server),
- * controllato prima di leggere il corpo della richiesta: chi non ha un token non fa lavorare il server.
- * Ogni nodo può inviare al massimo un report ogni 5 secondi.
+ * Endpoint su cui gli agent inviano i report. Autenticato con il token del server (`ppa_...`)
+ * oppure, al primo collegamento con il comando unico di sede, con il token della sede (`pps_...`).
+ * Controllato prima di leggere il corpo della richiesta: chi non ha un token valido non fa lavorare
+ * il server. Ogni nodo può inviare al massimo un report ogni 5 secondi.
  *
  * Token errati ripetuti dallo stesso IP vengono rifiutati senza altri controlli per 30 minuti.
  * Un token valido passa sempre: gli altri server della stessa sede (stesso IP pubblico) non
  * restano fuori perché uno di loro usa un token vecchio.
  */
-export function agentReportRoutes({ servers, reports, settings, agentUpdates, onReport, throttleMs = 5000 }) {
+export function agentReportRoutes({
+  servers,
+  enrollment,
+  reports,
+  settings,
+  agentUpdates,
+  onReport,
+  throttleMs = 5000,
+}) {
   const r = Router();
   const badTokens = createFailureLimiter({ max: 10, windowMs: 15 * MINUTE, blockMs: 30 * MINUTE });
   const throttle = createThrottle(throttleMs);
@@ -52,6 +61,11 @@ export function agentReportRoutes({ servers, reports, settings, agentUpdates, on
       req.agentServer = server;
       return next();
     }
+    const siteEnroll = enrollment?.findByToken(token);
+    if (siteEnroll) {
+      req.siteEnrollment = siteEnroll;
+      return next();
+    }
     const key = clientKey(req.ip);
     if (badTokens.blockedFor(key))
       return res.status(429).send('Troppi tentativi con token errati: riprova più tardi.\n');
@@ -59,18 +73,36 @@ export function agentReportRoutes({ servers, reports, settings, agentUpdates, on
     log.security('agent_token_rejected', req.ip);
     res
       .status(401)
-      .send('Token non valido o rigenerato: copia di nuovo il comando dal pannello ProxPulse.\n');
+      .send('Token non valido, scaduto o rigenerato: copia di nuovo il comando dal pannello ProxPulse.\n');
   }
 
   r.post('/agent/report', authenticate, express.text({ type: () => true, limit: '8mb' }), (req, res) => {
-    const server = req.agentServer;
     if (typeof req.body !== 'string' || !req.body.startsWith('===PP:meta===')) {
       return res.status(400).send('Report non valido.\n');
     }
 
     const report = parseAgentReport(req.body);
-    if (!throttle.allow(`${server.id}|${report.node}`))
+    let server = req.agentServer;
+    let enrolled = false;
+
+    if (req.siteEnrollment) {
+      if (!throttle.allow(`enroll|${req.siteEnrollment.site}|${report.node}`))
+        return res.status(429).send('Report troppo frequenti.\n');
+      try {
+        const result = enrollment.enroll(req.siteEnrollment, report);
+        server = result.server;
+        enrolled = result.created;
+        res.set('X-ProxPulse-Token', result.token);
+        log.info(
+          `[agent] nodo "${report.node}" ${enrolled ? 'registrato come nuovo server' : 'associato a'} "${server.name}" (sede "${req.siteEnrollment.site}")`,
+        );
+      } catch (err) {
+        const msg = err instanceof EnrollmentError ? err.message : 'Registrazione non riuscita.';
+        return res.status(409).send(`✗ ${msg}\n`);
+      }
+    } else if (!throttle.allow(`${server.id}|${report.node}`)) {
       return res.status(429).send('Report troppo frequenti.\n');
+    }
 
     const conflict = reports.reportConflict(server.id, report);
     if (conflict) {
@@ -89,7 +121,7 @@ export function agentReportRoutes({ servers, reports, settings, agentUpdates, on
     // aggiornamento chiesto dal pannello: il nodo lo installa solo se la firma è quella della sua chiave
     const update = agentUpdates.offer(server.id, report);
     if (update) res.set('X-ProxPulse-Update', String(update));
-    res.send(describeReport(server, entry));
+    res.send(describeReport(server, entry, { enrolled }));
   });
   return r;
 }

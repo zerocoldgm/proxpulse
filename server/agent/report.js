@@ -1,10 +1,10 @@
 import { splitSections, parseKeyValues } from './sections.js';
 import { parseHwRaid } from './hwraid.js';
-import { text } from '../lib/clean.js';
+import { list, num, text } from '../lib/clean.js';
 import { parsePublicKey } from '../security/sshsig.js';
 
 /** Versione dell'agent distribuita da questo ProxPulse: se un nodo ne usa una precedente, suggeriamo l'aggiornamento. */
-export const AGENT_VERSION = 7;
+export const AGENT_VERSION = 8;
 /** Prima versione che sa aggiornarsi da sola sul nodo, con `proxpulse-agent update`. */
 export const SELF_UPDATE_SINCE = 6;
 /** @param {number} version versione dell'agent che ha inviato un report */
@@ -38,9 +38,41 @@ function parseApiSection(txt) {
   return { error: text(trimmed.split('\n')[0]) || 'errore sconosciuto' };
 }
 
+/** Interpreta la sezione opzionale `disk_smart` (temperature e contatori SMART pre-guasto per disco). */
+function parseDiskSmart(txt) {
+  if (!txt) return {};
+  const parsed = parseApiSection(txt);
+  const out = Object.create(null);
+  for (const item of list(parsed.data, 64)) {
+    const dev = text(item.dev, 64);
+    if (!/^\/dev\/[A-Za-z0-9._/-]+$/.test(dev)) continue;
+    const temp = num(item.temp);
+    const reallocated = num(item.reallocated);
+    const pending = num(item.pending);
+    const uncorrectable = num(item.uncorrectable);
+    const mediaErrors = num(item.mediaErrors);
+    const entry = {};
+    if (temp !== null && temp >= -10 && temp <= 130) entry.temp = Math.round(temp);
+    if (reallocated !== null && reallocated >= 0) entry.reallocated = Math.trunc(reallocated);
+    if (pending !== null && pending >= 0) entry.pending = Math.trunc(pending);
+    if (uncorrectable !== null && uncorrectable >= 0) entry.uncorrectable = Math.trunc(uncorrectable);
+    if (mediaErrors !== null && mediaErrors >= 0) entry.mediaErrors = Math.trunc(mediaErrors);
+    if (Object.keys(entry).length) out[dev] = entry;
+  }
+  return out;
+}
+
+/** Nome del cluster PVE estratto da `/cluster/status`, se presente. */
+function extractClusterName(api) {
+  const status = api?.['/cluster/status']?.data;
+  if (!Array.isArray(status)) return '';
+  const cluster = status.find((x) => x && x.type === 'cluster' && typeof x.name === 'string');
+  return cluster ? text(cluster.name, 60) : '';
+}
+
 /** Converte il testo inviato dall'agent nella struttura usata da ProxPulse. */
-export function parseAgentReport(text) {
-  const sections = splitSections(text);
+export function parseAgentReport(rawText) {
+  const sections = splitSections(rawText);
   const meta = parseKeyValues(sections.get('meta'));
   const api = Object.create(null); // chiavi esterne: nessun prototipo da inquinare
   for (const [key, txt] of sections) {
@@ -51,11 +83,13 @@ export function parseAgentReport(text) {
     node: (meta.get('hostname') || '').replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 63) || 'sconosciuto',
     agentVersion: Math.min(Math.trunc(Number(meta.get('agent_version'))) || 1, 9999),
     product,
+    clusterName: product === 'pve' ? extractClusterName(api) : '',
     system: meta.get('pve') || meta.get('pbs') || '',
     // chiave con cui il nodo accetta aggiornamenti dal pannello ('' = solo aggiornamento manuale)
     updateKey: parsePublicKey(meta.get('update_key')) || '',
     updateError: UPDATE_ERRORS.includes(meta.get('update_error')) ? meta.get('update_error') : '',
     api: product ? api : null,
+    smart: parseDiskSmart(sections.get('disk_smart')),
     hw: parseHwRaid(sections),
   };
 }

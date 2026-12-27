@@ -133,11 +133,15 @@ export default function Dashboard() {
           sub={
             summary.disks.failed
               ? `su ${summary.disks.total} dischi totali`
-              : summary.disks.worn
-                ? `${summary.disks.worn} SSD usurati`
-                : 'SMART OK'
+              : summary.disks.warn
+                ? plural(summary.disks.warn, 'disco con avvisi', 'dischi con avvisi')
+                : summary.disks.worn
+                  ? `${summary.disks.worn} SSD usurati`
+                  : 'SMART OK'
           }
-          status={summary.disks.failed ? 'critical' : summary.disks.worn ? 'warning' : 'ok'}
+          status={
+            summary.disks.failed ? 'critical' : summary.disks.warn || summary.disks.worn ? 'warning' : 'ok'
+          }
           to="/disks"
         />
         <Stat

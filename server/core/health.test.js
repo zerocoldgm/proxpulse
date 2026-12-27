@@ -118,3 +118,64 @@ test('nodo offline e storage pieno', () => {
   assert.equal(r.status, 'critical');
   assert.equal(r.issues.length, 2);
 });
+
+test('temperatura disco, errori SMART pre-guasto e resilvering ZFS', () => {
+  const s = base();
+  s.disks.push({
+    node: 'pve1',
+    devpath: '/dev/sda',
+    model: 'Exos',
+    serial: 'S9',
+    health: 'PASSED',
+    wearout: null,
+    temp: 66,
+    reallocated: 5,
+    pending: 1,
+  });
+  s.pools.push({
+    node: 'pve1',
+    name: 'rpool',
+    health: 'ONLINE',
+    size: 100,
+    alloc: 10,
+    errors: 'No known data errors',
+    scan: 'resilver in progress since Sun Dec 27 20:00:00 2026',
+    devices: [],
+  });
+  const r = evaluate(s);
+  assert.equal(r.status, 'critical');
+  assert.ok(r.issues.some((i) => /Temperatura disco critica \(66°C\)/.test(i.message)));
+  assert.ok(
+    r.issues.some((i) => /Errori SMART pre-guasto.*5 settori riallocati.*1 settori pendenti/.test(i.message)),
+  );
+  assert.ok(r.issues.some((i) => /resilver.*in corso/i.test(i.message)));
+});
+
+test('profilo essenziale: controlla online, dischi e RAID ma ignora avvisi di backup e previsioni', () => {
+  const s = {
+    ...base(),
+    profile: 'essential',
+    backups: {
+      complete: true,
+      guests: [{ vmid: '101', name: 'web', type: 'VM', node: 'pve1', inJob: false, last: null }],
+    },
+    failedTasks: [
+      { node: 'pve1', type: 'vzdump', id: '101', status: 'error', starttime: Date.now() / 1000 - 60 },
+    ],
+    forecasts: [
+      {
+        key: 'st|pve1|local',
+        label: 'Storage local',
+        name: 'local',
+        node: 'pve1',
+        daysToFull: 5,
+        alert: true,
+      },
+    ],
+  };
+  assert.deepEqual(evaluate(s), { status: 'ok', issues: [] });
+
+  // ma un disco guasto o RAID degradato continua a scattare subito
+  s.disks.push({ node: 'pve1', devpath: '/dev/sdb', health: 'FAILED', wearout: null });
+  assert.equal(evaluate(s).status, 'critical');
+});

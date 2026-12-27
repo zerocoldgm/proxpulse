@@ -16,6 +16,21 @@ import { deviceStatus, diskStatus, nonZero, poolStatus } from '../../../shared/h
 
 const TYPE_LABEL = { nvme: 'NVMe', ssd: 'SSD', hdd: 'HDD', usb: 'USB', unknown: '—' };
 
+function smartCounters(d) {
+  const out = [];
+  if (d.reallocated > 0) out.push(`riallocati: ${d.reallocated}`);
+  if (d.pending > 0) out.push(`pendenti: ${d.pending}`);
+  if (d.uncorrectable > 0) out.push(`non corr.: ${d.uncorrectable}`);
+  if (d.mediaErrors > 0) out.push(`media: ${d.mediaErrors}`);
+  return out.join(' · ');
+}
+
+function tempTone(temp, thresholds) {
+  if (temp >= (thresholds?.diskTempCrit ?? 65)) return 'text-crit font-semibold';
+  if (temp >= (thresholds?.diskTempWarn ?? 55)) return 'text-warn font-semibold';
+  return 'text-muted';
+}
+
 /** @param {{ disks: any[], thresholds: any, showServer?: boolean }} props */
 export function DiskTable({ disks, thresholds, showServer }) {
   if (!disks.length)
@@ -33,6 +48,7 @@ export function DiskTable({ disks, thresholds, showServer }) {
             <th className="px-3 py-2.5 font-medium">Tipo</th>
             <th className="px-3 py-2.5 text-right font-medium">Capacità</th>
             <th className="px-3 py-2.5 font-medium">SMART</th>
+            <th className="px-3 py-2.5 text-right font-medium">Temp.</th>
             <th className="px-3 py-2.5 font-medium">Usura</th>
             <th className="px-5 py-2.5 font-medium">Utilizzo</th>
           </tr>
@@ -41,6 +57,7 @@ export function DiskTable({ disks, thresholds, showServer }) {
           {disks.map((d, i) => {
             const st = diskStatus(d, thresholds);
             const worn = d.wearout !== null ? 100 - d.wearout : null;
+            const smartNotes = smartCounters(d);
             return (
               <tr
                 key={`${d.serverId || ''}${d.node}${d.devpath}${i}`}
@@ -73,6 +90,14 @@ export function DiskTable({ disks, thresholds, showServer }) {
                     <StatusBadge status="ok" label="OK" />
                   ) : (
                     <StatusBadge status="pending" label={d.rawHealth || 'N/D'} />
+                  )}
+                  {smartNotes && <div className="mt-1 text-[11px] text-warn">{smartNotes}</div>}
+                </td>
+                <td className="px-3 py-2.5 text-right tabular-nums text-xs">
+                  {typeof d.temp === 'number' ? (
+                    <span className={tempTone(d.temp, thresholds)}>{d.temp}°C</span>
+                  ) : (
+                    <span className="text-faint">—</span>
                   )}
                 </td>
                 <td className="px-3 py-2.5">

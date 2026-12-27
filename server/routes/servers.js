@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { validateServer } from '../core/servers.js';
+import { EnrollmentError } from '../core/enrollment.js';
 import { AGENT_VERSION, isOutdated } from '../agent/report.js';
 
 const notFound = (res) => res.status(404).json({ error: 'Server non trovato' });
@@ -23,6 +24,7 @@ const agentNodes = (reports, id) =>
 export function serverRoutes({
   config,
   servers,
+  enrollment,
   poller,
   reports,
   maintenance,
@@ -89,8 +91,38 @@ export function serverRoutes({
     const moved = renameSite(req.body?.from, req.body?.to);
     if (moved === null) return res.status(400).json({ error: 'Nome della sede obbligatorio' });
     if (!moved) return res.status(404).json({ error: 'Sede non trovata' });
+    enrollment.renameSite(req.body?.from, req.body?.to);
     for (const s of listServers()) if (s.enabled !== false) recheck(s.id);
     res.json({ moved });
+  });
+
+  /** Token di registrazione attivi per sede (senza segreti). */
+  r.get('/sites/enrollments', (_req, res) => {
+    res.json({ enrollments: enrollment.list(), updateKey: agentUpdates.key() });
+  });
+
+  /** Crea, aggiorna o rigenera il comando unico di registrazione per una sede. */
+  r.post('/sites/enrollment', (req, res) => {
+    try {
+      const data = enrollment.issue(req.body?.site, {
+        ttlHours: req.body?.ttlHours === undefined ? 24 : req.body.ttlHours,
+        profile: req.body?.profile,
+        regenerate: Boolean(req.body?.regenerate),
+      });
+      res.json({ ...data, updateKey: agentUpdates.key() });
+    } catch (err) {
+      if (err instanceof EnrollmentError) return res.status(400).json({ error: err.message });
+      throw err;
+    }
+  });
+
+  /** Disattiva il comando di registrazione di una sede (i server già collegati restano attivi). */
+  r.delete('/sites/enrollment', (req, res) => {
+    const site = req.body?.site ?? req.query?.site;
+    if (typeof site !== 'string' || !site.trim())
+      return res.status(400).json({ error: 'Nome della sede obbligatorio' });
+    enrollment.revoke(site);
+    res.json({ ok: true });
   });
 
   r.post('/servers/:id/refresh', async (req, res) => {

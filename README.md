@@ -5,9 +5,11 @@ Monitoraggio centralizzato di **Proxmox VE** e **Proxmox Backup Server** install
 - 🏢 **Server raggruppati per sede**: in ogni sede più Proxmox VE (cluster o singoli) e più Backup Server
 - 🟢 **Server e nodi attivi/inattivi**: se un server smette di inviare dati (spento o internet della sede assente) lo vedi subito
 - 🚨 **Riepilogo delle sole sedi con problemi** in panoramica: per ognuna lo stato e i problemi principali, dal più grave; la griglia dei server si può filtrare su "Con problemi"
-- 💽 **Salute dei dischi**: stato SMART (PASSED / FAILED) di ogni disco, modello, seriale, usura di SSD/NVMe
-- 🧱 **RAID ZFS**: stato di ogni pool (ONLINE / DEGRADED / FAULTED) e di **ogni singolo disco**, con errori read/write/checksum. Se un disco si rompe vedi esattamente quale (nome e seriale)
-- 🎛️ **RAID hardware e mdadm**: Dell PERC, Broadcom/LSI MegaRAID, HPE Smart Array, Adaptec/Microchip, RAID software Linux. Stato di controller, batteria/cache, array (Ottimale / Degradato / In ricostruzione) e di ogni disco con slot e seriale
+- 💽 **Salute dei dischi**: stato SMART (PASSED / FAILED) di ogni disco, modello, seriale, temperatura, contatori SMART pre-guasto e usura di SSD/NVMe
+- 🧱 **RAID ZFS**: stato di ogni pool (ONLINE / DEGRADED / FAULTED / resilvering) e di **ogni singolo disco**, con errori read/write/checksum. Se un disco si rompe vedi esattamente quale (nome e seriale)
+- 🎛️ **RAID hardware e mdadm**: Dell PERC, Broadcom/LSI MegaRAID, HPE Smart Array (con modello, seriale, temperatura e usura SSD), Adaptec/Microchip, RAID software Linux (collegato ai dati SMART dei dischi fisici). Stato di controller, batteria/cache, array (Ottimale / Degradato / In ricostruzione) e di ogni disco con slot e seriale
+- ⚡ **Agent a bassissimo impatto**: raccolta a due velocità (stato online, ZFS e mdadm ogni minuto; SMART e controller RAID in cache locale ogni 10 minuti), priorità CPU/I/O minime (`IOSchedulingClass=idle`, `CPUQuota=15%`, `MemoryMax=128M`), protezione contro sovrapposizioni (`flock`) e nessun log residuo su disco
+- 🧭 **Comando unico per sede & profilo Essenziale**: un solo comando copia-incolla per collegare tutti i Proxmox VE (singoli o cluster) e PBS di una sede, con opzione di monitoraggio *Essenziale* (solo online, dischi e RAID) oppure *Completo*
 - 📦 Storage e datastore PBS con soglie di riempimento, VM/CT attivi, Ceph, quorum del cluster
 - ⚠️ Backup, verify, sync e GC falliti nelle ultime 24 ore
 - 🗂️ **Backup mancanti delle VM/CT**: VM senza backup da più di 48 ore, VM non incluse in nessun job di backup, datastore PBS che non ricevono più backup
@@ -112,6 +114,17 @@ Proxmox VE, un Proxmox VE singolo oppure un Proxmox Backup Server, e ha il suo c
 | Un cluster Proxmox VE (più nodi) | **un server**: il comando, lanciato su un nodo, installa l'agent su tutto il cluster |
 | Più Proxmox VE separati (non in cluster) | **un server per ognuno** |
 | Uno o più Proxmox Backup Server | **un server per ognuno** |
+
+### Metodo rapido: un solo comando per tutta la sede (consigliato)
+
+Se in una sede hai più server Proxmox VE e/o Backup Server, non devi creare un comando per ciascuno:
+
+1. In ProxPulse: **Sedi e server → Collega una sede** (oppure **Comando sede** su una sede esistente).
+2. Scegli la **sede**, il profilo di monitoraggio (**Essenziale**: solo online, dischi e RAID, oppure **Completo**) e la durata del comando (es. 24 ore), poi copia il comando generato (`--site-token pps_...`).
+3. Incolla **lo stesso identico comando** nella shell di ogni Proxmox VE (in un cluster basta un solo nodo) e di ogni Proxmox Backup Server della sede.
+4. Al primo invio ProxPulse riconosce automaticamente tipo (PVE/PBS), cluster e hostname, crea il server nella sede e salva sul nodo il suo token individuale definitivo (`ppa_...`). Quando hai finito puoi disattivare il comando di sede: i server già collegati continuano a funzionare.
+
+### Metodo manuale (un server alla volta)
 
 1. In ProxPulse: **Sedi e server → Aggiungi server**. Scrivi la **sede** (es. "Milano": se esiste già la trovi
    nei suggerimenti, altrimenti viene creata) e il **nome del server** (es. "Cluster produzione", "Backup"),
