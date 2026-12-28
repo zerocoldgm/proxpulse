@@ -179,20 +179,25 @@ test('un server che non esiste più mostra una pagina chiara, un indirizzo sbagl
 
 test('accessibilità delle viste Mappa, Bay dischi e tema chiaro', async ({ page }) => {
   await page.goto('/');
-  await page.getByRole('button', { name: 'Mappa', exact: true }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Panoramica' })).toBeVisible();
   expect(await a11yProblems(page), 'mappa panoramica dark').toEqual([]);
+  await page.getByRole('button', { name: 'Schede', exact: true }).click();
+  expect(await a11yProblems(page), 'schede panoramica dark').toEqual([]);
 
   await page.goto('/disks');
+  await expect(page.getByRole('heading', { level: 1, name: 'Dischi e RAID' })).toBeVisible();
+  expect(await a11yProblems(page), 'bay dischi dark').toEqual([]);
   await page.getByRole('button', { name: 'Mappa RAID' }).click();
   expect(await a11yProblems(page), 'mappa RAID dark').toEqual([]);
+  await page.getByRole('button', { name: 'Tabella' }).click();
+  expect(await a11yProblems(page), 'tabella dischi dark').toEqual([]);
 
   await page.getByRole('button', { name: 'Bay dischi' }).click();
-  expect(await a11yProblems(page), 'bay dischi dark').toEqual([]);
-
   await page.getByRole('button', { name: 'Attiva tema chiaro' }).click();
   await expect(page.locator('html')).toHaveClass(/\blight\b/);
   expect(await a11yProblems(page), 'bay dischi light').toEqual([]);
 
   await page.goto('/');
+  await expect(page.getByRole('heading', { level: 1, name: 'Panoramica' })).toBeVisible();
   expect(await a11yProblems(page), 'panoramica light').toEqual([]);
 });

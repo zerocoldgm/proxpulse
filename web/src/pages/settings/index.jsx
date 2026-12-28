@@ -1,33 +1,141 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Plus, Pencil, Server, MapPin, Terminal } from 'lucide-react';
+import { Plus, Pencil, Server, MapPin, Terminal, Trash2, X } from 'lucide-react';
 import AgentModal from '../../components/AgentModal.jsx';
 import SiteEnrollModal from '../../components/SiteEnrollModal.jsx';
 import { ActionResult, useAction } from '../../components/feedback.jsx';
+import { useDialog } from '../../components/useDialog.js';
 import { api } from '../../api.js';
 import { useData } from '../../data.jsx';
 import { Loading, useApi } from '../../useApi.jsx';
-import { Card, CardHeader, PageHeader, Panel, Empty } from '../../components/ui.jsx';
+import { Card, CardHeader, Field, PageHeader, Panel, Empty, StatusBadge } from '../../components/ui.jsx';
 import { groupBySite, siteNames } from '../../sites.js';
 import { ServerForm } from './ServerForm.jsx';
 import { ServerTable } from './ServerTable.jsx';
 
 /** @typedef {import('../../../../shared/types.js').Server} Server */
 
+/** Finestra di dialogo pulita in stile Deep Obsidian per rinominare una sede (senza prompt del browser). */
+function RenameSiteModal({ site, busy, onClose, onSave }) {
+  const [name, setName] = useState(site);
+  const titleId = useId();
+  const ref = useDialog(onClose);
+
+  const submit = (e) => {
+    e.preventDefault();
+    const clean = name.trim();
+    if (!clean || clean === site) {
+      onClose();
+      return;
+    }
+    onSave(clean);
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 grid place-items-center p-4">
+      <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={onClose} />
+      <form
+        ref={ref}
+        onSubmit={submit}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        tabIndex={-1}
+        className="relative w-full max-w-md rounded-2xl border border-line bg-surface p-6 shadow-2xl outline-none"
+      >
+        <div className="mb-4 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <span className="grid h-9 w-9 place-items-center rounded-xl bg-accent/15 text-accent-text">
+              <MapPin className="h-4 w-4" />
+            </span>
+            <div>
+              <h2 id={titleId} className="text-base font-semibold">
+                Rinomina sede
+              </h2>
+              <p className="text-xs text-muted">Sede attuale: {site}</p>
+            </div>
+          </div>
+          <button type="button" onClick={onClose} className="btn-ghost px-2" aria-label="Chiudi">
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+        <Field
+          label="Nuovo nome della sede"
+          hint="Se scrivi il nome di un'altra sede esistente, i server delle due sedi vengono uniti."
+        >
+          <input
+            className="input"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            maxLength={60}
+            required
+          />
+        </Field>
+        <div className="mt-5 flex justify-end gap-2">
+          <button type="button" className="btn-ghost" onClick={onClose}>
+            Annulla
+          </button>
+          <button className="btn-primary" disabled={busy || !name.trim()}>
+            Salva nome
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+/** Finestra di conferma eliminazione server in stile coerente con il pannello. */
+function RemoveServerModal({ server, busy, onClose, onConfirm }) {
+  const titleId = useId();
+  const ref = useDialog(onClose);
+  return (
+    <div className="fixed inset-0 z-50 grid place-items-center p-4">
+      <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={onClose} />
+      <div
+        ref={ref}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        tabIndex={-1}
+        className="relative w-full max-w-md rounded-2xl border border-line bg-surface p-6 shadow-2xl outline-none"
+      >
+        <div className="mb-3 flex items-center gap-3">
+          <span className="grid h-9 w-9 place-items-center rounded-xl bg-crit/15 text-crit">
+            <Trash2 className="h-4 w-4" />
+          </span>
+          <h2 id={titleId} className="text-base font-semibold">
+            Rimuovi server
+          </h2>
+        </div>
+        <p className="text-sm text-muted">
+          Vuoi rimuovere <span className="font-semibold text-fg">{server.name}</span> dal monitoraggio? I dati
+          sul server Proxmox non vengono toccati.
+        </p>
+        <div className="mt-5 flex justify-end gap-2">
+          <button type="button" className="btn-ghost" onClick={onClose}>
+            Annulla
+          </button>
+          <button type="button" className="btn-danger" disabled={busy} onClick={onConfirm}>
+            Elimina server
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function Settings() {
   const { overview, refresh } = useData();
-  // l'elenco segue la panoramica: lo stato degli agent resta aggiornato mentre la pagina è aperta
   const { data: servers, error, reload } = useApi('/servers', { refreshOn: overview });
   const { data: enrollData, reload: reloadEnroll } = useApi('/sites/enrollments', { refreshOn: overview });
   const [params, setParams] = useSearchParams();
-  // null = form chiuso; {} = nuovo server; { site } = nuovo server in quella sede; un server = modifica
   const [editing, setEditing] = useState(/** @type {Partial<Server> | null} */ (null));
   const [agentFor, setAgentFor] = useState(/** @type {Server | null} */ (null));
-  // null = chiuso; '' = nuova sede; 'Milano' = sede scelta
   const [enrollSite, setEnrollSite] = useState(/** @type {string | null} */ (null));
+  const [renamingSite, setRenamingSite] = useState(/** @type {string | null} */ (null));
+  const [removingServer, setRemovingServer] = useState(/** @type {Server | null} */ (null));
   const [busy, result, run] = useAction();
 
-  // "Modifica" dalla pagina di un server apre direttamente il suo form (?edit=id)
   const form = editing ?? servers?.find((s) => s.id === params.get('edit')) ?? null;
   const closeForm = () => {
     setEditing(null);
@@ -42,35 +150,41 @@ export default function Settings() {
 
   const activeEnrollSites = new Set((enrollData?.enrollments || []).map((e) => e.site.toLowerCase()));
 
-  const remove = (s) => {
-    if (!confirm(`Rimuovere "${s.name}" dal monitoraggio?`)) return;
+  const confirmRemove = () => {
+    const target = removingServer;
+    if (!target) return;
+    setRemovingServer(null);
     run(async () => {
-      await api.del(`/servers/${s.id}`);
+      await api.del(`/servers/${target.id}`);
       await changed();
-      return `"${s.name}" rimosso dal monitoraggio.`;
+      return `"${target.name}" rimosso dal monitoraggio.`;
     });
   };
 
-  const rename = (site) => {
-    const to = prompt(
-      `Nuovo nome della sede "${site}" (con il nome di un'altra sede, le due vengono unite):`,
-      site,
-    )?.trim();
-    if (!to || to === site) return;
+  const confirmRename = (to) => {
+    const from = renamingSite;
+    if (!from) return;
+    setRenamingSite(null);
     run(async () => {
-      await api.put('/sites', { from: site, to });
+      await api.put('/sites', { from, to });
       await changed();
-      return `Sede "${site}" rinominata in "${to}".`;
+      return `Sede "${from}" rinominata in "${to}".`;
     });
   };
 
   const saved = async (created) => {
     closeForm();
     await reload();
-    // un server nuovo va subito collegato: mostriamo il comando da incollare sui nodi
     if (created?.mode === 'agent') setAgentFor(created);
     setTimeout(refresh, 1500);
   };
+
+  const grouped = groupBySite(
+    (servers || []).map((s) => ({
+      ...s,
+      status: s.enabled === false ? 'disabled' : snapOf(s.id)?.status || 'pending',
+    })),
+  );
 
   return (
     <>
@@ -78,11 +192,11 @@ export default function Settings() {
         icon={Server}
         iconTone="blue"
         title="Sedi e server"
-        subtitle="Ogni sede raggruppa i suoi server Proxmox VE e Backup Server: puoi collegarli tutti con un solo comando"
+        subtitle="Organizza le tue sedi e collega nuovi server Proxmox VE o Backup Server in pochi secondi"
         right={
           <div className="flex flex-wrap gap-2">
             <button className="btn-primary" onClick={() => setEnrollSite('')}>
-              <Terminal className="h-4 w-4" /> Collega una sede
+              <MapPin className="h-4 w-4" /> Nuova sede
             </button>
             <button className="btn-ghost" onClick={() => setEditing({})}>
               <Plus className="h-4 w-4" /> Aggiungi server
@@ -90,31 +204,38 @@ export default function Settings() {
           </div>
         }
       />
+
       {result && (
         <div className="mb-6">
           <ActionResult result={result} />
         </div>
       )}
+
       {!servers ? (
         <Loading error={error} />
       ) : servers.length ? (
         <div className="space-y-6">
-          {groupBySite(servers).map((g) => (
+          {grouped.map((g) => (
             <Card key={g.name}>
               <CardHeader
                 icon={MapPin}
                 title={g.name}
                 subtitle={
-                  g.unassigned
-                    ? 'Modifica questi server per assegnarli a una sede'
-                    : `${g.servers.length} server${activeEnrollSites.has(g.name.toLowerCase()) ? ' · comando sede attivo' : ''}`
+                  <span className="mt-0.5 flex flex-wrap items-center gap-2">
+                    <StatusBadge status={g.status} />
+                    <span>
+                      {g.unassigned
+                        ? 'Modifica questi server per assegnarli a una sede'
+                        : `${g.servers.length} server${activeEnrollSites.has(g.name.toLowerCase()) ? ' · comando sede attivo' : ''}`}
+                    </span>
+                  </span>
                 }
                 right={
-                  <div className="flex flex-wrap shrink-0 gap-1.5">
+                  <div className="flex shrink-0 flex-wrap gap-1.5">
                     {!g.unassigned && (
                       <>
                         <button
-                          className="btn-ghost px-2.5 py-1.5 text-xs"
+                          className="btn-primary px-3 py-1.5 text-xs"
                           onClick={() => setEnrollSite(g.name)}
                           disabled={busy}
                         >
@@ -122,7 +243,7 @@ export default function Settings() {
                         </button>
                         <button
                           className="btn-ghost px-2.5 py-1.5 text-xs"
-                          onClick={() => rename(g.name)}
+                          onClick={() => setRenamingSite(g.name)}
                           disabled={busy}
                         >
                           <Pencil className="h-3.5 w-3.5" /> Rinomina
@@ -143,19 +264,28 @@ export default function Settings() {
                 snapOf={snapOf}
                 onAgent={setAgentFor}
                 onEdit={setEditing}
-                onRemove={remove}
+                onRemove={setRemovingServer}
               />
             </Card>
           ))}
         </div>
       ) : (
         <Panel>
-          <Empty icon={Server} title="Nessun server collegato">
-            Clicca “Collega una sede” per ottenere un solo comando da incollare su tutti i server Proxmox VE e
+          <Empty icon={Server} title="Nessuna sede configurata">
+            Clicca “Nuova sede” per ottenere un solo comando da incollare su tutti i server Proxmox VE e
             Backup Server della stessa sede, oppure “Aggiungi server” per crearne uno singolo.
+            <div className="mt-5 flex flex-wrap justify-center gap-2.5">
+              <button className="btn-primary" onClick={() => setEnrollSite('')}>
+                <MapPin className="h-4 w-4" /> Nuova sede
+              </button>
+              <button className="btn-ghost" onClick={() => setEditing({})}>
+                <Plus className="h-4 w-4" /> Aggiungi server
+              </button>
+            </div>
           </Empty>
         </Panel>
       )}
+
       {form && (
         <ServerForm initial={form} sites={siteNames(servers || [])} onClose={closeForm} onSaved={saved} />
       )}
@@ -177,6 +307,22 @@ export default function Settings() {
             setEnrollSite(null);
             changed();
           }}
+        />
+      )}
+      {renamingSite && (
+        <RenameSiteModal
+          site={renamingSite}
+          busy={busy}
+          onClose={() => setRenamingSite(null)}
+          onSave={confirmRename}
+        />
+      )}
+      {removingServer && (
+        <RemoveServerModal
+          server={removingServer}
+          busy={busy}
+          onClose={() => setRemovingServer(null)}
+          onConfirm={confirmRemove}
         />
       )}
     </>

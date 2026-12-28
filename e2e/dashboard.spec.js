@@ -46,19 +46,21 @@ test('pagina Dischi e RAID indica la sede di ogni disco', async ({ page }) => {
 });
 
 test('mappe topologiche interattive, bay dischi e cambio tema chiaro/scuro', async ({ page }) => {
-  // Mappa infrastruttura in Panoramica
-  await page.getByRole('button', { name: 'Mappa', exact: true }).click();
+  // Panoramica apre direttamente sulla Mappa topologica interattiva
   await expect(page.getByRole('region', { name: "Topologia dell'infrastruttura" })).toBeVisible();
-  await page.getByRole('button', { name: /Cluster produzione/ }).click();
+  await page.locator('.topo-canvas button', { hasText: 'Cluster produzione' }).first().click();
   await expect(page.getByRole('link', { name: 'Apri server' })).toBeVisible();
 
-  // Mappa RAID e Bay dischi nella pagina Dischi e RAID
+  // Dischi e RAID apre direttamente sulla vista visuale Bay dischi
   await page.getByRole('link', { name: 'Dischi e RAID' }).click();
-  await page.getByRole('button', { name: 'Mappa RAID' }).click();
-  await expect(page.getByRole('region', { name: 'Topologia Storage, RAID e Dischi' })).toBeVisible();
-  await page.getByRole('button', { name: 'Bay dischi' }).click();
   await expect(page.getByRole('complementary', { name: 'Disco selezionato' })).toBeVisible();
   await expect(page.getByText('Drive Bay Frontale').first()).toBeVisible();
+
+  // Passaggio rapido a Mappa RAID e Tabella
+  await page.getByRole('button', { name: 'Mappa RAID' }).click();
+  await expect(page.getByRole('region', { name: 'Topologia Storage, RAID e Dischi' })).toBeVisible();
+  await page.getByRole('button', { name: 'Tabella' }).click();
+  await expect(card(page, 'Pool RAID (ZFS)')).toBeVisible();
 
   // Cambio tema Chiaro / Scuro con salvataggio in html.light / html.dark
   await page.getByRole('button', { name: 'Attiva tema chiaro' }).click();

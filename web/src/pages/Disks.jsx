@@ -4,7 +4,16 @@ import { HwRaidNode, hwNodeStatus } from '../components/hwraid.jsx';
 import { StorageRaidTopology } from '../components/StorageRaidTopology.jsx';
 import { DriveBayView } from '../components/DriveBayView.jsx';
 import { useData } from '../data.jsx';
-import { Card, CardHeader, PageHeader, Panel, Segmented, StatusDot, ViewSwitch } from '../components/ui.jsx';
+import {
+  Card,
+  CardHeader,
+  PageHeader,
+  Panel,
+  RingGauge,
+  Segmented,
+  StatusDot,
+  ViewSwitch,
+} from '../components/ui.jsx';
 import { Loading } from '../useApi.jsx';
 import { DiskTable, PoolCard } from '../components/health.jsx';
 import { diskStatus, hwDriveStatus, poolStatus } from '../../../shared/health.js';
@@ -19,7 +28,8 @@ const FILTERS = [
 
 export default function Disks() {
   const { overview, error } = useData();
-  const [view, setView] = useState('list');
+  // Vista visuale predefinita: Bay dischi stile frontale rack con ispettore Disco selezionato
+  const [view, setView] = useState('bays');
   const [serverFilter, setServerFilter] = useState('all');
   const [filter, setFilter] = useState('all');
   const [q, setQ] = useState('');
@@ -28,13 +38,17 @@ export default function Disks() {
     const disks = [];
     const pools = [];
     const hw = [];
-    for (const s of overview?.servers || []) {
+    const src =
+      serverFilter === 'all'
+        ? overview?.servers || []
+        : (overview?.servers || []).filter((s) => s.id === serverFilter);
+    for (const s of src) {
       for (const h of s.hwraid || []) hw.push({ ...h, serverId: s.id, serverName: fullName(s) });
       for (const d of s.disks || []) disks.push({ ...d, serverId: s.id, serverName: fullName(s) });
       for (const p of s.pools || []) pools.push({ ...p, serverId: s.id, serverName: fullName(s) });
     }
     return { disks, pools, hw };
-  }, [overview]);
+  }, [overview, serverFilter]);
 
   if (!overview) return <Loading error={error} />;
   const t = overview.thresholds;
@@ -57,9 +71,11 @@ export default function Disks() {
   );
   const hwDrives = hw.flatMap((h) => h.drives);
   const hwArrays = hw.flatMap((h) => h.arrays);
+  const totalDisks = disks.length + hwDrives.length;
   const failed =
     disks.filter((d) => diskStatus(d, t) === 'critical').length +
     hwDrives.filter((d) => hwDriveStatus(d, t) === 'critical').length;
+  const totalRaids = pools.length + hwArrays.length;
   const badPools =
     pools.filter((p) => poolStatus(p) !== 'ok').length + hwArrays.filter((a) => a.health !== 'ok').length;
   const hwRank = { critical: 0, warning: 1, ok: 2 };
@@ -67,6 +83,8 @@ export default function Disks() {
 
   const visualServers =
     serverFilter === 'all' ? overview.servers : overview.servers.filter((s) => s.id === serverFilter);
+  const disksPct = totalDisks ? Math.round(((totalDisks - failed) / totalDisks) * 100) : 100;
+  const raidPct = totalRaids ? Math.round(((totalRaids - badPools) / totalRaids) * 100) : 100;
 
   return (
     <>
@@ -74,50 +92,62 @@ export default function Disks() {
         icon={HardDrive}
         iconTone="orange"
         title="Dischi e RAID"
-        subtitle={`${disks.length + hwDrives.length} dischi, ${pools.length} pool ZFS e ${hwArrays.length} array hardware su ${overview.servers.length} server`}
+        subtitle={`${totalDisks} dischi · ${pools.length} pool ZFS · ${hwArrays.length} array hardware`}
         right={
           <ViewSwitch
             label="Modalità Dischi e RAID"
             value={view}
             onChange={setView}
             options={[
-              { id: 'list', label: 'Lista', icon: List },
-              { id: 'map', label: 'Mappa RAID', icon: Network },
               { id: 'bays', label: 'Bay dischi', icon: LayoutGrid },
+              { id: 'map', label: 'Mappa RAID', icon: Network },
+              { id: 'list', label: 'Tabella', icon: List },
             ]}
           />
         }
       />
 
-      <div className="mb-6 grid gap-4 sm:grid-cols-2">
-        <Panel className="flex items-center gap-4 p-5">
-          <StatusDot status={failed ? 'critical' : 'ok'} size="h-3 w-3" />
-          <div>
-            <div className="text-lg font-semibold">
-              {failed
-                ? `${failed} ${failed === 1 ? 'disco richiede' : 'dischi richiedono'} sostituzione`
-                : 'Tutti i dischi sono sani'}
+      {/* Riepilogo visuale salute dischi e RAID */}
+      <div className="mb-5 grid gap-4 sm:grid-cols-2">
+        <Panel
+          className={`flex items-center justify-between gap-4 p-5 ${failed ? 'border-crit/40 bg-gradient-to-r from-crit/10 via-surface to-surface' : ''}`}
+        >
+          <div className="flex min-w-0 items-center gap-4">
+            <StatusDot status={failed ? 'critical' : 'ok'} size="h-3 w-3" />
+            <div className="min-w-0">
+              <div className={`text-base font-semibold ${failed ? 'text-crit' : ''}`}>
+                {failed
+                  ? `${failed} ${failed === 1 ? 'disco richiede' : 'dischi richiedono'} sostituzione`
+                  : 'Tutti i dischi sono sani'}
+              </div>
+              <div className="text-xs text-muted">SMART, temperatura e vita residua SSD/NVMe</div>
             </div>
-            <div className="text-xs text-muted">Basato su SMART, temperatura e livello di usura SSD</div>
           </div>
+          <RingGauge value={disksPct} size={46} stroke={3.5} invert warn={99} crit={85} />
         </Panel>
-        <Panel className="flex items-center gap-4 p-5">
-          <StatusDot status={badPools ? 'critical' : 'ok'} size="h-3 w-3" />
-          <div>
-            <div className="text-lg font-semibold">
-              {badPools
-                ? `${badPools} array RAID con problemi`
-                : pools.length + hwArrays.length
-                  ? 'Tutti gli array RAID sono integri'
-                  : 'Nessun RAID rilevato'}
+        <Panel
+          className={`flex items-center justify-between gap-4 p-5 ${badPools ? 'border-crit/40 bg-gradient-to-r from-crit/10 via-surface to-surface' : ''}`}
+        >
+          <div className="flex min-w-0 items-center gap-4">
+            <StatusDot status={badPools ? 'critical' : 'ok'} size="h-3 w-3" />
+            <div className="min-w-0">
+              <div className={`text-base font-semibold ${badPools ? 'text-crit' : ''}`}>
+                {badPools
+                  ? `${badPools} array RAID con problemi`
+                  : totalRaids
+                    ? 'Tutti gli array RAID sono integri'
+                    : 'Nessun RAID rilevato'}
+              </div>
+              <div className="text-xs text-muted">ZFS (mirror / RAIDZ), controller hardware e mdadm</div>
             </div>
-            <div className="text-xs text-muted">ZFS (mirror / RAIDZ), controller hardware e mdadm</div>
           </div>
+          {totalRaids > 0 && <RingGauge value={raidPct} size={46} stroke={3.5} invert warn={99} crit={85} />}
         </Panel>
       </div>
 
-      {view !== 'list' && overview.servers.length > 1 && (
-        <div className="mb-4 flex flex-wrap items-center gap-1.5" role="group" aria-label="Filtra per server">
+      {/* Filtro rapido per server con LED di stato */}
+      {overview.servers.length > 1 && (
+        <div className="mb-5 flex flex-wrap items-center gap-1.5" role="group" aria-label="Filtra per server">
           <button
             type="button"
             aria-pressed={serverFilter === 'all'}
@@ -152,10 +182,10 @@ export default function Disks() {
         </div>
       )}
 
-      {view === 'map' ? (
-        <StorageRaidTopology servers={visualServers} thresholds={t} />
-      ) : view === 'bays' ? (
+      {view === 'bays' ? (
         <DriveBayView servers={visualServers} thresholds={t} />
+      ) : view === 'map' ? (
+        <StorageRaidTopology servers={visualServers} thresholds={t} />
       ) : (
         <>
           <Card className="mb-6">
@@ -173,58 +203,46 @@ export default function Disks() {
                   serverId={p.serverId}
                 />
               ))}
-              {!pools.length && (
-                <p className="text-sm text-muted">Nessun pool ZFS rilevato sui server collegati.</p>
-              )}
+              {!sortedPools.length && <p className="text-sm text-muted">Nessun pool ZFS rilevato.</p>}
             </div>
           </Card>
 
-          <Card className="mb-6">
-            <CardHeader
-              icon={CircuitBoard}
-              title="RAID hardware e mdadm"
-              subtitle="Dati inviati dall'agent installato sui nodi"
-            />
-            <div className="space-y-4 p-5">
-              {sortedHw.map((h) => (
-                <HwRaidNode
-                  key={h.serverId + h.node}
-                  h={h}
-                  serverName={h.serverName}
-                  serverId={h.serverId}
-                  thresholds={t}
-                />
-              ))}
-              {!hw.length && (
-                <p className="text-sm text-muted">
-                  Nessun agent collegato. Per vedere lo stato di controller RAID hardware (PERC, MegaRAID,
-                  Smart Array, Adaptec) o mdadm, apri un server e clicca “Agent RAID”.
-                </p>
-              )}
-            </div>
-          </Card>
+          {sortedHw.length > 0 && (
+            <Card className="mb-6">
+              <CardHeader
+                icon={CircuitBoard}
+                title="RAID hardware e software (mdadm)"
+                subtitle="Controller rilevati dall'agent sui nodi"
+              />
+              <div className="space-y-5 p-5">
+                {sortedHw.map((h) => (
+                  <HwRaidNode
+                    key={h.serverId + h.node}
+                    h={h}
+                    serverName={h.serverName}
+                    serverId={h.serverId}
+                    thresholds={t}
+                  />
+                ))}
+              </div>
+            </Card>
+          )}
 
           <Card>
             <CardHeader
               icon={HardDrive}
-              title="Dischi visti da Proxmox"
-              subtitle={`${shown.length} di ${disks.length} · SMART, temperatura e usura`}
+              title="Tutti i dischi"
+              subtitle={`${shown.length} di ${disks.length}`}
               right={
-                <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+                <div className="flex flex-wrap items-center gap-2">
                   <input
-                    type="search"
-                    className="input w-full py-1.5 sm:w-56"
-                    placeholder="Cerca modello, seriale, nodo…"
-                    aria-label="Cerca tra i dischi"
+                    className="input w-48 py-1.5 text-xs"
+                    aria-label="Cerca un disco"
+                    placeholder="Cerca modello, seriale, sede…"
                     value={q}
                     onChange={(e) => setQ(e.target.value)}
                   />
-                  <Segmented
-                    label="Dischi da mostrare"
-                    value={filter}
-                    onChange={setFilter}
-                    options={FILTERS}
-                  />
+                  <Segmented label="Stato dei dischi" value={filter} onChange={setFilter} options={FILTERS} />
                 </div>
               }
             />

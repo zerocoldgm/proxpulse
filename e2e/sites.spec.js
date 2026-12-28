@@ -17,13 +17,18 @@ test('nuova sede: aggiunta, comando dell’agent, rinomina ed eliminazione', asy
   await expect(card(page, 'Torino').getByText('PVE magazzino')).toBeVisible();
   await expect(sidebarSites(page).getByRole('group', { name: 'Torino' })).toBeVisible();
 
-  page.once('dialog', (d) => d.accept('Torino Centro'));
   await card(page, 'Torino').getByRole('button', { name: 'Rinomina' }).click();
+  const renameDialog = page.getByRole('dialog', { name: 'Rinomina sede' });
+  await renameDialog.getByLabel('Nuovo nome della sede').fill('Torino Centro');
+  await renameDialog.getByRole('button', { name: 'Salva nome' }).click();
   await expect(card(page, 'Torino Centro').getByText('PVE magazzino')).toBeVisible();
   await expect(sidebarSites(page).getByRole('group', { name: 'Torino Centro' })).toBeVisible();
 
-  page.once('dialog', (d) => d.accept());
-  await card(page, 'Torino Centro').getByRole('button', { name: 'Elimina' }).click();
+  await card(page, 'Torino Centro')
+    .getByRole('button', { name: /Elimina/ })
+    .click();
+  const removeDialog = page.getByRole('dialog', { name: 'Rimuovi server' });
+  await removeDialog.getByRole('button', { name: 'Elimina server' }).click();
   await expect(card(page, 'Torino Centro')).toHaveCount(0);
   await expect(sidebarSites(page).getByRole('group', { name: 'Torino Centro' })).toHaveCount(0);
 });
@@ -39,7 +44,7 @@ test('"+ Server" in una sede apre il form con la sede già scelta', async ({ pag
 
 test('comando unico di sede: genera --site-token e permette di disattivarlo', async ({ page }) => {
   await page.goto('/settings');
-  await page.getByRole('main').getByRole('button', { name: 'Collega una sede' }).click();
+  await page.getByRole('main').getByRole('button', { name: 'Nuova sede' }).click();
 
   const dialog = page.getByRole('dialog', { name: 'Collega i server di una sede' });
   await dialog.getByLabel('Sede').fill('Bologna');
@@ -53,4 +58,14 @@ test('comando unico di sede: genera --site-token e permette di disattivarlo', as
     'Comando di registrazione disattivato per "Bologna"',
   );
   await dialog.getByRole('button', { name: 'Fatto' }).click();
+});
+
+test('pulsante rapido "+ Aggiungi" in alto apre il wizard guidato sede/server', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('banner').getByRole('button', { name: 'Aggiungi' }).click();
+  const choose = page.getByRole('dialog', { name: 'Aggiungi a ProxPulse' });
+  await expect(choose.getByRole('button', { name: /Nuova sede/ })).toBeVisible();
+  await expect(choose.getByRole('button', { name: /Singolo server/ })).toBeVisible();
+  await choose.getByRole('button', { name: /Nuova sede/ }).click();
+  await expect(page.getByRole('dialog', { name: 'Collega i server di una sede' })).toBeVisible();
 });

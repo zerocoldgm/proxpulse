@@ -25,7 +25,6 @@ import {
   Panel,
   StatusBadge,
   TypeBadge,
-  tone,
   MaintenanceBadge,
   ViewSwitch,
   useTitle,
@@ -80,7 +79,11 @@ export default function ServerDetail() {
       <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
         <div className="flex items-start gap-4">
           <span
-            className={`grid h-12 w-12 place-items-center rounded-2xl border border-line bg-surface-2 ${tone(status).text}`}
+            className={`grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-gradient-to-br text-white ${
+              server.type === 'pbs'
+                ? 'from-[#06b6d4] to-[#0284c7] shadow-[0_8px_20px_-6px_rgb(6_182_212/0.5)]'
+                : 'from-[#f97316] to-[#ea580c] shadow-[0_8px_20px_-6px_rgb(249_115_22/0.5)]'
+            }`}
           >
             {server.type === 'pbs' ? <Archive className="h-6 w-6" /> : <Network className="h-6 w-6" />}
           </span>
@@ -187,8 +190,8 @@ export default function ServerDetail() {
               onChange={setView}
               options={[
                 { id: 'list', label: 'Dettagli', icon: List },
-                { id: 'map', label: 'Mappa RAID', icon: Network },
                 { id: 'bays', label: 'Bay dischi', icon: LayoutGrid },
+                { id: 'map', label: 'Mappa RAID', icon: Network },
               ]}
             />
           </div>

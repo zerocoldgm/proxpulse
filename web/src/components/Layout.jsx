@@ -19,8 +19,12 @@ import {
   Moon,
   PanelLeftClose,
   PanelLeftOpen,
+  Plus,
+  ChevronDown,
+  SlidersHorizontal,
 } from 'lucide-react';
 import Logo from './Logo.jsx';
+import QuickAddModal from './QuickAddModal.jsx';
 import { ErrorBoundary } from './ErrorBoundary.jsx';
 import { StatusDot, TypeBadge } from './ui.jsx';
 import { useDialog } from './useDialog.js';
@@ -30,6 +34,7 @@ import { ago, until, STATUS_LABEL } from '../format.js';
 import { groupBySite } from '../sites.js';
 
 const COLLAPSE_KEY = 'pp_sidebar_collapsed';
+const SYSTEM_PATHS = ['/agents', '/notifications', '/backup', '/security'];
 
 /**
  * @param {{ to: string, icon: import('react').ElementType, label: string, badge?: number, end?: boolean, collapsed?: boolean }} props
@@ -70,16 +75,6 @@ function NavItem({ to, icon: Icon, label, badge, end, collapsed }) {
         )
       ) : null}
     </NavLink>
-  );
-}
-
-/** Intestazione di gruppo nella barra laterale (nascosta quando compressa). */
-function SectionLabel({ label, collapsed }) {
-  if (collapsed) return <div className="my-2 border-t border-line/70" aria-hidden="true" />;
-  return (
-    <div className="mt-4 mb-1.5 px-3 text-[10px] font-semibold uppercase tracking-[0.12em] text-faint">
-      {label}
-    </div>
   );
 }
 
@@ -125,10 +120,12 @@ export default function Layout({ onLogout, demo }) {
   const { overview, error, loading, refresh } = useData();
   const { theme, toggle: toggleTheme } = useTheme();
   const loc = useLocation();
-  // il menu mobile resta aperto solo sulla pagina in cui è stato aperto
   const [openOn, setOpenOn] = useState(/** @type {string | null} */ (null));
   const open = openOn === loc.pathname;
   const setOpen = (/** @type {boolean} */ v) => setOpenOn(v ? loc.pathname : null);
+  const [quickAdd, setQuickAdd] = useState(/** @type {'choose' | 'site' | 'server' | null} */ (null));
+  const inSystemRoute = SYSTEM_PATHS.some((p) => loc.pathname.startsWith(p));
+  const [systemOpen, setSystemOpen] = useState(inSystemRoute);
   const [collapsed, setCollapsed] = useState(() => {
     try {
       return localStorage.getItem(COLLAPSE_KEY) === '1';
@@ -144,8 +141,10 @@ export default function Layout({ onLogout, demo }) {
     }
   }, [collapsed]);
 
+  const showSystem = systemOpen || inSystemRoute;
   const alerts = overview?.issues?.filter((i) => i.severity !== 'info').length || 0;
   const servers = overview?.servers || [];
+  const sites = groupBySite(servers);
   const onlineCount = overview?.summary?.servers?.online ?? 0;
   const totalCount = overview?.summary?.servers?.total ?? servers.length;
 
@@ -159,38 +158,82 @@ export default function Layout({ onLogout, demo }) {
           <div className="min-w-0">
             <div className="text-[15px] font-semibold leading-tight tracking-tight">ProxPulse</div>
             <div className="truncate text-[11px] text-muted">
-              {totalCount ? `${onlineCount}/${totalCount} server online` : 'Proxmox VE · Backup Server'}
+              {totalCount ? `${onlineCount}/${totalCount} server online` : 'Monitoraggio Proxmox'}
             </div>
           </div>
         )}
       </div>
 
-      <div className="flex-1 overflow-y-auto px-2.5 py-2">
+      <div className="flex-1 overflow-y-auto px-2.5 py-3">
+        {/* 4 voci essenziali di uso quotidiano */}
         <nav aria-label="Principale" className="space-y-0.5">
           {!isCollapsed && (
-            <div className="mb-1.5 mt-1 px-3 text-[10px] font-semibold uppercase tracking-[0.12em] text-faint">
-              Generale
+            <div className="mb-1.5 px-3 text-[10px] font-semibold uppercase tracking-[0.12em] text-faint">
+              Monitoraggio
             </div>
           )}
           <NavItem to="/" end icon={LayoutDashboard} label="Panoramica" collapsed={isCollapsed} />
-          <NavItem to="/alerts" icon={BellRing} label="Avvisi" badge={alerts} collapsed={isCollapsed} />
-
-          <SectionLabel label="Infrastruttura" collapsed={isCollapsed} />
           <NavItem to="/disks" icon={HardDrive} label="Dischi e RAID" collapsed={isCollapsed} />
+          <NavItem to="/alerts" icon={BellRing} label="Avvisi" badge={alerts} collapsed={isCollapsed} />
           <NavItem to="/settings" icon={Server} label="Sedi e server" collapsed={isCollapsed} />
-          <NavItem to="/agents" icon={CircuitBoard} label="Agent" collapsed={isCollapsed} />
 
-          <SectionLabel label="Sistema" collapsed={isCollapsed} />
-          <NavItem to="/notifications" icon={Send} label="Notifiche" collapsed={isCollapsed} />
-          <NavItem to="/backup" icon={DatabaseBackup} label="Backup" collapsed={isCollapsed} />
-          <NavItem to="/security" icon={ShieldCheck} label="Sicurezza" collapsed={isCollapsed} />
+          {/* Sezione configurazione compatta e richiudibile */}
+          {isCollapsed ? (
+            <>
+              <div className="my-2 border-t border-line/70" aria-hidden="true" />
+              <NavItem to="/agents" icon={CircuitBoard} label="Agent" collapsed />
+              <NavItem to="/notifications" icon={Send} label="Notifiche" collapsed />
+              <NavItem to="/backup" icon={DatabaseBackup} label="Backup" collapsed />
+              <NavItem to="/security" icon={ShieldCheck} label="Sicurezza" collapsed />
+            </>
+          ) : (
+            <div className="pt-3">
+              <button
+                type="button"
+                onClick={() => setSystemOpen((v) => !v)}
+                aria-expanded={showSystem}
+                className="flex w-full items-center justify-between rounded-xl px-3 py-1.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-faint transition hover:bg-surface-2 hover:text-muted"
+              >
+                <span className="inline-flex items-center gap-2">
+                  <SlidersHorizontal className="h-3 w-3" />
+                  Impostazioni
+                </span>
+                <ChevronDown
+                  className={`h-3.5 w-3.5 transition-transform ${showSystem ? 'rotate-180' : ''}`}
+                />
+              </button>
+              {showSystem && (
+                <div className="mt-1 space-y-0.5">
+                  <NavItem to="/agents" icon={CircuitBoard} label="Agent" />
+                  <NavItem to="/notifications" icon={Send} label="Notifiche" />
+                  <NavItem to="/backup" icon={DatabaseBackup} label="Backup" />
+                  <NavItem to="/security" icon={ShieldCheck} label="Sicurezza" />
+                </div>
+              )}
+            </div>
+          )}
         </nav>
 
+        {/* Elenco rapido delle sedi + tasto "+" per aggiunta immediata */}
         {!isCollapsed && (
-          <>
-            <SectionLabel label="Sedi" collapsed={false} />
+          <div className="mt-4 border-t border-line/70 pt-3">
+            <div className="mb-1.5 flex items-center justify-between px-3">
+              <span className="text-[10px] font-semibold uppercase tracking-[0.12em] text-faint">Sedi</span>
+              <button
+                type="button"
+                onClick={() => {
+                  setOpen(false);
+                  setQuickAdd('site');
+                }}
+                aria-label="Aggiungi nuova sede"
+                title="Nuova sede"
+                className="grid h-5 w-5 place-items-center rounded-md border border-line bg-surface-2 text-muted transition hover:border-accent hover:text-accent-text"
+              >
+                <Plus className="h-3 w-3" />
+              </button>
+            </div>
             <nav aria-label="Sedi" className="space-y-3 pb-3">
-              {groupBySite(servers).map((g) => (
+              {sites.map((g) => (
                 <div key={g.name} role="group" aria-label={g.name}>
                   <div className="flex items-center gap-2 px-3 py-1 text-xs font-medium text-fg/85">
                     <StatusDot
@@ -224,7 +267,7 @@ export default function Layout({ onLogout, demo }) {
               ))}
               {!servers.length && <p className="px-3 py-1 text-xs text-faint">Nessuna sede configurata</p>}
             </nav>
-          </>
+          </div>
         )}
       </div>
 
@@ -290,7 +333,7 @@ export default function Layout({ onLogout, demo }) {
       </aside>
       {open && <MobileMenu onClose={() => setOpen(false)}>{renderSidebar(false)}</MobileMenu>}
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-14 items-center gap-2.5 border-b border-line bg-surface/80 px-4 backdrop-blur lg:px-8">
+        <header className="sticky top-0 z-30 flex h-14 items-center gap-2 border-b border-line bg-surface/80 px-4 backdrop-blur lg:px-8">
           <button
             className="btn-ghost px-2 lg:hidden"
             onClick={() => setOpen(!open)}
@@ -299,12 +342,30 @@ export default function Layout({ onLogout, demo }) {
           >
             {open ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
           </button>
-          <div className="flex-1" />
           {overview && (
-            <span className="hidden text-xs text-muted sm:inline">
-              Aggiornato {ago(overview.generatedAt)}
-            </span>
+            <div className="hidden items-center gap-2 text-xs text-muted md:flex">
+              <StatusDot
+                status={
+                  overview.summary.servers.offline || overview.summary.servers.critical
+                    ? 'critical'
+                    : overview.summary.servers.warning
+                      ? 'warning'
+                      : 'ok'
+                }
+                size="h-2 w-2"
+                pulse={false}
+              />
+              <span>
+                {onlineCount}/{totalCount} online · {sites.length} {sites.length === 1 ? 'sede' : 'sedi'}
+              </span>
+              <span className="text-faint">· aggiornato {ago(overview.generatedAt)}</span>
+            </div>
           )}
+          <div className="flex-1" />
+          <button type="button" className="btn-primary py-1.5 text-xs" onClick={() => setQuickAdd('choose')}>
+            <Plus className="h-3.5 w-3.5" />
+            <span>Aggiungi</span>
+          </button>
           <button
             type="button"
             className="btn-ghost px-2.5 py-1.5"
@@ -326,20 +387,25 @@ export default function Layout({ onLogout, demo }) {
               </span>
             )}
           </Link>
-          <button className="btn-ghost py-1.5" onClick={refresh} disabled={loading} aria-label="Aggiorna">
+          <button
+            className="btn-ghost px-2.5 py-1.5"
+            onClick={refresh}
+            disabled={loading}
+            aria-label="Aggiorna"
+          >
             <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-            <span className="hidden sm:inline">Aggiorna</span>
           </button>
         </header>
         {error && <StaleBanner error={error} since={overview?.generatedAt} />}
         <main className="flex-1 overflow-y-auto px-4 py-6 lg:px-8">
-          <div className="mx-auto max-w-[1400px]">
+          <div className="mx-auto max-w-[1440px]">
             <ErrorBoundary resetKey={loc.pathname}>
               <Outlet />
             </ErrorBoundary>
           </div>
         </main>
       </div>
+      {quickAdd && <QuickAddModal initialMode={quickAdd} onClose={() => setQuickAdd(null)} />}
     </div>
   );
 }
