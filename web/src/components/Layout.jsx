@@ -4,6 +4,7 @@ import {
   WifiOff,
   LayoutDashboard,
   HardDrive,
+  Boxes,
   FileKey2,
   BellRing,
   Server,
@@ -265,6 +266,7 @@ export default function Layout({ onLogout, demo }) {
           )}
           <NavItem to="/" end icon={LayoutDashboard} label="Panoramica" collapsed={isCollapsed} />
           <NavItem to="/disks" icon={HardDrive} label="Dischi e RAID" collapsed={isCollapsed} />
+          <NavItem to="/guests" icon={Boxes} label="VM e CT" collapsed={isCollapsed} />
           <NavItem
             to="/certs"
             icon={FileKey2}

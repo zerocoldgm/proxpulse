@@ -1,5 +1,14 @@
 import { list, num, record, text } from '../lib/clean.js';
-import { failedTasks, isErr, normalizeDisk, normalizeNodeCert, normalizePool, settle } from './normalize.js';
+import {
+  detectProxmoxEol,
+  failedTasks,
+  isErr,
+  normalizeAptUpdates,
+  normalizeDisk,
+  normalizeNodeCert,
+  normalizePool,
+  settle,
+} from './normalize.js';
 import { collectPbsBackups } from './backups.js';
 
 /** Raccoglie lo stato di un Proxmox Backup Server (vedi collectPve per `api`). */
@@ -10,16 +19,22 @@ export async function collectPbs(server, { api, nodeName = server.name }) {
   const node = 'localhost';
   const warnings = [];
 
-  const [statusRaw, diskList, zfsList, usage, tasks, certInfo] = await Promise.all([
+  const [statusRaw, diskList, zfsList, usage, tasks, certInfo, aptList, recentTasksRaw] = await Promise.all([
     settle(api.get(`/nodes/${node}/status`)),
     settle(api.get(`/nodes/${node}/disks/list`)),
     settle(api.get(`/nodes/${node}/disks/zfs`)),
     settle(api.get('/status/datastore-usage')),
     settle(api.get(`/nodes/${node}/tasks`, { errors: 'true', limit: '50' })),
     settle(api.get(`/nodes/${node}/certificates/info`)),
+    settle(api.get(`/nodes/${node}/apt/update`)),
+    settle(api.get(`/nodes/${node}/tasks-recent`)).then((r) =>
+      isErr(r) ? settle(api.get(`/nodes/${node}/tasks`, { limit: '40' })) : r,
+    ),
   ]);
   const cert = isErr(certInfo) ? null : normalizeNodeCert(nodeName, certInfo);
   const certs = cert ? [cert] : [];
+  const aptUpd = isErr(aptList) ? null : normalizeAptUpdates(nodeName, aptList);
+  const aptUpdates = aptUpd ? [aptUpd] : [];
 
   const status = isErr(statusRaw) ? {} : record(statusRaw);
   if (isErr(statusRaw)) warnings.push(`Stato nodo non disponibile (${statusRaw.__error})`);
@@ -63,22 +78,67 @@ export async function collectPbs(server, { api, nodeName = server.name }) {
     estimatedFull: num(u['estimated-full-date']),
   }));
 
-  const backups = await collectPbsBackups(
-    api,
-    storages.filter((s) => s.active).map((s) => s.name),
+  const activeStores = storages.filter((s) => s.active).map((s) => s.name);
+  const backups = await collectPbsBackups(api, activeStores);
+
+  // PBS Deep-Dive: deduplica, stato GC, ultimo Verify e ultimo Sync per datastore
+  const usageByStore = new Map(list(usage).map((u) => [text(u.store), u]));
+  const recentTasks = isErr(recentTasksRaw) ? [] : list(recentTasksRaw);
+  const lastOkTask = (store, pattern) => {
+    let best = null;
+    for (const t of recentTasks) {
+      if (!t?.endtime || t.status !== 'OK') continue;
+      const type = text(t.worker_type ?? t.type);
+      const id = text(t.worker_id ?? t.id);
+      if (!pattern.test(type)) continue;
+      if (store && id && !id.startsWith(`${store}:`) && id !== store && !id.includes(store)) continue;
+      const end = num(t.endtime);
+      if (end && (!best || end > best)) best = end;
+    }
+    return best;
+  };
+
+  const pbsStores = await Promise.all(
+    activeStores.map(async (store) => {
+      const dsStatusRaw = await settle(api.get(`/admin/datastore/${encodeURIComponent(store)}/status`));
+      const dsStatus = isErr(dsStatusRaw) ? {} : record(dsStatusRaw);
+      const u = record(usageByStore.get(store));
+      const gc = record(dsStatus['gc-status'] ?? u['gc-status']);
+      const dedup =
+        num(gc['deduplication-factor']) ??
+        num(dsStatus['deduplication-factor']) ??
+        (num(gc['index-data-bytes']) && num(gc['disk-bytes'])
+          ? Number((num(gc['index-data-bytes']) / Math.max(1, num(gc['disk-bytes']))).toFixed(2))
+          : null);
+      return {
+        store,
+        dedupFactor: dedup !== null ? Number(dedup.toFixed(2)) : null,
+        gcDiskBytes: num(gc['disk-bytes']),
+        gcIndexBytes: num(gc['index-data-bytes']),
+        gcRemovedBytes: num(gc['removed-bytes']),
+        gcAt: lastOkTask(store, /garbage/i),
+        verifyAt: lastOkTask(store, /verif/i),
+        syncAt: lastOkTask(store, /sync/i),
+      };
+    }),
   );
 
+  const verText = text(version.version, 40);
   const release = text(version.release, 20);
   return {
-    version: `PBS ${text(version.version, 40)}${release ? `.${release}` : ''}`,
+    version: `PBS ${verText}${release ? `.${release}` : ''}`,
+    eol: detectProxmoxEol('pbs', verText),
     latencyMs,
     cluster: null,
     nodes,
     certs,
+    aptUpdates,
+    pbsHealth: pbsStores.length ? { stores: pbsStores } : null,
     disks,
     pools,
     storages,
     guests: null,
+    guestList: [],
     backups,
     failedTasks: failedTasks(tasks, nodeName),
     ceph: null,

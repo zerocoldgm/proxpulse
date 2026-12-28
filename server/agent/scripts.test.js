@@ -679,3 +679,68 @@ EOF
     fs.rmSync(`${base}/bin/upsc`, { force: true });
   }
 });
+
+test('agent v15: legge passaporto DMI, NIC/bond da /sys e /proc, kernel reboot e NTP in sola lettura', async () => {
+  const own = standalone('nodo-v15');
+  const root = `${base}/nodo-v15`;
+  fs.mkdirSync(`${root}/sys/class/dmi/id`, { recursive: true });
+  fs.writeFileSync(`${root}/sys/class/dmi/id/sys_vendor`, 'Dell Inc.\n');
+  fs.writeFileSync(`${root}/sys/class/dmi/id/product_name`, 'PowerEdge R750\n');
+  fs.writeFileSync(`${root}/sys/class/dmi/id/product_serial`, '7X9K2M3\n');
+  fs.writeFileSync(`${root}/sys/class/dmi/id/bios_version`, '1.14.2\n');
+
+  // NIC fisica reale (ha "device") vs bridge virtuale vmbr0 (senza "device", va ignorato)
+  fs.mkdirSync(`${root}/sys/class/net/eno1/device`, { recursive: true });
+  fs.writeFileSync(`${root}/sys/class/net/eno1/operstate`, 'up\n');
+  fs.writeFileSync(`${root}/sys/class/net/eno1/speed`, '10000\n');
+  fs.mkdirSync(`${root}/sys/class/net/vmbr0`, { recursive: true });
+  fs.writeFileSync(`${root}/sys/class/net/vmbr0/operstate`, 'up\n');
+
+  // Bond LACP con 1 slave su 2 caduto
+  fs.mkdirSync(`${root}/proc/net/bonding`, { recursive: true });
+  fs.writeFileSync(
+    `${root}/proc/net/bonding/bond0`,
+    'Bonding Mode: IEEE 802.3ad Dynamic link aggregation\n' +
+      'Slave Interface: eno1\nMII Status: up\n' +
+      'Slave Interface: eno2\nMII Status: down\n',
+  );
+
+  // Nuovo kernel installato in /boot più recente del kernel attivo
+  fs.mkdirSync(`${root}/boot`, { recursive: true });
+  fs.writeFileSync(`${root}/boot/vmlinuz-99.99.99-pve`, '');
+
+  // Shim chronyc in sola lettura
+  fs.writeFileSync(
+    `${base}/bin/chronyc`,
+    `#!/usr/bin/env bash
+cat <<'EOF'
+Reference ID    : 0A000001 (ntp.lan)
+System time     : 0.000123456 seconds fast of NTP time
+Leap status     : Normal
+EOF
+`,
+    { mode: 0o755 },
+  );
+
+  try {
+    const run = await onNode('nodo-v15', `${scripts}/install.sh`, ['--url', url, '--token', own.token]);
+    assert.equal(run.code, 0, run.output);
+    const report = services.reports.getNodeReports(own.id)[0];
+    assert.deepEqual(report?.passport, {
+      vendor: 'Dell Inc.',
+      model: 'PowerEdge R750',
+      serial: '7X9K2M3',
+      bios: '1.14.2',
+    });
+    assert.deepEqual(report?.network?.nics, [{ name: 'eno1', state: 'up', speedMbps: 10000 }]);
+    assert.equal(report?.network?.bonds?.length, 1);
+    assert.equal(report?.network?.bonds?.[0].name, 'bond0');
+    assert.equal(report?.network?.bonds?.[0].up, 1);
+    assert.equal(report?.network?.bonds?.[0].total, 2);
+    assert.deepEqual(report?.network?.bonds?.[0].downSlaves, ['eno2']);
+    assert.equal(report?.ntp?.synced, true);
+    assert.equal(report?.rebootRequired, true);
+  } finally {
+    fs.rmSync(`${base}/bin/chronyc`, { force: true });
+  }
+});

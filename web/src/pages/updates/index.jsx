@@ -20,6 +20,7 @@ import { Loading, useApi } from '../../useApi.jsx';
 import { Card, CardHeader, PageHeader, Panel, StatusBadge } from '../../components/ui.jsx';
 import { CodeLine } from '../../components/CodeLine.jsx';
 import { ago, dateTime, uptime } from '../../format.js';
+import { ProxmoxNodesCard } from './ProxmoxNodesCard.jsx';
 
 const TAG_RE = /^[A-Za-z0-9._/-]{1,64}$/;
 
@@ -348,6 +349,9 @@ export default function Updates() {
             </div>
           </Card>
         </div>
+
+        {/* Aggiornamenti, Kernel e Versioni EOL sui nodi Proxmox VE / PBS */}
+        <ProxmoxNodesCard />
       </div>
     </>
   );

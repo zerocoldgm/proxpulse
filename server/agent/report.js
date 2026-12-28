@@ -4,7 +4,7 @@ import { list, num, text } from '../lib/clean.js';
 import { parsePublicKey } from '../security/sshsig.js';
 
 /** Versione dell'agent distribuita da questo ProxPulse: se un nodo ne usa una precedente, suggeriamo l'aggiornamento. */
-export const AGENT_VERSION = 14;
+export const AGENT_VERSION = 15;
 /** Prima versione che sa aggiornarsi da sola sul nodo, con `proxpulse-agent update`. */
 export const SELF_UPDATE_SINCE = 6;
 /** @param {number} version versione dell'agent che ha inviato un report */
@@ -119,6 +119,73 @@ function parseUps(txt) {
   };
 }
 
+const JUNK_DMI =
+  /^(to be filled|default string|not specified|none|unknown|n\/a|system (product|manufacturer|serial)|0+|123456789)/i;
+const cleanDmi = (v, max = 80) => {
+  const s = text(v, max);
+  return !s || JUNK_DMI.test(s) ? '' : s;
+};
+
+/** Interpreta la sezione opzionale `hw_passport` (marca, modello, Service Tag, BIOS da /sys/class/dmi/id). */
+function parseHwPassport(txt) {
+  if (!txt || !txt.trim()) return null;
+  const kv = parseKeyValues(txt);
+  const vendor = cleanDmi(kv.get('vendor'), 80);
+  const model = cleanDmi(kv.get('model'), 80);
+  const serial = cleanDmi(kv.get('serial'), 64);
+  const bios = cleanDmi(kv.get('bios'), 64);
+  if (!vendor && !model && !serial && !bios) return null;
+  return { vendor, model, serial, bios };
+}
+
+/** Interpreta la sezione opzionale `net_status` (NIC fisiche con link/velocità e Bond/LACP). */
+function parseNetStatus(txt) {
+  if (!txt || !txt.trim()) return { nics: [], bonds: [] };
+  const nics = [];
+  const bonds = [];
+  for (const raw of txt.split('\n')) {
+    const line = raw.trim();
+    if (!line) continue;
+    const parts = line.split('|');
+    if (parts[0] === 'nic' && parts[1] && nics.length < 32) {
+      const name = text(parts[1], 32);
+      const state = text(parts[2], 16).toLowerCase() || 'unknown';
+      const speedMbps = num(parts[3]);
+      nics.push({
+        name,
+        state,
+        speedMbps: speedMbps !== null && speedMbps > 0 ? Math.trunc(speedMbps) : null,
+      });
+    } else if (parts[0] === 'bond' && parts[1] && bonds.length < 16) {
+      const name = text(parts[1], 32);
+      const mode = text(parts[2], 64);
+      const [upRaw, totRaw] = String(parts[3] || '0/0').split('/');
+      const up = Math.max(0, Math.trunc(Number(upRaw) || 0));
+      const total = Math.max(0, Math.trunc(Number(totRaw) || 0));
+      const downSlaves = String(parts[4] || '')
+        .split(',')
+        .map((s) => text(s, 32))
+        .filter(Boolean);
+      if (total > 0) bonds.push({ name, mode, up, total, downSlaves });
+    }
+  }
+  return { nics, bonds };
+}
+
+/** Interpreta la sezione opzionale `ntp_status` (sincronizzazione orologio chrony/timesyncd). */
+function parseNtpStatus(txt) {
+  if (!txt || !txt.trim()) return null;
+  const kv = parseKeyValues(txt);
+  const syncedVal = kv.get('synced');
+  if (syncedVal !== 'yes' && syncedVal !== 'no') return null;
+  const offsetSec = num(kv.get('offset_sec'));
+  return {
+    source: text(kv.get('source'), 20) || 'ntp',
+    synced: syncedVal === 'yes',
+    offsetMs: offsetSec !== null ? Math.round(Math.abs(offsetSec) * 1000) : null,
+  };
+}
+
 /** Nome del cluster PVE estratto da `/cluster/status`, se presente. */
 function extractClusterName(api) {
   const status = api?.['/cluster/status']?.data;
@@ -142,12 +209,18 @@ export function parseAgentReport(rawText) {
     product,
     clusterName: product === 'pve' ? extractClusterName(api) : '',
     system: meta.get('pve') || meta.get('pbs') || '',
+    kernel: text(meta.get('kernel'), 64),
+    kernelLatest: text(meta.get('kernel_latest'), 64),
+    rebootRequired: meta.get('reboot_required') === '1',
     // chiave con cui il nodo accetta aggiornamenti dal pannello ('' = solo aggiornamento manuale)
     updateKey: parsePublicKey(meta.get('update_key')) || '',
     updateError: UPDATE_ERRORS.includes(meta.get('update_error')) ? meta.get('update_error') : '',
     api: product ? api : null,
     smart: parseDiskSmart(sections.get('disk_smart')),
     ups: parseUps(sections.get('ups')),
+    passport: parseHwPassport(sections.get('hw_passport')),
+    network: parseNetStatus(sections.get('net_status')),
+    ntp: parseNtpStatus(sections.get('ntp_status')),
     hw: parseHwRaid(sections),
   };
 }

@@ -1,5 +1,14 @@
 import { list, num, record, text } from '../lib/clean.js';
-import { failedTasks, isErr, normalizeDisk, normalizeNodeCert, normalizePool, settle } from './normalize.js';
+import {
+  detectProxmoxEol,
+  failedTasks,
+  isErr,
+  normalizeAptUpdates,
+  normalizeDisk,
+  normalizeNodeCert,
+  normalizePool,
+  settle,
+} from './normalize.js';
 import { collectPveBackups } from './backups.js';
 
 /**
@@ -41,22 +50,28 @@ export async function collectPve(_server, { api }) {
   const pools = [];
   const storages = [];
   const certs = [];
+  const aptUpdates = [];
 
   await Promise.all(
     nodes
       .filter((n) => n.online)
       .map(async (n) => {
         const node = encodeURIComponent(n.name);
-        const [diskList, zfsList, storageList, certInfo] = await Promise.all([
+        const [diskList, zfsList, storageList, certInfo, aptList] = await Promise.all([
           settle(api.get(`/nodes/${node}/disks/list`)),
           settle(api.get(`/nodes/${node}/disks/zfs`)),
           settle(api.get(`/nodes/${node}/storage`)),
           settle(api.get(`/nodes/${node}/certificates/info`)),
+          settle(api.get(`/nodes/${node}/apt/update`)),
         ]);
 
         if (!isErr(certInfo)) {
           const cert = normalizeNodeCert(n.name, certInfo);
           if (cert) certs.push(cert);
+        }
+        if (!isErr(aptList)) {
+          const upd = normalizeAptUpdates(n.name, aptList);
+          if (upd) aptUpdates.push(upd);
         }
 
         if (isErr(diskList)) warnings.push(`${n.name}: impossibile leggere i dischi (${diskList.__error})`);
@@ -101,33 +116,56 @@ export async function collectPve(_server, { api }) {
   });
 
   const guests = { vmRunning: 0, vmTotal: 0, ctRunning: 0, ctTotal: 0 };
+  const guestList = [];
   for (const r of list(resources)) {
     if (r.template) continue;
+    if (r.type !== 'qemu' && r.type !== 'lxc') continue;
     if (r.type === 'qemu') {
       guests.vmTotal++;
       if (r.status === 'running') guests.vmRunning++;
-    } else if (r.type === 'lxc') {
+    } else {
       guests.ctTotal++;
       if (r.status === 'running') guests.ctRunning++;
     }
+    if (guestList.length < 500) {
+      guestList.push({
+        vmid: num(r.vmid),
+        name: text(r.name, 80) || `${r.type === 'qemu' ? 'VM' : 'CT'} ${r.vmid ?? ''}`.trim(),
+        type: r.type,
+        node: text(r.node, 64),
+        status: text(r.status, 24) || 'unknown',
+        cpu: num(r.cpu),
+        maxcpu: num(r.maxcpu),
+        mem: num(r.mem),
+        maxmem: num(r.maxmem),
+        disk: num(r.disk),
+        maxdisk: num(r.maxdisk),
+        uptime: num(r.uptime),
+      });
+    }
   }
+  guestList.sort((a, b) => (a.vmid ?? 0) - (b.vmid ?? 0));
 
   // storage originali (anche i condivisi di ogni nodo): servono per sapere da quale nodo leggere i backup
   const backups = await collectPveBackups(api, { resources: list(resources), storages });
   const cephHealth = isErr(ceph) ? null : record(record(ceph).health);
+  const verText = text(version.version, 40);
 
   return {
-    version: `PVE ${text(version.version, 40)}`,
+    version: `PVE ${verText}`,
+    eol: detectProxmoxEol('pve', verText),
     latencyMs,
     cluster: clusterInfo
       ? { name: text(clusterInfo.name), quorate: Boolean(clusterInfo.quorate), nodes: num(clusterInfo.nodes) }
       : null,
     nodes,
     certs: certs.sort((a, b) => a.node.localeCompare(b.node)),
+    aptUpdates: aptUpdates.sort((a, b) => a.node.localeCompare(b.node)),
     disks: disks.sort((a, b) => a.node.localeCompare(b.node) || a.devpath.localeCompare(b.devpath)),
     pools,
     storages: dedupStorages,
     guests,
+    guestList,
     backups,
     failedTasks: failedTasks(clusterTasks),
     ceph: cephHealth

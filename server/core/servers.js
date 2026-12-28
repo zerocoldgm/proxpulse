@@ -29,6 +29,13 @@ const str = (v) => (typeof v === 'string' ? v.trim() : '');
 const SITE_MAX = 60;
 export const cleanSite = (v) => str(v).replace(/\s+/g, ' ').slice(0, SITE_MAX);
 
+const cleanHttpUrl = (raw) => {
+  const s = str(raw).slice(0, 220);
+  if (!s) return '';
+  if (!/^https?:\/\/[^\s/$.?#].[^\s]*$/i.test(s)) return null;
+  return s;
+};
+
 /**
  * Valida i dati inviati dal form. Con `existing` (modifica) i campi assenti restano invariati.
  * Restituisce { errors, value } con solo i campi ammessi.
@@ -51,6 +58,18 @@ export function validateServer(input, existing = null) {
     if (!value.name) errors.push('Nome obbligatorio');
   }
   if (!existing || has('site')) value.site = cleanSite(src.site);
+  if (has('guiUrl')) {
+    const u = cleanHttpUrl(src.guiUrl);
+    if (u === null) errors.push('Indirizzo GUI Proxmox non valido (deve iniziare con http:// o https://)');
+    else value.guiUrl = u;
+  }
+  if (has('bmcUrl')) {
+    const u = cleanHttpUrl(src.bmcUrl);
+    if (u === null)
+      errors.push('Indirizzo iDRAC / iLO / IPMI non valido (deve iniziare con http:// o https://)');
+    else value.bmcUrl = u;
+  }
+  if (has('notes')) value.notes = str(src.notes).slice(0, 600);
   if (has('enabled') || !existing) value.enabled = has('enabled') ? Boolean(src.enabled) : true;
   if (has('profile')) {
     const profile = str(src.profile) || 'full';

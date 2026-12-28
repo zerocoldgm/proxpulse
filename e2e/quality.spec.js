@@ -8,6 +8,7 @@ const PHONE = { width: 390, height: 844 };
 const PAGES = [
   '/',
   '/disks',
+  '/guests',
   '/certs',
   '/simulator',
   '/alerts',

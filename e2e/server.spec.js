@@ -86,3 +86,40 @@ test('Pronto Soccorso 1-2-3 sui problemi e Simulatore guasti + ECG + Scudo 3-2-1
   await page.getByRole('button', { name: 'Scudo 3-2-1' }).click();
   await expect(page.getByRole('main')).toContainText("Regola d'oro 3-2-1");
 });
+
+test('Proxmox Fleet Pack: link rapidi, Passaporto DMI/Bond, inventario VM/CT, Aggiornamenti nodi e PBS Deep-Dive', async ({
+  page,
+}) => {
+  // Link rapidi GUI / iDRAC e note operative sul server
+  await expect(page.getByRole('link', { name: 'Apri GUI' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'iDRAC / iLO' })).toBeVisible();
+  await expect(page.getByText(/Rack A2/)).toBeVisible();
+
+  // Passaporto Hardware DMI e stato Rete/Bond/NTP nella vista Hardware Rack
+  await page.getByRole('button', { name: 'Hardware Rack' }).click();
+  await expect(page.getByText(/PowerEdge R750/)).toBeVisible();
+  await expect(page.getByText('7X9K2M3')).toBeVisible();
+  await expect(page.getByText('Rete Fisica, Bond & NTP')).toBeVisible();
+  await page.getByRole('button', { name: /pve02/ }).click();
+  await expect(page.getByText('bond0')).toBeVisible();
+  await expect(page.getByText('1/2 link')).toBeVisible();
+
+  // Inventario globale VM e Container
+  await page.getByRole('link', { name: 'VM e CT' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'VM e Container' })).toBeVisible();
+  await page.getByPlaceholder(/Cerca VM/).fill('web01');
+  await expect(page.getByRole('table')).toContainText('web01');
+
+  // Aggiornamenti & Kernel sui nodi Proxmox dentro /updates
+  await page.getByRole('link', { name: 'Aggiornamenti' }).click();
+  await expect(page.getByText('Aggiornamenti & Kernel sui nodi Proxmox')).toBeVisible();
+  await expect(page.getByText('Riavvio richiesto')).toBeVisible();
+
+  // PBS Deep-Dive: Deduplica, Verify & Garbage Collection su Backup (Milano)
+  await sidebarSites(page)
+    .getByRole('group', { name: 'Milano' })
+    .getByRole('link', { name: /^Backup/ })
+    .click();
+  await expect(page.getByText(/Motore PBS · Deduplica/)).toBeVisible();
+  await expect(page.getByText('12.6×')).toBeVisible();
+});

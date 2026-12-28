@@ -102,6 +102,56 @@ export function evaluate(snapshot, thresholds) {
     }
   }
 
+  for (const net of snapshot.network || []) {
+    for (const b of net.bonds || []) {
+      if (b.up < b.total) {
+        const downInfo = b.downSlaves?.length ? ` (${b.downSlaves.join(', ')} scollegati)` : '';
+        add(
+          b.up === 0 ? 'critical' : 'warning',
+          'network',
+          `Bond di rete ${b.name} su ${net.node} degradato: ${b.up}/${b.total} link attivi${downInfo}`,
+          { node: net.node, target: b.name, id: `bond|${net.node}|${b.name}` },
+        );
+      }
+    }
+    for (const nic of net.nics || []) {
+      if (nic.state === 'up' && nic.speedMbps === 100) {
+        add(
+          'warning',
+          'network',
+          `Scheda di rete ${nic.name} su ${net.node} negoziata a soli 100 Mbps (controlla cavo o switch)`,
+          { node: net.node, target: nic.name, id: `nic-speed|${net.node}|${nic.name}` },
+        );
+      }
+    }
+  }
+
+  for (const x of snapshot.ntp || []) {
+    if (x.synced === false) {
+      add(
+        'warning',
+        'network',
+        `Orologio NTP non sincronizzato su ${x.node} (${x.source || 'ntp'}): rischio errori 2FA, TLS e quorum`,
+        { node: x.node, id: `ntp|${x.node}` },
+      );
+    }
+  }
+
+  for (const sys of snapshot.nodeSystems || []) {
+    if (sys.rebootRequired) {
+      add(
+        'info',
+        'updates',
+        `Riavvio consigliato su ${sys.node}: nuovo kernel installato (${sys.kernelLatest}) rispetto a quello in uso (${sys.kernel})`,
+        { node: sys.node, id: `reboot|${sys.node}` },
+      );
+    }
+  }
+
+  if (snapshot.eol?.eol) {
+    add('info', 'updates', snapshot.eol.note, { id: 'proxmox-eol' });
+  }
+
   for (const d of snapshot.disks) {
     const label = `${d.devpath} (${[d.vendor, d.model].filter(Boolean).join(' ') || 'disco'}${d.serial ? `, S/N ${d.serial}` : ''})`;
     const where = { node: d.node, target: d.devpath };

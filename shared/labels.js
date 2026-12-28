@@ -28,5 +28,7 @@ export const CATEGORY_LABEL = {
   backup: 'Backup VM/CT',
   cert: 'Certificato TLS',
   ups: 'UPS / Alimentazione',
+  network: 'Rete / Bond / NTP',
+  updates: 'Aggiornamenti Proxmox',
   maintenance: 'Manutenzione',
 };

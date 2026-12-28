@@ -19,6 +19,9 @@ function emptySnapshot(server) {
     profile: server.profile || 'full',
     host: server.host || null,
     port: server.port || null,
+    guiUrl: server.guiUrl || '',
+    bmcUrl: server.bmcUrl || '',
+    notes: server.notes || '',
     enabled: server.enabled !== false,
     reachable: false,
     awaitingAgent: false,
@@ -27,14 +30,22 @@ function emptySnapshot(server) {
     lastReportAt: null,
     latencyMs: null,
     version: null,
+    eol: null,
     cluster: null,
     nodes: [],
     certs: [],
+    aptUpdates: [],
+    nodeSystems: [],
+    passports: [],
+    network: [],
+    ntp: [],
     ups: [],
+    pbsHealth: null,
     disks: [],
     pools: [],
     storages: [],
     guests: null,
+    guestList: [],
     backups: null,
     failedTasks: [],
     ceph: null,
@@ -207,7 +218,20 @@ export function createPoller({
     snap.lastCheck = new Date().toISOString();
     const nodeReports = reports.getNodeReports(server.id);
     if (snap.disks.length && nodeReports.length) attachDiskSmart(snap.disks, nodeReports);
-    snap.ups = nodeReports.filter((r) => r.ups && !r.stale).map((r) => ({ node: r.node, ...r.ups }));
+    const freshReports = nodeReports.filter((r) => !r.stale);
+    snap.ups = freshReports.filter((r) => r.ups).map((r) => ({ node: r.node, ...r.ups }));
+    snap.passports = freshReports.filter((r) => r.passport).map((r) => ({ node: r.node, ...r.passport }));
+    snap.network = freshReports
+      .filter((r) => r.network && (r.network.nics?.length || r.network.bonds?.length))
+      .map((r) => ({ node: r.node, nics: r.network.nics || [], bonds: r.network.bonds || [] }));
+    snap.ntp = freshReports.filter((r) => r.ntp).map((r) => ({ node: r.node, ...r.ntp }));
+    snap.nodeSystems = freshReports.map((r) => ({
+      node: r.node,
+      kernel: r.kernel || '',
+      kernelLatest: r.kernelLatest || '',
+      rebootRequired: Boolean(r.rebootRequired),
+      system: r.system || '',
+    }));
     snap.hwraid = enrichMdadm(reports.getHwRaid(server.id), snap.disks);
     snap.backupIgnore = server.backupIgnore || [];
     if (history && snap.reachable) {

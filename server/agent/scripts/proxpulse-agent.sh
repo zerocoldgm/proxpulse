@@ -24,7 +24,7 @@
 set -uo pipefail
 umask 077   # report, cache e file temporanei leggibili solo da root
 
-AGENT_VERSION=14
+AGENT_VERSION=15
 ROOT="${PROXPULSE_ROOT:-}"   # cartella usata al posto di / : serve solo alle prove automatiche
 BIN="$ROOT/usr/local/bin/proxpulse-agent"
 CONF="$ROOT/etc/proxpulse-agent.conf"
@@ -123,7 +123,7 @@ case "${1:-}" in
       echo "• Timer systemd: $(systemctl is-active proxpulse-agent.timer 2>/dev/null || echo 'non attivo')"
     fi
     found_tools=""
-    for tool in curl gzip flock timeout openssl smartctl zpool perl upsc apcaccess storcli64 storcli perccli64 perccli ssacli hpssacli arcconf; do
+    for tool in curl gzip flock timeout openssl smartctl zpool perl timedatectl chronyc upsc apcaccess storcli64 storcli perccli64 perccli ssacli hpssacli arcconf; do
       command -v "$tool" >/dev/null 2>&1 && found_tools="${found_tools:+$found_tools, }$tool"
     done
     echo "• Strumenti trovati: ${found_tools:-nessuno}"
@@ -291,12 +291,31 @@ if [ "$PRODUCT" = pve ]; then
 fi
 [ -n "$NODE" ] || NODE=$(hostname -s 2>/dev/null || hostname)
 
+# Confronto kernel attivo vs ultimo kernel installato in /boot (pure file read, <1ms)
+K_RUN=$(uname -r 2>/dev/null || true)
+K_LATEST=""
+K_REBOOT=0
+if [ -n "$K_RUN" ] && [ -d "$ROOT/boot" ]; then
+  K_LATEST=$(
+    for k in "$ROOT/boot"/vmlinuz-*; do
+      [ -e "$k" ] || continue
+      basename "$k" | sed 's/^vmlinuz-//'
+    done | sort -V 2>/dev/null | tail -n1 || true
+  )
+  if [ -n "$K_LATEST" ] && [ "$K_LATEST" != "$K_RUN" ]; then
+    K_TOP=$(printf '%s\n%s\n' "$K_RUN" "$K_LATEST" | sort -V 2>/dev/null | tail -n1 || true)
+    [ "$K_TOP" = "$K_LATEST" ] && K_REBOOT=1
+  fi
+fi
+
 section meta
 {
   echo "agent_version=$AGENT_VERSION"
   echo "hostname=$NODE"
   echo "product=$PRODUCT"
-  echo "kernel=$(uname -r)"
+  echo "kernel=$K_RUN"
+  [ -n "$K_LATEST" ] && echo "kernel_latest=$K_LATEST"
+  [ "$K_REBOOT" = 1 ] && echo "reboot_required=1"
   [ -n "${PROXPULSE_UPDATE_KEY:-}" ] && echo "update_key=$PROXPULSE_UPDATE_KEY"
   [ -s "$WORKDIR/update-failed" ] && echo "update_error=$(head -c 20 "$WORKDIR/update-failed" | tr -cd 'a-z')"
   [ "$PRODUCT" = pve ] && echo "pve=$(tcmd 10 pveversion 2>/dev/null | head -1)"
@@ -455,10 +474,84 @@ collect_tls_cert() {
     "$fname" "$not_before" "$not_after" "$issuer" "$subject" "$fp"
 }
 
+# Passaporto hardware (marca, modello, Service Tag, BIOS): lettura sola lettura da /sys/class/dmi/id (<1ms).
+collect_hw_passport() {
+  local dmi="$ROOT/sys/class/dmi/id" v="" m="" s="" b=""
+  [ -d "$dmi" ] || return 0
+  [ -r "$dmi/sys_vendor" ] && v=$(head -n1 "$dmi/sys_vendor" 2>/dev/null | tr -d '\r' || true)
+  [ -r "$dmi/product_name" ] && m=$(head -n1 "$dmi/product_name" 2>/dev/null | tr -d '\r' || true)
+  [ -r "$dmi/product_serial" ] && s=$(head -n1 "$dmi/product_serial" 2>/dev/null | tr -d '\r' || true)
+  [ -r "$dmi/bios_version" ] && b=$(head -n1 "$dmi/bios_version" 2>/dev/null | tr -d '\r' || true)
+  [ -n "$v" ] && printf 'vendor=%s\n' "$v"
+  [ -n "$m" ] && printf 'model=%s\n' "$m"
+  [ -n "$s" ] && printf 'serial=%s\n' "$s"
+  [ -n "$b" ] && printf 'bios=%s\n' "$b"
+}
+
+# Schede di rete fisiche (link & velocità) + Bond/LACP: lettura pura da /sys e /proc (<2ms, zero ethtool).
+collect_net_status() {
+  local d="" name="" state="" speed="" bfile="" bname=""
+  if [ -d "$ROOT/sys/class/net" ]; then
+    for d in "$ROOT/sys/class/net"/*; do
+      [ -d "$d" ] || continue
+      [ -e "$d/device" ] || continue   # solo interfacce fisiche reali (salta vmbr, veth, tap, lo)
+      name=$(basename "$d")
+      state=""
+      [ -r "$d/operstate" ] && state=$(head -n1 "$d/operstate" 2>/dev/null | tr -d '\r' || true)
+      [ -n "$state" ] || state="unknown"
+      speed=""
+      [ -r "$d/speed" ] && speed=$({ tr -d '\r' < "$d/speed"; } 2>/dev/null || true)
+      [[ "$speed" =~ ^[0-9]+$ ]] || speed=""
+      printf 'nic|%s|%s|%s\n' "$name" "$state" "$speed"
+    done
+  fi
+  if [ -d "$ROOT/proc/net/bonding" ]; then
+    for bfile in "$ROOT/proc/net/bonding"/*; do
+      [ -r "$bfile" ] || continue
+      bname=$(basename "$bfile")
+      awk -v bn="$bname" '
+        /^Bonding Mode:/ { sub(/^Bonding Mode:[[:space:]]*/, ""); mode=$0 }
+        /^Slave Interface:/ { slave=$3; total++ }
+        /^MII Status:/ && slave != "" {
+          if ($3 == "up") up++;
+          else down = (down ? down "," : "") slave;
+          slave=""
+        }
+        END {
+          if (total > 0) printf "bond|%s|%s|%d/%d|%s\n", bn, mode, up+0, total+0, down
+        }
+      ' "$bfile" 2>/dev/null || true
+    done
+  fi
+}
+
+# Sincronizzazione orologio NTP (chrony / systemd-timesyncd, sola lettura, timeout 3s).
+collect_ntp_status() {
+  local synced="" offset=""
+  if command -v chronyc >/dev/null 2>&1; then
+    local track=""
+    track=$(tcmd 3 chronyc tracking 2>/dev/null || true)
+    if [ -n "$track" ]; then
+      if printf '%s\n' "$track" | grep -qi 'Leap status.*Normal'; then synced="yes"; else synced="no"; fi
+      offset=$(printf '%s\n' "$track" | awk '/System time/ { print $4; exit }' || true)
+      printf 'source=chrony\nsynced=%s\n' "$synced"
+      [ -n "$offset" ] && printf 'offset_sec=%s\n' "$offset"
+      return 0
+    fi
+  fi
+  if command -v timedatectl >/dev/null 2>&1; then
+    synced=$(tcmd 3 timedatectl show -p NTPSynchronized --value 2>/dev/null | tr -d '\r' || true)
+    if [ "$synced" = "yes" ] || [ "$synced" = "no" ]; then
+      printf 'source=timesyncd\nsynced=%s\n' "$synced"
+    fi
+  fi
+}
+
 if [ "$PRODUCT" = pve ]; then
   log "• Agent versione $AGENT_VERSION su Proxmox VE, nodo $NODE"
   api_cached /version "$SLOW_CACHE_SEC"
   cached "api /nodes/$NODE/certificates/info" "$CERT_CACHE_SEC" collect_tls_cert
+  api_cached "/nodes/$NODE/apt/update" "$CERT_CACHE_SEC"
   section "api /cluster/status"
   cat "$CLUSTER_STATUS_TMP" >> "$OUT"
   echo >> "$OUT"
@@ -482,6 +575,9 @@ elif [ "$PRODUCT" = pbs ]; then
   log "• Agent versione $AGENT_VERSION su Proxmox Backup Server, nodo $NODE"
   api_cached /version "$SLOW_CACHE_SEC"
   cached "api /nodes/localhost/certificates/info" "$CERT_CACHE_SEC" collect_tls_cert
+  api_cached /nodes/localhost/apt/update "$CERT_CACHE_SEC"
+  cached "api /nodes/localhost/tasks-recent" "$SLOW_CACHE_SEC" \
+    tcmd 20 proxmox-backup-debug api get /nodes/localhost/tasks --limit 40 --output-format json
   for p in /nodes/localhost/status /nodes/localhost/disks/zfs; do
     api "$p"
   done
@@ -509,6 +605,8 @@ elif [ "$PRODUCT" = pbs ]; then
     [ -n "$store" ] || continue
     cached "api /admin/datastore/$store/groups" "$SLOW_CACHE_SEC" \
       tcmd 45 proxmox-backup-debug api get "/admin/datastore/$store/groups" --output-format json
+    cached "api /admin/datastore/$store/status" "$SLOW_CACHE_SEC" \
+      tcmd 25 proxmox-backup-debug api get "/admin/datastore/$store/status" --output-format json
   done <<< "$PBS_STORES"
 else
   log "• Agent versione $AGENT_VERSION, Proxmox non rilevato: invio solo lo stato RAID"
@@ -567,6 +665,13 @@ elif command -v apcaccess >/dev/null 2>&1; then
     printf 'driver=apcupsd\n%s\n' "$UPS_OUT" >> "$OUT"
   fi
 fi
+
+# ---------------- Passaporto hardware (DMI), Rete/Bond e NTP (sola lettura, <5ms) ----------------
+cached hw_passport "$CERT_CACHE_SEC" collect_hw_passport
+section net_status
+collect_net_status >> "$OUT"
+echo >> "$OUT"
+cached ntp_status "$SLOW_CACHE_SEC" collect_ntp_status
 
 section tools
 echo "$TOOLS" >> "$OUT"

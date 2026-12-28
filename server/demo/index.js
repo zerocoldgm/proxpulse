@@ -69,13 +69,27 @@ const NAMES = [
 ];
 /** `n` macchine dal vmid `first`, distribuite sui nodi, le ultime `stopped` spente. */
 const guests = (type, first, n, nodes, stopped = 0) =>
-  Array.from({ length: n }, (_, i) => ({
-    type,
-    vmid: first + i,
-    name: `${NAMES[i % NAMES.length]}${String(Math.floor(i / NAMES.length) + 1).padStart(2, '0')}`,
-    node: nodes[i % nodes.length],
-    status: i < n - stopped ? 'running' : 'stopped',
-  }));
+  Array.from({ length: n }, (_, i) => {
+    const running = i < n - stopped;
+    const isVm = type === 'qemu';
+    const maxcpu = isVm ? [2, 4, 8, 4][i % 4] : [1, 2, 2, 4][i % 4];
+    const maxmem = (isVm ? [4, 8, 16, 8][i % 4] : [1, 2, 4, 2][i % 4]) * GB;
+    const maxdisk = (isVm ? [40, 80, 200, 120][i % 4] : [8, 16, 32, 20][i % 4]) * GB;
+    return {
+      type,
+      vmid: first + i,
+      name: `${NAMES[i % NAMES.length]}${String(Math.floor(i / NAMES.length) + 1).padStart(2, '0')}`,
+      node: nodes[i % nodes.length],
+      status: running ? 'running' : 'stopped',
+      maxcpu,
+      cpu: running ? Number((0.05 + ((i * 7) % 55) / 100).toFixed(2)) : 0,
+      maxmem,
+      mem: running ? Math.round(maxmem * (0.35 + ((i * 11) % 45) / 100)) : 0,
+      maxdisk,
+      disk: Math.round(maxdisk * (0.25 + ((i * 9) % 50) / 100)),
+      uptime: running ? (3 + (i % 28)) * 86400 : 0,
+    };
+  });
 /** Ultimo backup di ogni macchina: stanotte, salvo le eccezioni { vmid: ore fa } (null = nessuno). */
 const backupsOf = (resources, exceptions = {}) =>
   resources
@@ -151,6 +165,13 @@ const milanoPve01 = () => ({
       fingerprint:
         'A4:7F:12:9C:8B:41:0E:5D:33:2A:19:F0:6C:E8:44:91:7B:D2:5E:30:8A:1F:4C:62:9D:0B:E3:77:51:2C:8F:14',
     },
+  ],
+  '/nodes/pve01/apt/update': [
+    { Package: 'pve-manager', OldVersion: '8.3.2', Version: '8.3.4', Origin: 'Proxmox' },
+    { Package: 'proxmox-kernel-6.8', OldVersion: '6.8.12-4', Version: '6.8.12-8', Origin: 'Proxmox' },
+    { Package: 'openssl', OldVersion: '3.0.15-1', Version: '3.0.16-1', Origin: 'Debian-Security' },
+    { Package: 'libssl3', OldVersion: '3.0.15-1', Version: '3.0.16-1', Origin: 'Debian-Security' },
+    { Package: 'qemu-server', OldVersion: '8.3.1', Version: '8.3.3', Origin: 'Proxmox' },
   ],
   '/nodes/pve01/disks/list': [
     pveDisk('/dev/nvme0n1', 'Samsung PM9A3 1.92TB', 'S64HNE0R512345', 1.92 * TB, 'nvme', 'PASSED', 96),
@@ -362,6 +383,45 @@ const pbsMilano = () => ({
       endtime: now() - 2 * 3600,
     },
   ],
+  '/nodes/localhost/tasks-recent': [
+    {
+      worker_type: 'garbage_collection',
+      worker_id: 'main',
+      status: 'OK',
+      starttime: now() - 18 * 3600,
+      endtime: now() - 17 * 3600,
+    },
+    {
+      worker_type: 'verificationjob',
+      worker_id: 'main:v-daily',
+      status: 'OK',
+      starttime: now() - 28 * 3600,
+      endtime: now() - 27 * 3600,
+    },
+    {
+      worker_type: 'syncjob',
+      worker_id: 'offsite-sync:s-remote',
+      status: 'OK',
+      starttime: now() - 4 * 86400,
+      endtime: now() - 4 * 86400 + 1800,
+    },
+  ],
+  '/admin/datastore/main/status': {
+    'gc-status': {
+      'deduplication-factor': 12.6,
+      'disk-bytes': 36.9 * TB,
+      'index-data-bytes': 464.9 * TB,
+      'removed-bytes': 1.2 * TB,
+    },
+  },
+  '/admin/datastore/offsite-sync/status': {
+    'gc-status': {
+      'deduplication-factor': 9.4,
+      'disk-bytes': 8.2 * TB,
+      'index-data-bytes': 77.1 * TB,
+      'removed-bytes': 0.3 * TB,
+    },
+  },
 });
 
 /* ---------------- Backup Roma: piccolo Backup Server senza problemi ---------------- */
@@ -411,6 +471,30 @@ const pbsRoma = () => ({
     'backup-count': 14,
   })),
   '/nodes/localhost/tasks': [],
+  '/nodes/localhost/tasks-recent': [
+    {
+      worker_type: 'garbage_collection',
+      worker_id: 'roma',
+      status: 'OK',
+      starttime: now() - 12 * 3600,
+      endtime: now() - 11 * 3600,
+    },
+    {
+      worker_type: 'verificationjob',
+      worker_id: 'roma:v-weekly',
+      status: 'OK',
+      starttime: now() - 24 * 3600,
+      endtime: now() - 23 * 3600,
+    },
+  ],
+  '/admin/datastore/roma/status': {
+    'gc-status': {
+      'deduplication-factor': 8.4,
+      'disk-bytes': 5.1 * TB,
+      'index-data-bytes': 42.8 * TB,
+      'removed-bytes': 0.18 * TB,
+    },
+  },
 });
 
 /* ---------------- Costruzione dei report testuali (come li invia l'agent) ---------------- */
@@ -418,8 +502,17 @@ const pbsRoma = () => ({
 /** Chiave con cui i nodi simulati accettano gli aggiornamenti dal pannello (creata a ogni avvio). */
 const signer = demoSigner();
 
-function reportText({ host, product, api, extra = {}, agentVersion = AGENT_VERSION, remoteUpdate = true }) {
-  let out = `===PP:meta===\nagent_version=${agentVersion}\n${remoteUpdate ? `update_key=${signer.key}\n` : ''}hostname=${host}\nproduct=${product}\n${product}=${product === 'pve' ? 'pve-manager/8.3.2' : 'proxmox-backup-server 3.3.2'}\n`;
+function reportText({
+  host,
+  product,
+  api,
+  extra = {},
+  metaExtra = {},
+  agentVersion = AGENT_VERSION,
+  remoteUpdate = true,
+}) {
+  let out = `===PP:meta===\nagent_version=${agentVersion}\n${remoteUpdate ? `update_key=${signer.key}\n` : ''}hostname=${host}\nproduct=${product}\nkernel=6.8.12-4-pve\n${product}=${product === 'pve' ? 'pve-manager/8.3.2' : 'proxmox-backup-server 3.3.2'}\n`;
+  for (const [k, v] of Object.entries(metaExtra)) out += `${k}=${v}\n`;
   for (const [p, data] of Object.entries(api)) out += `===PP:api ${p}===\n${JSON.stringify(data)}\n`;
   for (const [k, v] of Object.entries(extra)) out += `===PP:${k}===\n${v}\n`;
   return out;
@@ -430,11 +523,15 @@ const SERVERS = [
   {
     site: 'Milano',
     name: 'Cluster produzione',
+    guiUrl: 'https://pve01.milano.azienda.it:8006',
+    bmcUrl: 'https://idrac-pve01.milano.lan',
+    notes: 'Rack A2 · Referente sede: Marco (int. 204) · Linea fibra primaria + backup 5G',
     reports: () => [
       {
         host: 'pve01',
         product: 'pve',
         api: milanoPve01(),
+        metaExtra: { kernel_latest: '6.8.12-8-pve', reboot_required: '1' },
         extra: {
           disk_smart: JSON.stringify([
             { dev: '/dev/nvme0n1', temp: 38, mediaErrors: 0 },
@@ -443,6 +540,10 @@ const SERVERS = [
             { dev: '/dev/sdb', temp: 47, reallocated: 18, pending: 4, uncorrectable: 2 },
           ]),
           ups: 'driver=nut\nups.model: APC Smart-UPS 1500\nups.status: OL\nbattery.charge: 100\nups.load: 34\nbattery.runtime: 2520',
+          hw_passport: 'vendor=Dell Inc.\nmodel=PowerEdge R750\nserial=7X9K2M3\nbios=1.14.2',
+          net_status:
+            'nic|eno1|up|10000\nnic|eno2|up|10000\nnic|eno3|up|1000\nbond|bond0|IEEE 802.3ad Dynamic link aggregation|2/2|',
+          ntp_status: 'source=chrony\nsynced=yes\noffset_sec=0.0004',
         },
       },
       {
@@ -454,6 +555,10 @@ const SERVERS = [
             { dev: '/dev/nvme0n1', temp: 41, mediaErrors: 0 },
             { dev: '/dev/nvme1n1', temp: 44, mediaErrors: 0 },
           ]),
+          hw_passport: 'vendor=Dell Inc.\nmodel=PowerEdge R740xd\nserial=4H2P9Q1\nbios=2.21.0',
+          net_status:
+            'nic|eno1|up|10000\nnic|eno2|down|\nbond|bond0|IEEE 802.3ad Dynamic link aggregation|1/2|eno2',
+          ntp_status: 'source=chrony\nsynced=yes\noffset_sec=0.0009',
           lspci:
             '02:00.0 RAID bus controller [0104]: Broadcom / LSI MegaRAID SAS-3 3108 [Invader] [1000:005d]',
           storcli_ctrl: hw.storcliCtrl,
@@ -466,6 +571,9 @@ const SERVERS = [
   {
     site: 'Roma',
     name: 'PVE laboratorio',
+    guiUrl: 'https://pve-roma.lan:8006',
+    bmcUrl: 'https://ipmi-roma.lan',
+    notes: 'Sala tecnica piano 1 · UPS Eaton dedicato',
     // agent rimasto alla versione precedente: nella pagina Agent risulta da aggiornare
     reports: () => [
       {
@@ -474,6 +582,10 @@ const SERVERS = [
         api: romaLab(),
         extra: {
           mdstat: hw.mdstatOk,
+          hw_passport: 'vendor=Supermicro\nmodel=SYS-510T-MR\nserial=SM2409812\nbios=3.2',
+          net_status: 'nic|enp3s0|up|1000\nnic|enp4s0|up|1000\nbond|bond0|802.3ad|2/2|',
+          ntp_status: 'source=chrony\nsynced=yes\noffset_sec=0.0002',
+          ups: 'driver=nut\nups.model: Eaton 5PX 1500i\nups.status: OL\nbattery.charge: 100\nups.load: 18\nbattery.runtime: 3900',
           disk_smart: JSON.stringify([
             { dev: '/dev/nvme0n1', temp: 37, mediaErrors: 0 },
             { dev: '/dev/sda', temp: 32, reallocated: 0, pending: 0, uncorrectable: 0 },
@@ -498,12 +610,17 @@ const SERVERS = [
     site: 'Milano',
     name: 'Backup',
     type: 'pbs',
+    guiUrl: 'https://pbs-milano.lan:8007',
+    bmcUrl: 'https://ilo-pbs-milano.lan',
     reports: () => [
       {
         host: 'pbs-milano',
         product: 'pbs',
         api: pbsMilano(),
         extra: {
+          hw_passport: 'vendor=HPE\nmodel=ProLiant DL380 Gen10\nserial=CZJ94201KL\nbios=U30 v2.94',
+          net_status: 'nic|eno1|up|10000\nnic|eno2|up|10000\nbond|bond0|802.3ad|2/2|',
+          ntp_status: 'source=chrony\nsynced=yes\noffset_sec=0.0005',
           lspci:
             '03:00.0 RAID bus controller [0104]: Hewlett-Packard Company Smart Array Gen9 Controllers [103c:3239]',
           ssacli_status: hw.ssacliStatus,
@@ -525,7 +642,16 @@ const SERVERS = [
 function seed({ servers }) {
   if (servers.listServers().length) return;
   for (const d of SERVERS)
-    servers.createServer({ mode: 'agent', type: d.type || 'pve', site: d.site, name: d.name, enabled: true });
+    servers.createServer({
+      mode: 'agent',
+      type: d.type || 'pve',
+      site: d.site,
+      name: d.name,
+      guiUrl: d.guiUrl || '',
+      bmcUrl: d.bmcUrl || '',
+      notes: d.notes || '',
+      enabled: true,
+    });
 }
 
 /* ---------------- Storico simulato (ultimi 60 giorni) ---------------- */

@@ -13,6 +13,7 @@ import { Loading } from './useApi.jsx';
 const SiteDetail = lazy(() => import('./pages/SiteDetail.jsx'));
 const ServerDetail = lazy(() => import('./pages/server/index.jsx'));
 const Disks = lazy(() => import('./pages/Disks.jsx'));
+const Guests = lazy(() => import('./pages/Guests.jsx'));
 const Certs = lazy(() => import('./pages/Certs.jsx'));
 const Simulator = lazy(() => import('./pages/Simulator.jsx'));
 const Alerts = lazy(() => import('./pages/Alerts.jsx'));
@@ -86,6 +87,7 @@ export default function App() {
               <Route path="sites/:site" element={<SiteDetail />} />
               <Route path="servers/:id" element={<ServerDetail />} />
               <Route path="disks" element={<Disks />} />
+              <Route path="guests" element={<Guests />} />
               <Route path="certs" element={<Certs />} />
               <Route path="simulator" element={<Simulator />} />
               <Route path="alerts" element={<Alerts />} />

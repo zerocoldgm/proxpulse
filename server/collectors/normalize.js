@@ -151,3 +151,52 @@ export function normalizeNodeCert(node, rawList) {
     san,
   };
 }
+
+/** Normalizza la lista di pacchetti APT pendenti da `/nodes/{node}/apt/update` (sola lettura). */
+export function normalizeAptUpdates(node, rawList) {
+  if (!Array.isArray(rawList)) return null;
+  const pkgs = list(rawList, 500);
+  let security = 0;
+  let proxmox = 0;
+  const highlights = [];
+  for (const p of pkgs) {
+    const name = text(p?.Package, 80);
+    if (!name) continue;
+    const origin = text(p?.Origin, 80);
+    const isSec = /security/i.test(origin) || /security/i.test(text(p?.Section, 80));
+    const isPve = /^(pve-|proxmox-|zfs|qemu|lxc|corosync)/i.test(name);
+    if (isSec) security++;
+    if (isPve) proxmox++;
+    if (highlights.length < 12 && (isSec || isPve)) {
+      highlights.push({
+        name,
+        oldVersion: text(p?.OldVersion, 48),
+        newVersion: text(p?.Version, 48),
+        security: isSec,
+      });
+    }
+  }
+  return { node, total: pkgs.length, security, proxmox, highlights };
+}
+
+/** Rileva se una versione Proxmox VE o PBS è fuori supporto (End-of-Life). */
+export function detectProxmoxEol(type, rawVersion) {
+  const m = String(rawVersion || '').match(/(\d+)\.(\d+)/);
+  if (!m) return { eol: false, major: null, note: '' };
+  const major = Number(m[1]);
+  if (type === 'pve' && major > 0 && major < 8) {
+    return {
+      eol: true,
+      major,
+      note: `Proxmox VE ${major} è fuori supporto ufficiale (EOL): pianifica l'aggiornamento a PVE 8/9.`,
+    };
+  }
+  if (type === 'pbs' && major > 0 && major < 3) {
+    return {
+      eol: true,
+      major,
+      note: `Proxmox Backup Server ${major} è fuori supporto ufficiale (EOL): pianifica l'aggiornamento a PBS 3.`,
+    };
+  }
+  return { eol: false, major, note: '' };
+}

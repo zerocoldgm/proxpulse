@@ -33,6 +33,7 @@ import { DriveBayView } from '../../components/DriveBayView.jsx';
 import { StorageRaidTopology } from '../../components/StorageRaidTopology.jsx';
 import { ServerHardwareView } from '../../components/ServerHardwareView.jsx';
 import { TlsCertCard } from './TlsCertCard.jsx';
+import { PbsHealthCard } from './PbsHealthCard.jsx';
 import {
   certDaysLeft,
   certStatus,
@@ -406,6 +407,8 @@ export function Details({ s, thresholds, hwCard, backupsCard, trendsCard, onRefr
           refreshing={refreshing}
         />
       )}
+
+      {s.type === 'pbs' && s.pbsHealth && <PbsHealthCard pbsHealth={s.pbsHealth} />}
 
       {/* Sezione visuale integrata Storage, RAID e Dischi (Bay dischi | Mappa RAID | Dettagli tecnici) */}
       <section aria-labelledby="server-storage-raid-heading" className="space-y-4">

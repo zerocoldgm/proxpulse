@@ -11,6 +11,9 @@ import {
   History,
   Wrench,
   MapPin,
+  ExternalLink,
+  Cpu,
+  StickyNote,
 } from 'lucide-react';
 import AgentModal from '../../components/AgentModal.jsx';
 import { BackupsCard } from '../../components/backups.jsx';
@@ -120,6 +123,28 @@ export default function ServerDetail() {
           </div>
         </div>
         <div className="flex flex-wrap gap-2">
+          {server.guiUrl && (
+            <a
+              href={server.guiUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="btn-ghost border-accent/40 text-accent-text"
+              title="Apri la pagina web di Proxmox in una nuova scheda"
+            >
+              <ExternalLink className="h-4 w-4" /> Apri GUI
+            </a>
+          )}
+          {server.bmcUrl && (
+            <a
+              href={server.bmcUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="btn-ghost"
+              title="Apri la console hardware iDRAC / iLO / IPMI"
+            >
+              <Cpu className="h-4 w-4" /> iDRAC / iLO
+            </a>
+          )}
           <MaintenanceButton
             serverId={server.id}
             active={Boolean(maintenance)}
@@ -137,6 +162,12 @@ export default function ServerDetail() {
         </div>
       </div>
 
+      {server.notes && (
+        <div className="mb-6 flex items-start gap-2.5 rounded-xl border border-line bg-surface-2/60 px-4 py-3 text-xs text-muted">
+          <StickyNote className="mt-0.5 h-4 w-4 shrink-0 text-accent-text" />
+          <span className="leading-relaxed text-fg/90">{server.notes}</span>
+        </div>
+      )}
       {refreshError && (
         <p
           role="alert"

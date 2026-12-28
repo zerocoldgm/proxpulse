@@ -167,6 +167,45 @@ function buildRunbook(issue) {
     };
   }
 
+  if (issue.category === 'network') {
+    const isNtp = /NTP|orologio/i.test(msg);
+    if (isNtp) {
+      return {
+        title: 'Pronto Soccorso: Orologio NTP non sincronizzato',
+        safety:
+          'Riallineare l’orologio non riavvia nessuna VM ma evita errori su 2FA, certificati TLS e cluster.',
+        steps: [
+          {
+            title: `Controlla lo stato NTP nella Shell di ${node}`,
+            desc: 'Verifica se chrony o systemd-timesyncd riesce a raggiungere i server NTP esterni.',
+            code: 'timedatectl status; command -v chronyc && chronyc tracking',
+          },
+          {
+            title: 'Forza la sincronizzazione o controlla che la porta UDP 123 sia aperta sul firewall',
+            desc: 'Se il nodo è su una rete isolata, punta chrony al server NTP aziendale (o al router della sede).',
+            code: 'systemctl restart chrony 2>/dev/null || systemctl restart systemd-timesyncd',
+          },
+        ],
+      };
+    }
+    return {
+      title: 'Pronto Soccorso: Rete fisica degradata o Bond/LACP con cavo scollegato',
+      safety:
+        'Con un bond ridondato il traffico continua sul cavo attivo, ma conviene ripristinare subito il secondo link.',
+      steps: [
+        {
+          title: `Verifica lo stato di schede fisiche e Bond nella Shell di ${node}`,
+          desc: 'Controlla quale interfaccia è DOWN oppure negoziata a 100 Mbps invece di 1/10 Gbps.',
+          code: 'ip -br link; ls /proc/net/bonding/ >/dev/null 2>&1 && cat /proc/net/bonding/*',
+        },
+        {
+          title: 'Controlla cavo patch, modulo SFP+ e porta sullo switch',
+          desc: 'Una discesa a 100 Mbps è quasi sempre un cavo RJ45 difettoso o un connettore leggermente sfilato.',
+        },
+      ],
+    };
+  }
+
   if (issue.category === 'ups') {
     return {
       title: 'Pronto Soccorso: Allarme UPS / Alimentazione',

@@ -20,6 +20,9 @@ const EMPTY = {
   profile: 'essential',
   site: '',
   name: '',
+  guiUrl: '',
+  bmcUrl: '',
+  notes: '',
   host: '',
   port: 8006,
   tokenId: '',
@@ -83,9 +86,19 @@ export function ServerForm({ initial, sites, onClose, onSaved }) {
               name: f.name,
               type: f.type,
               profile: f.profile || 'essential',
+              guiUrl: f.guiUrl || '',
+              bmcUrl: f.bmcUrl || '',
+              notes: f.notes || '',
               enabled: f.enabled,
             }
-          : { ...f, profile: f.profile || 'essential', port: Number(f.port) };
+          : {
+              ...f,
+              profile: f.profile || 'essential',
+              guiUrl: f.guiUrl || '',
+              bmcUrl: f.bmcUrl || '',
+              notes: f.notes || '',
+              port: Number(f.port),
+            };
       if (editing) {
         if (!body.tokenSecret) delete body.tokenSecret;
         await api.put(`/servers/${initial.id}`, body);
@@ -241,6 +254,40 @@ export function ServerForm({ initial, sites, onClose, onSaved }) {
           ))}
         </div>
       </Field>
+
+      {/* 5. Accesso rapido e note sede (opzionale) */}
+      <div className="space-y-3 rounded-2xl border border-line bg-surface-2/30 p-4">
+        <div className="text-xs font-semibold text-fg">Accesso rapido & Note operative (opzionale)</div>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="URL GUI Proxmox">
+            <input
+              className="input"
+              value={f.guiUrl || ''}
+              onChange={set('guiUrl')}
+              placeholder={f.type === 'pbs' ? 'https://pbs.sede.lan:8007' : 'https://pve.sede.lan:8006'}
+              maxLength={220}
+            />
+          </Field>
+          <Field label="URL iDRAC / iLO / IPMI">
+            <input
+              className="input"
+              value={f.bmcUrl || ''}
+              onChange={set('bmcUrl')}
+              placeholder="https://idrac.sede.lan"
+              maxLength={220}
+            />
+          </Field>
+        </div>
+        <Field label="Note sede / Referente">
+          <input
+            className="input"
+            value={f.notes || ''}
+            onChange={set('notes')}
+            placeholder="Es. Rack A2 · Referente Marco int. 204"
+            maxLength={600}
+          />
+        </Field>
+      </div>
 
       {/* Opzioni avanzate (Connessione diretta API / abilitazione) */}
       <div className="rounded-2xl border border-line bg-surface-2/30">

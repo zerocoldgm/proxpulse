@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   BellRing,
+  Boxes,
   CircuitBoard,
   DatabaseBackup,
   FileKey2,
@@ -110,6 +111,12 @@ function CommandPaletteDialog({ onClose, onQuickAdd, onOpenReport }) {
       { to: '/', title: 'Panoramica', sub: 'Topologia, Mappa Italia e stato sedi', icon: LayoutDashboard },
       { to: '/disks', title: 'Dischi e RAID', sub: 'Bay dischi, Mappa RAID e temperature', icon: HardDrive },
       {
+        to: '/guests',
+        title: 'VM e Container',
+        sub: 'Inventario globale di tutte le VM/CT su tutte le sedi',
+        icon: Boxes,
+      },
+      {
         to: '/certs',
         title: 'Certificati TLS',
         sub: 'Scadenze 30g/7g e guida 1-2-3 al rinnovo',
@@ -187,6 +194,19 @@ function CommandPaletteDialog({ onClose, onQuickAdd, onOpenReport }) {
         status: s.status,
         run: () => navigate(`/servers/${s.id}`),
       });
+
+      for (const g of (s.guestList || []).slice(0, 120)) {
+        out.push({
+          id: `guest:${s.id}:${g.type}:${g.vmid}`,
+          group: 'VM e Container',
+          title: `${g.type === 'qemu' ? 'VM' : 'CT'} ${g.vmid} · ${g.name}`,
+          sub: `${s.site ? `${s.site} · ` : ''}${s.name} (${g.node}) · ${g.status === 'running' ? 'Accesa' : 'Spenta'}`,
+          keywords: `vm ct container ${g.vmid} ${g.name} ${g.node} ${s.name} ${s.site || ''}`,
+          icon: Boxes,
+          status: g.status === 'running' ? 'ok' : 'disabled',
+          run: () => navigate(`/servers/${s.id}`),
+        });
+      }
 
       const seenSerial = new Set();
       for (const h of s.hwraid || []) {

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { config } from '../config.js';
 import { evaluate as evaluateWith } from './health.js';
 import { computeHealthScore, findBadDevices } from '../../shared/health.js';
-import { normalizeNodeCert } from '../collectors/normalize.js';
+import { normalizeNodeCert, normalizeAptUpdates, detectProxmoxEol } from '../collectors/normalize.js';
 import { parseAgentReport } from '../agent/report.js';
 
 const evaluate = (snapshot) => evaluateWith(snapshot, config.thresholds);
@@ -258,4 +258,69 @@ test('UPS (NUT e apcupsd) e Health Score globale 0..100', () => {
     computeHealthScore([{ ...base(), ups: [{ node: 'pve1', ...nutReport.ups }] }], config.thresholds).score <
       100,
   );
+});
+
+test('Agent v15: passaporto DMI, rete fisica/Bond/NTP, kernel reboot, APT ed EOL', () => {
+  const rep = parseAgentReport(
+    '===PP:meta===\nagent_version=15\nhostname=pve1\nproduct=pve\n' +
+      'kernel=6.8.12-4-pve\nkernel_latest=6.8.12-8-pve\nreboot_required=1\n' +
+      '===PP:hw_passport===\nvendor=Dell Inc.\nmodel=PowerEdge R750\nserial=7X9K2M3\nbios=1.14.2\n' +
+      '===PP:net_status===\nnic|eno1|up|10000\nnic|eno3|up|100\nbond|bond0|IEEE 802.3ad|1/2|eno2\n' +
+      '===PP:ntp_status===\nsource=chrony\nsynced=no\noffset_sec=0.45\n',
+  );
+  assert.equal(rep.kernel, '6.8.12-4-pve');
+  assert.equal(rep.kernelLatest, '6.8.12-8-pve');
+  assert.equal(rep.rebootRequired, true);
+  assert.deepEqual(rep.passport, {
+    vendor: 'Dell Inc.',
+    model: 'PowerEdge R750',
+    serial: '7X9K2M3',
+    bios: '1.14.2',
+  });
+  assert.equal(rep.network.nics.length, 2);
+  assert.equal(rep.network.bonds[0].name, 'bond0');
+  assert.deepEqual(rep.network.bonds[0].downSlaves, ['eno2']);
+  assert.equal(rep.ntp.synced, false);
+
+  const apt = normalizeAptUpdates('pve1', [
+    { Package: 'pve-manager', OldVersion: '8.3.2', Version: '8.3.4', Origin: 'Proxmox' },
+    { Package: 'openssl', OldVersion: '3.0.15', Version: '3.0.16', Origin: 'Debian-Security' },
+  ]);
+  assert.equal(apt.total, 2);
+  assert.equal(apt.security, 1);
+
+  assert.equal(detectProxmoxEol('pve', '7.4-17').eol, true);
+  assert.equal(detectProxmoxEol('pve', '8.3.2').eol, false);
+  assert.equal(detectProxmoxEol('pbs', '2.4-7').eol, true);
+  assert.equal(detectProxmoxEol('pbs', '3.3.1').eol, false);
+
+  // Bond degradato 1/2 + NIC a 100Mbps + NTP fuori sincronia => warning + avvisi rete
+  const netRes = evaluate({
+    ...base(),
+    network: [{ node: 'pve1', ...rep.network }],
+    ntp: [{ node: 'pve1', ...rep.ntp }],
+  });
+  assert.equal(netRes.status, 'warning');
+  assert.ok(netRes.issues.some((i) => i.category === 'network' && /bond0.*degradato: 1\/2/.test(i.message)));
+  assert.ok(netRes.issues.some((i) => i.category === 'network' && /eno3.*100 Mbps/.test(i.message)));
+  assert.ok(netRes.issues.some((i) => i.category === 'network' && /NTP non sincronizzato/.test(i.message)));
+
+  // Bond completamente giù (0/2) => critical
+  const downBondRes = evaluate({
+    ...base(),
+    network: [
+      { node: 'pve1', nics: [], bonds: [{ name: 'bond0', up: 0, total: 2, downSlaves: ['eno1', 'eno2'] }] },
+    ],
+  });
+  assert.equal(downBondRes.status, 'critical');
+
+  // Kernel reboot e versione EOL producono segnalazioni informative senza degradare lo stato del server
+  const infoRes = evaluate({
+    ...base(),
+    nodeSystems: [{ node: 'pve1', kernel: rep.kernel, kernelLatest: rep.kernelLatest, rebootRequired: true }],
+    eol: detectProxmoxEol('pve', '7.4-17'),
+  });
+  assert.equal(infoRes.status, 'ok');
+  assert.ok(infoRes.issues.some((i) => i.severity === 'info' && /Riavvio consigliato/.test(i.message)));
+  assert.ok(infoRes.issues.some((i) => i.severity === 'info' && /fuori supporto/.test(i.message)));
 });

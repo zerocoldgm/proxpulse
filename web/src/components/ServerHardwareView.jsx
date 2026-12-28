@@ -14,6 +14,10 @@ import {
   ShieldCheck,
   Thermometer,
   Zap,
+  Network,
+  Clock,
+  Tag,
+  RotateCw,
 } from 'lucide-react';
 import { RingGauge, StatusBadge, StatusDot } from './ui.jsx';
 import { certDaysLeft, certStatus, diskStatus, hwDriveStatus, poolStatus } from '../../../shared/health.js';
@@ -111,6 +115,10 @@ export function ServerHardwareView({ server, thresholds }) {
   const nodeHw = (server.hwraid || []).find((h) => h.node === node.name);
   const nodeCert = (server.certs || []).find((c) => c.node === node.name);
   const nodeUps = (server.ups || []).find((u) => u.node === node.name);
+  const nodePassport = (server.passports || []).find((p) => p.node === node.name);
+  const nodeNet = (server.network || []).find((x) => x.node === node.name);
+  const nodeNtp = (server.ntp || []).find((x) => x.node === node.name);
+  const nodeSys = (server.nodeSystems || []).find((x) => x.node === node.name);
 
   const cpuPct = node.online && typeof node.cpu === 'number' ? Math.min(100, Math.round(node.cpu * 100)) : 0;
   const memPct = node.online && node.maxmem ? Math.min(100, Math.round(pct(node.mem, node.maxmem))) : 0;
@@ -359,10 +367,47 @@ export function ServerHardwareView({ server, thresholds }) {
             <CircuitBoard className="h-4 w-4 text-accent-text" />
             <h3 className="text-sm font-semibold">Mappa Hardware Interna · {node.name}</h3>
           </div>
-          <span className="font-mono text-xs text-muted">
-            {node.online ? `Uptime ${uptime(node.uptime)}` : 'Nodo offline'}
-          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            {nodeSys?.rebootRequired && (
+              <span className="inline-flex items-center gap-1 rounded-full border border-warn/45 bg-warn/15 px-2 py-0.5 text-[11px] font-semibold text-warn">
+                <RotateCw className="h-3 w-3" /> Riavvio kernel richiesto
+              </span>
+            )}
+            <span className="font-mono text-xs text-muted">
+              {node.online ? `Uptime ${uptime(node.uptime)}` : 'Nodo offline'}
+            </span>
+          </div>
         </div>
+
+        {/* Passaporto Hardware Chassis (DMI: Marca, Modello, Service Tag, BIOS, Kernel) */}
+        {(nodePassport || nodeSys?.kernel) && (
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line bg-surface-2/50 px-5 py-3 text-xs">
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5">
+              <span className="inline-flex items-center gap-1.5 font-semibold text-fg">
+                <Tag className="h-3.5 w-3.5 text-accent-text" />
+                {[nodePassport?.vendor, nodePassport?.model].filter(Boolean).join(' · ') ||
+                  'Passaporto Hardware'}
+              </span>
+              {nodePassport?.serial && (
+                <span className="font-mono text-muted">
+                  Service Tag: <strong className="text-fg">{nodePassport.serial}</strong>
+                </span>
+              )}
+              {nodePassport?.bios && <span className="font-mono text-muted">BIOS {nodePassport.bios}</span>}
+              {nodeSys?.kernel && <span className="font-mono text-muted">Kernel {nodeSys.kernel}</span>}
+            </div>
+            {nodePassport?.serial && (
+              <button
+                type="button"
+                onClick={() => copySerial(nodePassport.serial)}
+                className="btn-ghost px-2.5 py-1 text-[11px]"
+              >
+                {copiedSerial ? <Check className="h-3 w-3 text-ok" /> : <Copy className="h-3 w-3" />}
+                Copia Service Tag
+              </button>
+            )}
+          </div>
+        )}
 
         <div className="topo-canvas grid gap-4 p-4 sm:p-5 lg:grid-cols-2">
           {/* Blocco CPU Socket + matrice core animata */}
@@ -600,6 +645,101 @@ export function ServerHardwareView({ server, thresholds }) {
               )}
             </div>
           </div>
+
+          {/* Blocco Rete Fisica, Bond/LACP e Orologio NTP */}
+          {(nodeNet || nodeNtp) && (
+            <div className="rounded-2xl border border-line bg-surface/95 p-4 lg:col-span-2">
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5">
+                  <span className="grid h-9 w-9 place-items-center rounded-xl border border-accent/35 bg-accent/15 text-accent-text">
+                    <Network className="h-4 w-4" />
+                  </span>
+                  <div>
+                    <div className="text-[10px] font-bold tracking-wider text-faint uppercase">
+                      Rete Fisica, Bond/LACP & Orologio NTP
+                    </div>
+                    <div className="text-sm font-bold text-fg">
+                      {nodeNet?.nics?.length || 0} schede fisiche · {nodeNet?.bonds?.length || 0} bond
+                    </div>
+                  </div>
+                </div>
+                {nodeNtp && (
+                  <span
+                    className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold ${
+                      nodeNtp.synced ? 'border-ok/35 bg-ok/10 text-ok' : 'border-warn/45 bg-warn/15 text-warn'
+                    }`}
+                  >
+                    <Clock className="h-3.5 w-3.5" />
+                    {nodeNtp.synced
+                      ? `NTP sincronizzato (${nodeNtp.source}${nodeNtp.offsetMs !== null ? ` · ${nodeNtp.offsetMs} ms` : ''})`
+                      : `NTP NON sincronizzato (${nodeNtp.source})`}
+                  </span>
+                )}
+              </div>
+
+              <div className="flex flex-wrap gap-2">
+                {(nodeNet?.bonds || []).map((b) => {
+                  const degraded = b.up < b.total;
+                  return (
+                    <div
+                      key={`bond:${b.name}`}
+                      className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-xs ${
+                        b.up === 0
+                          ? 'border-crit/45 bg-crit/10'
+                          : degraded
+                            ? 'border-warn/45 bg-warn/10'
+                            : 'border-ok/35 bg-ok/[0.06]'
+                      }`}
+                    >
+                      <StatusDot
+                        status={b.up === 0 ? 'critical' : degraded ? 'warning' : 'ok'}
+                        size="h-2 w-2"
+                        pulse={degraded}
+                      />
+                      <span className="font-mono font-bold text-fg">{b.name}</span>
+                      <span className="text-muted">
+                        ({b.up}/{b.total} link
+                        {b.downSlaves?.length ? ` · giù: ${b.downSlaves.join(', ')}` : ''})
+                      </span>
+                    </div>
+                  );
+                })}
+                {(nodeNet?.nics || []).map((nic) => {
+                  const isUp = nic.state === 'up';
+                  const slow = isUp && nic.speedMbps === 100;
+                  const speedTxt = nic.speedMbps
+                    ? nic.speedMbps >= 1000
+                      ? `${nic.speedMbps / 1000} Gbps`
+                      : `${nic.speedMbps} Mbps`
+                    : '';
+                  return (
+                    <div
+                      key={`nic:${nic.name}`}
+                      className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-xs ${
+                        slow
+                          ? 'border-warn/45 bg-warn/10'
+                          : isUp
+                            ? 'border-line bg-surface-2/60'
+                            : 'border-line/70 bg-surface-2/30 opacity-75'
+                      }`}
+                    >
+                      <StatusDot
+                        status={slow ? 'warning' : isUp ? 'ok' : 'disabled'}
+                        size="h-2 w-2"
+                        pulse={false}
+                      />
+                      <span className="font-mono font-semibold text-fg">{nic.name}</span>
+                      <span
+                        className={`font-mono text-[11px] ${slow ? 'font-bold text-warn' : 'text-muted'}`}
+                      >
+                        {isUp ? speedTxt || 'UP' : nic.state.toUpperCase()}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </div>
       </section>
     </div>
