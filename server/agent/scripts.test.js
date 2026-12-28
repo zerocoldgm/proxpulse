@@ -449,9 +449,13 @@ test('agent a impatto ridotto: unit systemd con limiti, nessun log storcli resid
   assert.equal(run.code, 0, run.output);
 
   const unit = read('pve1', 'etc/systemd/system/proxpulse-agent.service');
+  assert.match(unit, /Nice=19/);
   assert.match(unit, /IOSchedulingClass=idle/);
-  assert.match(unit, /CPUQuota=15%/);
-  assert.match(unit, /MemoryMax=128M/);
+  assert.match(unit, /CPUQuota=10%/);
+  assert.match(unit, /MemoryMax=96M/);
+  assert.match(unit, /TasksMax=32/);
+  assert.match(unit, /OOMScoreAdjust=1000/);
+  assert.match(unit, /PrivateTmp=yes/);
 
   // storcli viene chiamato con nolog e MegaSAS.log viene comunque ripulito
   const calls1 = fs.readFileSync(storcliLog, 'utf8').trim().split('\n');
