@@ -392,7 +392,7 @@ export function ViewSwitch({ value, onChange, options, label }) {
     <div
       role="group"
       aria-label={label}
-      className="inline-flex items-center gap-1 rounded-xl border border-line bg-surface p-1"
+      className="inline-flex flex-wrap items-center gap-1 rounded-xl border border-line bg-surface p-1"
     >
       {options.map(({ id, label: text, icon: Icon }) => {
         const active = value === id;

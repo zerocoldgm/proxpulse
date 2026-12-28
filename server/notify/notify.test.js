@@ -5,6 +5,7 @@ import path from 'node:path';
 import { testServices } from '../testing/services.js';
 import { createChannels } from './channels.js';
 import { buildMessage } from './message.js';
+import { isInQuietHours, selectEvents } from './index.js';
 import { fakeHttp, fakeSmtp } from '../testing/fakes.js';
 
 const SITE = { id: 's1', name: 'Sede Milano' };
@@ -237,4 +238,35 @@ test('Telegram: trova il chat ID dalle chat che hanno scritto al bot', async (t)
   assert.deepEqual(await channels.telegramChats(TG_TOKEN), [
     { id: '987', name: 'Mario Rossi', type: 'private' },
   ]);
+});
+
+test('fascia silenziosa notturna: silenzia i warning di notte ma fa passare i critici se consentito', () => {
+  const rules = {
+    warnings: true,
+    resolved: true,
+    quietHours: { enabled: true, from: '23:00', to: '07:00', allowCritical: true },
+  };
+  const at0200 = new Date(2026, 0, 1, 2, 15);
+  const at1400 = new Date(2026, 0, 1, 14, 0);
+  assert.equal(isInQuietHours(rules.quietHours, at0200), true);
+  assert.equal(isInQuietHours(rules.quietHours, at1400), false);
+
+  const events = [
+    { ...DISK, kind: 'open' },
+    { ...FULL, kind: 'open' },
+    { ...DISK, kind: 'resolved' },
+  ];
+  // Alle 02:15 passa solo il problema critico aperto (warning e risolto restano silenziosi)
+  assert.deepEqual(
+    selectEvents(events, rules, at0200).map((e) => e.category),
+    ['disk'],
+  );
+  // Alle 14:00 passano tutti e 3
+  assert.equal(selectEvents(events, rules, at1400).length, 3);
+  // Se allowCritical=false, di notte non passa nulla
+  assert.equal(
+    selectEvents(events, { ...rules, quietHours: { ...rules.quietHours, allowCritical: false } }, at0200)
+      .length,
+    0,
+  );
 });

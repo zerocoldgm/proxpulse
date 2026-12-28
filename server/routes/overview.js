@@ -35,7 +35,16 @@ const placeholder = (s, hwraid) => ({
   issues: [],
 });
 
-export function overviewRoutes({ config, servers, poller, alerts, events, maintenance, reports }) {
+export function overviewRoutes({
+  config,
+  servers,
+  poller,
+  alerts,
+  events,
+  maintenance,
+  reports,
+  notifySettings,
+}) {
   const r = Router();
   const { getActiveIssues, getHistory, acknowledge, withAlertState, inStartupGrace } = alerts;
 
@@ -64,11 +73,14 @@ export function overviewRoutes({ config, servers, poller, alerts, events, mainte
   });
 
   r.get('/alerts', (_req, res) => {
+    const ns = notifySettings?.getPublicSettings?.();
+    const activeChannels = ns ? ['telegram', 'email', 'webhook'].filter((ch) => ns[ch]?.enabled) : [];
     // starting: appena partito, ProxPulse non apre ancora avvisi (aspetta i dati di tutte le sedi)
     res.json({
       active: getActiveIssues().sort(bySeverity),
       history: getHistory(),
       starting: inStartupGrace(),
+      activeChannels,
     });
   });
 

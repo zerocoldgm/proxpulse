@@ -106,10 +106,16 @@ test('Proxmox Fleet Pack: link rapidi, Passaporto DMI/Bond, inventario VM/CT, Ag
   await expect(arch2).toContainText('bond0');
   await expect(arch2).toContainText('1/2 link');
 
-  // Inventario globale VM e Container
+  // Inventario globale VM e Container: Griglia visuale, Drawer ispettore, Mappa Nodi e Tabella
   await page.getByRole('link', { name: 'VM e CT', exact: true }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'VM e Container' })).toBeVisible();
   await page.getByPlaceholder(/Cerca VM/).fill('web01');
+  await page.getByRole('button', { name: /web01/ }).first().click();
+  await expect(page.getByRole('dialog', { name: /web01/ })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Mappa Nodi' }).click();
+  await expect(page.getByRole('region', { name: 'Mappa visuale Nodi e VM' })).toBeVisible();
+  await page.getByRole('button', { name: 'Tabella' }).click();
   await expect(page.getByRole('table')).toContainText('web01');
 
   // Aggiornamenti & Kernel sui nodi Proxmox dentro /updates

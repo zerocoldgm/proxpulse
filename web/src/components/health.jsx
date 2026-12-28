@@ -1,15 +1,25 @@
 import { useState } from 'react';
 import {
   AlertTriangle,
+  ArchiveRestore,
+  ArrowUpRight,
+  BatteryCharging,
   CircleAlert,
   CircleCheck,
-  Info,
-  PowerOff,
+  Clock,
+  Cpu,
   Database,
-  ChevronRight,
+  FileKey2,
   HardDrive,
-  UserCheck,
+  Info,
   LifeBuoy,
+  Network,
+  Package,
+  PowerOff,
+  Server,
+  ChevronRight,
+  UserCheck,
+  Wrench,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { ScrollX, StatusBadge, StatusDot, Bar, tone } from './ui.jsx';
@@ -271,73 +281,148 @@ export const SEV_ICON = {
   ok: CircleCheck,
 };
 
-/** @param {{ issues: any[], showServer?: boolean, onAck?: (issue: any) => void, empty?: string }} props */
+const CAT_ICON = {
+  disk: HardDrive,
+  raid: Database,
+  storage: HardDrive,
+  backup: ArchiveRestore,
+  network: Network,
+  cert: FileKey2,
+  ups: BatteryCharging,
+  server: Server,
+  node: Cpu,
+  updates: Package,
+};
+
+const SEV_BORDER = {
+  critical: 'border-l-crit bg-crit/[0.04]',
+  offline: 'border-l-off bg-off/[0.05]',
+  warning: 'border-l-warn bg-warn/[0.03]',
+  info: 'border-l-info bg-surface-2/30',
+};
+
+/** @param {{ issues: any[], showServer?: boolean, onAck?: (issue: any) => void, onSilence?: (issue: any) => void, silencingId?: string | null, empty?: string }} props */
 export function IssueList({
   issues,
   showServer = true,
   onAck,
+  onSilence,
+  silencingId = null,
   empty = 'Nessun problema rilevato. Tutto funziona correttamente.',
 }) {
   const [guideIssue, setGuideIssue] = useState(/** @type {any | null} */ (null));
 
   if (!issues.length)
     return (
-      <div className="flex items-center gap-3 px-5 py-6 text-sm text-muted">
-        <CircleCheck className="h-5 w-5 text-ok" /> {empty}
+      <div className="flex items-center gap-3 px-5 py-8 text-sm text-muted">
+        <span className="grid h-9 w-9 place-items-center rounded-xl border border-ok/35 bg-ok/15 text-ok">
+          <CircleCheck className="h-5 w-5" />
+        </span>
+        <span>{empty}</span>
       </div>
     );
   return (
     <>
-      <ul className="divide-y divide-line/70">
+      <ul className="space-y-2.5 p-4">
         {issues.map((i, idx) => {
-          const Icon = SEV_ICON[i.severity] || Info;
+          const CatIcon = CAT_ICON[i.category] || SEV_ICON[i.severity] || Info;
           const showGuide = i.severity !== 'info';
+          const isAcked = Boolean(i.ackedAt);
+          const t = tone(i.severity);
+          const leftCls = SEV_BORDER[i.severity] || 'border-l-line bg-surface-2/40';
           return (
-            <li key={(i.key || i.message) + idx} className="flex flex-wrap items-start gap-3 px-5 py-3">
-              <Icon className={`mt-0.5 h-4 w-4 shrink-0 ${tone(i.severity).text}`} />
-              <div className="min-w-0 flex-1">
-                <p className="text-sm">{i.message}</p>
-                <p className="mt-0.5 text-xs text-muted">
-                  {showServer && i.server && (
-                    <>
-                      <Link to={i.link || `/servers/${i.serverId}`} className="hover:text-accent">
-                        {i.server}
-                      </Link>{' '}
-                      ·{' '}
-                    </>
+            <li
+              key={(i.key || i.message) + idx}
+              className={`rounded-2xl border border-line border-l-4 p-4 transition-colors ${leftCls} ${
+                isAcked ? 'opacity-80' : ''
+              }`}
+            >
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="flex min-w-0 flex-1 items-start gap-3">
+                  <span
+                    className={`mt-0.5 grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-line bg-surface ${t.text}`}
+                    aria-hidden="true"
+                  >
+                    <CatIcon className="h-4 w-4" />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <StatusBadge status={i.severity} />
+                      <span className="rounded-md bg-surface-3 px-2 py-0.5 text-[11px] font-medium text-muted">
+                        {CATEGORY_LABEL[i.category] || i.category}
+                      </span>
+                      {i.node && (
+                        <span className="rounded-md border border-line bg-surface px-1.5 py-0.5 font-mono text-[10px] text-muted">
+                          {i.node}
+                        </span>
+                      )}
+                      {isAcked && (
+                        <span className="inline-flex items-center gap-1 rounded-full border border-info/35 bg-info/15 px-2 py-0.5 text-[10px] font-semibold text-info">
+                          <UserCheck className="h-3 w-3" /> Preso in carico {ago(i.ackedAt)}
+                        </span>
+                      )}
+                    </div>
+                    <p className="mt-1.5 text-sm font-medium leading-snug text-fg">{i.message}</p>
+                    <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
+                      {showServer && i.server && (
+                        <Link
+                          to={i.link || `/servers/${i.serverId}`}
+                          className="inline-flex items-center gap-1 font-semibold text-accent-text hover:underline"
+                        >
+                          <span>{i.server}</span>
+                          <ArrowUpRight className="h-3 w-3" />
+                        </Link>
+                      )}
+                      {i.firstSeen && (
+                        <span className="inline-flex items-center gap-1 text-faint">
+                          <Clock className="h-3 w-3" /> aperto da {ago(i.firstSeen)}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                  {showGuide && (
+                    <button
+                      type="button"
+                      className="btn-ghost border-accent/40 px-2.5 py-1.5 text-xs font-medium text-accent-text hover:bg-accent/15"
+                      onClick={() => setGuideIssue(i)}
+                      title="Apri la procedura guidata passo-passo 1-2-3 per risolvere questo problema"
+                    >
+                      <LifeBuoy className="h-3.5 w-3.5" /> Guida 1-2-3
+                    </button>
                   )}
-                  {CATEGORY_LABEL[i.category] || i.category}
-                  {i.node && <> · nodo {i.node}</>}
-                  {i.firstSeen && <> · da {ago(i.firstSeen)}</>}
-                  {i.ackedAt && <span className="text-info"> · preso in carico {ago(i.ackedAt)}</span>}
-                </p>
-              </div>
-              <div className="flex shrink-0 flex-wrap items-center gap-1.5">
-                {showGuide && (
-                  <button
-                    type="button"
-                    className="btn-ghost border-accent/35 px-2.5 py-1 text-xs text-accent-text hover:bg-accent/15"
-                    onClick={() => setGuideIssue(i)}
-                    title="Apri la procedura guidata passo-passo 1-2-3 per risolvere questo problema"
-                  >
-                    <LifeBuoy className="h-3.5 w-3.5" /> Guida 1-2-3
-                  </button>
-                )}
-                {onAck && i.key && (
-                  <button
-                    type="button"
-                    className="btn-ghost shrink-0 px-2.5 py-1 text-xs"
-                    onClick={() => onAck(i)}
-                    title={
-                      i.ackedAt
-                        ? 'Riattiva i promemoria per questo problema'
-                        : 'Ferma i promemoria: ci stai già lavorando'
-                    }
-                  >
-                    <UserCheck className="h-3.5 w-3.5" />{' '}
-                    {i.ackedAt ? 'Annulla presa in carico' : 'Preso in carico'}
-                  </button>
-                )}
+                  {onAck && i.key && (
+                    <button
+                      type="button"
+                      className={`shrink-0 px-2.5 py-1.5 text-xs ${
+                        isAcked ? 'btn-ghost border-info/35 text-info' : 'btn-ghost'
+                      }`}
+                      onClick={() => onAck(i)}
+                      title={
+                        isAcked
+                          ? 'Riattiva i promemoria per questo problema'
+                          : 'Ferma i promemoria: ci stai già lavorando'
+                      }
+                    >
+                      <UserCheck className="h-3.5 w-3.5" />{' '}
+                      {isAcked ? 'Annulla presa in carico' : 'Preso in carico'}
+                    </button>
+                  )}
+                  {onSilence && i.serverId && (
+                    <button
+                      type="button"
+                      disabled={silencingId === i.serverId}
+                      className="btn-ghost px-2.5 py-1.5 text-xs"
+                      onClick={() => onSilence(i)}
+                      title="Metti in manutenzione questo server per 2 ore (sospende le notifiche)"
+                    >
+                      <Wrench className="h-3.5 w-3.5" />
+                      {silencingId === i.serverId ? 'Silenziato…' : 'Silenzia 2h'}
+                    </button>
+                  )}
+                </div>
               </div>
             </li>
           );

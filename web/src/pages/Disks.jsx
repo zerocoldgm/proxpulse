@@ -1,5 +1,14 @@
 import { useMemo, useState } from 'react';
-import { HardDrive, Database, CircuitBoard, List, Network, LayoutGrid } from 'lucide-react';
+import {
+  HardDrive,
+  Database,
+  CircuitBoard,
+  List,
+  Network,
+  LayoutGrid,
+  Thermometer,
+  Gauge,
+} from 'lucide-react';
 import { HwRaidNode, hwNodeStatus } from '../components/hwraid.jsx';
 import { StorageRaidTopology } from '../components/StorageRaidTopology.jsx';
 import { DriveBayView } from '../components/DriveBayView.jsx';
@@ -8,11 +17,10 @@ import {
   Card,
   CardHeader,
   PageHeader,
-  Panel,
-  RingGauge,
   Segmented,
   StatusDot,
   ViewSwitch,
+  VisualKpi,
 } from '../components/ui.jsx';
 import { Loading } from '../useApi.jsx';
 import { DiskTable, PoolCard } from '../components/health.jsx';
@@ -85,6 +93,32 @@ export default function Disks() {
     serverFilter === 'all' ? overview.servers : overview.servers.filter((s) => s.id === serverFilter);
   const disksPct = totalDisks ? Math.round(((totalDisks - failed) / totalDisks) * 100) : 100;
   const raidPct = totalRaids ? Math.round(((totalRaids - badPools) / totalRaids) * 100) : 100;
+  const allTemps = [
+    ...disks.map((d) => d.temp).filter((v) => typeof v === 'number'),
+    ...hwDrives.map((d) => d.tempC).filter((v) => typeof v === 'number'),
+  ];
+  const maxTemp = allTemps.length ? Math.max(...allTemps) : null;
+  const allWear = [
+    ...disks.map((d) => d.wearout).filter((v) => typeof v === 'number'),
+    ...hwDrives.map((d) => d.wearout).filter((v) => typeof v === 'number'),
+  ];
+  const minWear = allWear.length ? Math.min(...allWear) : null;
+  const tempStatus =
+    maxTemp === null
+      ? 'ok'
+      : maxTemp >= (t?.diskTempCrit ?? 65)
+        ? 'critical'
+        : maxTemp >= (t?.diskTempWarn ?? 55)
+          ? 'warning'
+          : 'ok';
+  const wearStatus =
+    minWear === null
+      ? 'ok'
+      : minWear <= (t?.wearoutCrit ?? 5)
+        ? 'critical'
+        : minWear <= (t?.wearoutWarn ?? 20)
+          ? 'warning'
+          : 'ok';
 
   return (
     <>
@@ -107,42 +141,57 @@ export default function Disks() {
         }
       />
 
-      {/* Riepilogo visuale salute dischi e RAID */}
-      <div className="mb-5 grid gap-4 sm:grid-cols-2">
-        <Panel
-          className={`flex items-center justify-between gap-4 p-5 ${failed ? 'border-crit/40 bg-gradient-to-r from-crit/10 via-surface to-surface' : ''}`}
-        >
-          <div className="flex min-w-0 items-center gap-4">
-            <StatusDot status={failed ? 'critical' : 'ok'} size="h-3 w-3" />
-            <div className="min-w-0">
-              <div className={`text-base font-semibold ${failed ? 'text-crit' : ''}`}>
-                {failed
-                  ? `${failed} ${failed === 1 ? 'disco richiede' : 'dischi richiedono'} sostituzione`
-                  : 'Tutti i dischi sono sani'}
-              </div>
-              <div className="text-xs text-muted">SMART, temperatura e vita residua SSD/NVMe</div>
-            </div>
-          </div>
-          <RingGauge value={disksPct} size={46} stroke={3.5} invert warn={99} crit={85} />
-        </Panel>
-        <Panel
-          className={`flex items-center justify-between gap-4 p-5 ${badPools ? 'border-crit/40 bg-gradient-to-r from-crit/10 via-surface to-surface' : ''}`}
-        >
-          <div className="flex min-w-0 items-center gap-4">
-            <StatusDot status={badPools ? 'critical' : 'ok'} size="h-3 w-3" />
-            <div className="min-w-0">
-              <div className={`text-base font-semibold ${badPools ? 'text-crit' : ''}`}>
-                {badPools
-                  ? `${badPools} array RAID con problemi`
-                  : totalRaids
-                    ? 'Tutti gli array RAID sono integri'
-                    : 'Nessun RAID rilevato'}
-              </div>
-              <div className="text-xs text-muted">ZFS (mirror / RAIDZ), controller hardware e mdadm</div>
-            </div>
-          </div>
-          {totalRaids > 0 && <RingGauge value={raidPct} size={46} stroke={3.5} invert warn={99} crit={85} />}
-        </Panel>
+      {/* 4 KPI visuali immediati su Dischi, RAID, Temperatura e Usura SSD */}
+      <div className="mb-5 grid grid-cols-2 gap-4 xl:grid-cols-4">
+        <VisualKpi
+          icon={HardDrive}
+          label="Salute Dischi"
+          value={failed ? `${failed} guasti` : `${totalDisks} sani`}
+          sub={failed ? `Su ${totalDisks} dischi totali` : 'SMART & controller OK'}
+          ring={totalDisks ? disksPct : undefined}
+          ringInvert
+          status={failed ? 'critical' : 'ok'}
+        />
+        <VisualKpi
+          icon={Database}
+          label="Array RAID & ZFS"
+          value={badPools ? `${badPools} degradati` : totalRaids ? `${totalRaids} integri` : 'Nessuno'}
+          sub={`${pools.length} ZFS · ${hwArrays.length} hardware/mdadm`}
+          ring={totalRaids ? raidPct : undefined}
+          ringInvert
+          status={badPools ? 'critical' : 'ok'}
+          onClick={() => setView('map')}
+        />
+        <VisualKpi
+          icon={Thermometer}
+          label="Temp. massima"
+          value={maxTemp !== null ? `${maxTemp}°C` : '—'}
+          sub={
+            tempStatus === 'critical'
+              ? 'Oltre soglia critica!'
+              : tempStatus === 'warning'
+                ? 'Disco caldo da controllare'
+                : 'Temperature nella norma'
+          }
+          status={tempStatus}
+        />
+        <VisualKpi
+          icon={Gauge}
+          label="Vita SSD minima"
+          value={minWear !== null ? `${minWear}%` : '—'}
+          sub={
+            wearStatus === 'critical'
+              ? 'SSD a fine vita!'
+              : wearStatus === 'warning'
+                ? 'Pianifica sostituzione SSD'
+                : minWear !== null
+                  ? 'Usura SSD/NVMe ottima'
+                  : 'Nessun SSD rilevato'
+          }
+          ring={minWear !== null ? minWear : undefined}
+          ringInvert
+          status={wearStatus}
+        />
       </div>
 
       {/* Filtro rapido per server con LED di stato */}

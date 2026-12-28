@@ -7,7 +7,12 @@ const DEFAULTS = {
   email: { enabled: false, host: '', port: 587, security: 'starttls', user: '', from: '', to: '' },
   telegram: { enabled: false, chatId: '' },
   webhook: { enabled: false, url: '' },
-  rules: { warnings: true, resolved: true, reminderHours: 24 },
+  rules: {
+    warnings: true,
+    resolved: true,
+    reminderHours: 24,
+    quietHours: { enabled: false, from: '23:00', to: '07:00', allowCritical: true },
+  },
   heartbeat: { enabled: false, url: '' },
 };
 const SECRETS = { email: 'password', telegram: 'token' };
@@ -64,11 +69,26 @@ function validateWebhook(src, errors) {
   return v;
 }
 
+const HHMM_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+
 function validateRules(src, errors) {
+  const qSrc = src.quietHours && typeof src.quietHours === 'object' ? src.quietHours : {};
+  const qFrom = str(qSrc.from, 5) || '23:00';
+  const qTo = str(qSrc.to, 5) || '07:00';
+  const quietHours = {
+    enabled: Boolean(qSrc.enabled),
+    from: qFrom,
+    to: qTo,
+    allowCritical: qSrc.allowCritical !== false,
+  };
+  if (quietHours.enabled && (!HHMM_RE.test(quietHours.from) || !HHMM_RE.test(quietHours.to))) {
+    errors.push('Fascia silenziosa: indica orari validi nel formato HH:MM');
+  }
   const v = {
     warnings: src.warnings !== false,
     resolved: src.resolved !== false,
     reminderHours: Number(src.reminderHours ?? 24),
+    quietHours,
   };
   if (!Number.isInteger(v.reminderHours) || v.reminderHours < 0 || v.reminderHours > 24 * 30)
     errors.push('Promemoria: ore non valide (0 = mai)');
@@ -132,6 +152,7 @@ export function createNotifySettings({ store, crypto }) {
     const raw = load();
     const out = {};
     for (const ch of [...CHANNELS, 'rules', 'heartbeat']) out[ch] = { ...DEFAULTS[ch], ...raw[ch] };
+    out.rules.quietHours = { ...DEFAULTS.rules.quietHours, ...(raw.rules?.quietHours || {}) };
     for (const [ch, secret] of Object.entries(SECRETS)) {
       const enc = out[ch][`${secret}Enc`];
       delete out[ch][`${secret}Enc`];

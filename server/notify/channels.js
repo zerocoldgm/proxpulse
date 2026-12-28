@@ -64,12 +64,16 @@ function humanizeSmtp(err) {
 const TELEGRAM_MAX = 4000;
 
 export async function sendWebhook(cfg, msg) {
-  const { res } = await postJson(cfg.url, {
-    source: 'proxpulse',
-    subject: msg.subject,
-    text: msg.text,
-    events: msg.events,
-  });
+  const isDiscord = /discord(?:app)?\.com\/api\/webhooks\//i.test(cfg.url);
+  const payload = isDiscord
+    ? { content: `**${msg.subject}**\n${msg.text}`.slice(0, 1950) }
+    : {
+        source: 'proxpulse',
+        subject: msg.subject,
+        text: msg.text,
+        events: msg.events,
+      };
+  const { res } = await postJson(cfg.url, payload);
   if (!res.ok) throw new Error(`Webhook: risposta HTTP ${res.status}`);
 }
 

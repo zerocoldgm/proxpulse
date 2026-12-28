@@ -12,12 +12,35 @@ const LOG_MAX = 50;
 
 export const CHANNEL_LABEL = { email: 'Email', telegram: 'Telegram', webhook: 'Webhook' };
 
+const parseMinutes = (hhmm) => {
+  const m = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(String(hhmm || ''));
+  return m ? Number(m[1]) * 60 + Number(m[2]) : null;
+};
+
+/** Verifica se l'ora corrente ricade nella fascia silenziosa notturna (gestisce anche lo scavalco della mezzanotte). */
+export function isInQuietHours(quietHours, now = new Date()) {
+  if (!quietHours?.enabled) return false;
+  const start = parseMinutes(quietHours.from);
+  const end = parseMinutes(quietHours.to);
+  if (start === null || end === null || start === end) return false;
+  const cur = now.getHours() * 60 + now.getMinutes();
+  return start < end ? cur >= start && cur < end : cur >= start || cur < end;
+}
+
 /** Eventi da notificare secondo le regole scelte nel pannello (mai quelli delle sedi in manutenzione). */
-export function selectEvents(events, rules) {
-  return events.filter(
-    (e) =>
-      !e.muted && (e.severity !== 'warning' || rules.warnings) && (e.kind !== 'resolved' || rules.resolved),
-  );
+export function selectEvents(events, rules, now = new Date()) {
+  const quiet = isInQuietHours(rules?.quietHours, now);
+  const allowCritical = rules?.quietHours?.allowCritical !== false;
+  return events.filter((e) => {
+    if (e.muted) return false;
+    if (e.severity === 'warning' && !rules.warnings) return false;
+    if (e.kind === 'resolved' && !rules.resolved) return false;
+    if (quiet) {
+      const isUrgent = e.kind !== 'resolved' && (e.severity === 'critical' || e.severity === 'offline');
+      return allowCritical && isUrgent;
+    }
+    return true;
+  });
 }
 
 /**

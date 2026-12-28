@@ -7,12 +7,34 @@ test('Radar dischi predittivo, rischio RAID e scheda sostituzione per tecnico', 
   // Su Milano il pool tank è degradato: il banner di rischio array è subito visibile
   await expect(page.getByRole('region', { name: 'Rischi array RAID' })).toContainText('tank');
 
-  // Nell'ispettore "Disco selezionato" compare il giudizio chiaro e il pulsante Scheda per tecnico
+  // Nell'ispettore "Disco selezionato" compare il verdetto chiaro, mini-guida 1-2-3 e Scheda per tecnico
   const inspector = page.getByLabel('Disco selezionato');
+  await expect(inspector).toContainText('Stato di questo disco');
   await expect(inspector).toContainText(/Sostituire subito|Da sostituire presto/);
+  await expect(inspector).toContainText('Cosa fare adesso');
   await expect(
     inspector.getByRole('button', { name: /Copia scheda sostituzione per tecnico/ }),
   ).toBeVisible();
+});
+
+test('Certificati TLS visuali con stepper interattivo e Gestione Notifiche con preset e fascia notturna', async ({
+  page,
+}) => {
+  await page.goto('/certs');
+  await expect(page.getByRole('heading', { level: 1, name: 'Certificati TLS' })).toBeVisible();
+  await expect(page.getByText('Progresso: 0/').first()).toBeVisible();
+  await page.getByRole('button', { name: 'Segna passo 1 come fatto' }).first().click();
+  await expect(page.getByText('Progresso: 1/').first()).toBeVisible();
+
+  await page.goto('/notifications');
+  await expect(page.getByRole('heading', { level: 1, name: 'Notifiche' })).toBeVisible();
+  // Preset SMTP 1-clic compila automaticamente Gmail
+  await page.getByRole('button', { name: 'Gmail', exact: true }).click();
+  await expect(page.getByLabel('Server SMTP')).toHaveValue('smtp.gmail.com');
+  // Attivazione fascia silenziosa notturna mostra gli orari
+  await page.getByRole('checkbox', { name: 'Spenta' }).click();
+  await expect(page.getByLabel('Dalle (ora inizio)')).toBeVisible();
+  await expect(page.getByText('Anteprima messaggio sul telefono')).toBeVisible();
 });
 
 test('Cronologia eventi visiva con filtri e sostituzioni disco', async ({ page }) => {

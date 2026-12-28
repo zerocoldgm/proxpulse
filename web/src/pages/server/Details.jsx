@@ -402,6 +402,7 @@ export function Details({ s, thresholds, hwCard, backupsCard, trendsCard, onRefr
           certs={certs}
           serverType={s.type}
           serverMode={s.mode}
+          serverGuiUrl={s.guiUrl}
           thresholds={thresholds}
           onRefresh={onRefresh}
           refreshing={refreshing}
@@ -575,6 +576,7 @@ export function Details({ s, thresholds, hwCard, backupsCard, trendsCard, onRefr
           certs={certs}
           serverType={s.type}
           serverMode={s.mode}
+          serverGuiUrl={s.guiUrl}
           thresholds={thresholds}
           onRefresh={onRefresh}
           refreshing={refreshing}

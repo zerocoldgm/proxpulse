@@ -110,14 +110,56 @@ export default function Certs() {
         />
       </div>
 
-      {/* Chiarimento immediato: VPS ProxPulse automatico vs nodi Proxmox */}
-      <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-ok/30 bg-ok/[0.05] px-4 py-3 text-xs text-fg">
-        <Lock className="h-4 w-4 shrink-0 text-ok" />
-        <span>
-          <strong>Dashboard ProxPulse (VPS):</strong> il certificato HTTPS del pannello si rinnova da solo con
-          Caddy, non devi fare mai nulla. Qui sotto trovi invece tutti i certificati dei tuoi nodi Proxmox VE
-          e PBS con la guida passo-passo pronta da copiare.
-        </span>
+      {/* Semaforo visuale stato flotta TLS + info VPS automatica */}
+      <div className="grid gap-4 lg:grid-cols-2">
+        <div
+          className={`flex items-start gap-3.5 rounded-2xl border px-4 py-3.5 text-xs ${
+            critical.length
+              ? 'border-crit/45 bg-gradient-to-r from-crit/15 via-crit/[0.06] to-surface'
+              : warning.length
+                ? 'border-warn/45 bg-gradient-to-r from-warn/12 via-warn/[0.05] to-surface'
+                : 'border-ok/35 bg-gradient-to-r from-ok/12 via-ok/[0.04] to-surface'
+          }`}
+        >
+          <span
+            className={`grid h-9 w-9 shrink-0 place-items-center rounded-xl border ${
+              critical.length
+                ? 'border-crit/45 bg-crit/15 text-crit'
+                : warning.length
+                  ? 'border-warn/45 bg-warn/15 text-warn'
+                  : 'border-ok/35 bg-ok/15 text-ok'
+            }`}
+          >
+            {expiring.length ? <ShieldAlert className="h-5 w-5" /> : <ShieldCheck className="h-5 w-5" />}
+          </span>
+          <div>
+            <div className="text-sm font-bold text-fg">
+              {critical.length
+                ? `${critical.length} ${critical.length === 1 ? 'certificato urgente' : 'certificati urgenti'} da rinnovare subito`
+                : warning.length
+                  ? `${warning.length} ${warning.length === 1 ? 'certificato in scadenza' : 'certificati in scadenza'} nei prossimi ${warnDays} giorni`
+                  : 'Tutti i certificati Proxmox sono al sicuro'}
+            </div>
+            <p className="mt-0.5 text-muted">
+              {expiring.length
+                ? 'La guida 1-2-3 con il comando esatto da copiare è già aperta qui sotto. Zero spegnimenti.'
+                : 'ProxPulse controlla ogni nodo automaticamente e ti avvisa con 30 giorni di anticipo.'}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex items-start gap-3.5 rounded-2xl border border-ok/30 bg-ok/[0.05] px-4 py-3.5 text-xs text-fg">
+          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-ok/30 bg-ok/15 text-ok">
+            <Lock className="h-4 w-4" />
+          </span>
+          <div>
+            <div className="text-sm font-bold text-fg">Dashboard ProxPulse (VPS): rinnovo automatico</div>
+            <p className="mt-0.5 text-muted">
+              Il certificato HTTPS del pannello si rinnova da solo con Caddy. Qui sotto gestisci solo i
+              certificati dei nodi Proxmox VE e PBS.
+            </p>
+          </div>
+        </div>
       </div>
 
       {refreshError && (
@@ -135,6 +177,7 @@ export default function Certs() {
             right={
               <Segmented
                 label="Filtra certificati"
+                className="flex-wrap"
                 value={filter}
                 onChange={setFilter}
                 options={[
@@ -145,7 +188,7 @@ export default function Certs() {
               />
             }
           />
-          <div className="space-y-3 p-5">
+          <div className="space-y-4 p-5">
             {shown.length ? (
               shown.map(({ key, server, cert }) => (
                 <CertRow
@@ -153,6 +196,7 @@ export default function Certs() {
                   cert={cert}
                   serverType={server.type}
                   serverMode={server.mode}
+                  serverGuiUrl={server.guiUrl}
                   thresholds={thresholds}
                   serverLabel={fullName(server)}
                   serverLink={`/servers/${server.id}`}
