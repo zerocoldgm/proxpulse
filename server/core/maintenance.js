@@ -1,12 +1,58 @@
+import crypto from 'node:crypto';
+
 /**
- * Modalità manutenzione: per il tempo scelto le notifiche di una sede sono silenziate
- * (gli avvisi restano visibili nel pannello). Alla fine, i problemi nati durante la manutenzione
- * e ancora presenti vengono notificati normalmente (vedi alerts.releaseMaintenance).
+ * Modalità manutenzione:
+ *  1) Una tantum (per 30m..7g su un server o una sede)
+ *  2) Finestre ricorrenti programmate (es. ogni domenica 02:00-05:00 su una sede o tutta la flotta)
+ * Gli avvisi restano sempre visibili nel pannello; le notifiche vengono silenziate durante la finestra.
  */
 const KEY = 'maintenance';
+const SCHEDULES_KEY = 'maintenanceSchedules';
+const TZ = 'Europe/Rome';
+const HHMM_RE = /^([01]\d|2[0-3]):([0-5]\d)$/;
 export const MAX_MINUTES = 7 * 24 * 60;
+const MAX_SCHEDULES = 30;
 
-export function createMaintenance({ settings }) {
+function parseMin(hhmm) {
+  const m = HHMM_RE.exec(String(hhmm || ''));
+  return m ? Number(m[1]) * 60 + Number(m[2]) : null;
+}
+
+function romeWeekdayAndMin(nowMs) {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: TZ,
+    weekday: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).formatToParts(new Date(nowMs));
+  const get = (t) => parts.find((p) => p.type === t)?.value || '';
+  const wdMap = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
+  return {
+    weekday: wdMap[get('weekday')] ?? new Date(nowMs).getDay(),
+    minute: Number(get('hour')) * 60 + Number(get('minute')),
+  };
+}
+
+/** Verifica se una singola finestra ricorrente è attiva all'istante `nowMs` (fuso Europe/Rome). */
+export function isScheduleActiveAt(sched, nowMs = Date.now()) {
+  if (!sched || sched.enabled === false) return false;
+  const start = parseMin(sched.from);
+  const end = parseMin(sched.to);
+  if (start === null || end === null || start === end) return false;
+  const days = Array.isArray(sched.days) ? sched.days : [];
+  if (!days.length) return false;
+  const { weekday, minute } = romeWeekdayAndMin(nowMs);
+  if (start < end) {
+    return days.includes(weekday) && minute >= start && minute < end;
+  }
+  // finestra a cavallo della mezzanotte (es. 23:00 → 03:00)
+  if (minute >= start && days.includes(weekday)) return true;
+  const prevDay = (weekday + 6) % 7;
+  return minute < end && days.includes(prevDay);
+}
+
+export function createMaintenance({ settings, servers = null }) {
   function active(now = Date.now()) {
     const all = settings.get(KEY) || {};
     const out = {};
@@ -14,11 +60,85 @@ export function createMaintenance({ settings }) {
     return out;
   }
 
+  function listSchedules() {
+    const raw = settings.get(SCHEDULES_KEY);
+    return Array.isArray(raw) ? raw : [];
+  }
+
+  function matchesServer(sched, serverId) {
+    if (sched.scope === 'all') return true;
+    if (sched.scope === 'server') return sched.target === serverId;
+    if (sched.scope === 'site') {
+      const srv = servers?.getServer?.(serverId);
+      return Boolean(srv?.site && srv.site.toLowerCase() === String(sched.target || '').toLowerCase());
+    }
+    return false;
+  }
+
+  function activeScheduleFor(serverId, now = Date.now()) {
+    for (const sc of listSchedules()) {
+      if (matchesServer(sc, serverId) && isScheduleActiveAt(sc, now)) return sc;
+    }
+    return null;
+  }
+
+  function addSchedule(input) {
+    const current = listSchedules();
+    if (current.length >= MAX_SCHEDULES)
+      throw new Error(`Limite di ${MAX_SCHEDULES} finestre ricorrenti raggiunto`);
+    const scope = ['all', 'site', 'server'].includes(input?.scope) ? input.scope : 'all';
+    const target =
+      scope === 'all'
+        ? ''
+        : String(input?.target || '')
+            .trim()
+            .slice(0, 80);
+    if (scope !== 'all' && !target) throw new Error('Seleziona una sede o un server');
+    const days = [...new Set((Array.isArray(input?.days) ? input.days : []).map(Number))]
+      .filter((d) => Number.isInteger(d) && d >= 0 && d <= 6)
+      .sort((a, b) => a - b);
+    if (!days.length) throw new Error('Seleziona almeno un giorno della settimana');
+    const from = String(input?.from || '').trim();
+    const to = String(input?.to || '').trim();
+    if (!HHMM_RE.test(from) || !HHMM_RE.test(to) || from === to)
+      throw new Error('Inserisci orari validi nel formato HH:MM (inizio diverso da fine)');
+    const label =
+      String(input?.label || '')
+        .trim()
+        .slice(0, 60) || 'Manutenzione programmata';
+    const entry = {
+      id: crypto.randomUUID(),
+      label,
+      scope,
+      target,
+      days,
+      from,
+      to,
+      enabled: input?.enabled !== false,
+    };
+    settings.set(SCHEDULES_KEY, [...current, entry]);
+    return entry;
+  }
+
+  function removeSchedule(id) {
+    const current = listSchedules();
+    const next = current.filter((x) => x.id !== id);
+    if (next.length === current.length) return false;
+    settings.set(SCHEDULES_KEY, next.length ? next : null);
+    return true;
+  }
+
   return {
-    /** Sedi in manutenzione adesso: { serverId: { until, startedAt } } */
+    /** Sedi in manutenzione una-tantum adesso: { serverId: { until, startedAt } } */
     getMaintenance: () => active(),
 
-    inMaintenance: (serverId, now = Date.now()) => Boolean(active(now)[serverId]),
+    inMaintenance: (serverId, now = Date.now()) =>
+      Boolean(active(now)[serverId] || activeScheduleFor(serverId, now)),
+
+    activeScheduleFor,
+    listSchedules,
+    addSchedule,
+    removeSchedule,
 
     startMaintenance(serverId, minutes, now = new Date()) {
       const m = Number(minutes);

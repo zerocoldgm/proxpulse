@@ -13,6 +13,8 @@ import { createAlerts } from './core/alerts.js';
 import { createDiskRadar } from './core/disk-radar.js';
 import { createEvents } from './core/events.js';
 import { createMaintenance } from './core/maintenance.js';
+import { createAuditLog } from './core/audit.js';
+import { createSla } from './core/sla.js';
 import { createSystemIssues } from './core/system-issues.js';
 import { createMetrics } from './core/metrics.js';
 import { createPoller } from './core/poller.js';
@@ -24,6 +26,8 @@ import { createNotifySettings } from './notify/settings.js';
 import { createChannels } from './notify/channels.js';
 import { createNotifier } from './notify/index.js';
 import { createHeartbeat } from './notify/heartbeat.js';
+import { createDigest } from './notify/digest.js';
+import { summarize } from './core/summary.js';
 
 /**
  * Tutti i servizi di ProxPulse per una cartella dei dati, creati insieme all'avvio.
@@ -59,13 +63,37 @@ export function createServices({
   const events = createEvents();
   const reports = createReports({ store, staleMin });
   const enrollment = createEnrollment({ store, crypto, servers, reports });
-  const maintenance = createMaintenance({ settings });
+  const maintenance = createMaintenance({ settings, servers });
+  const audit = createAuditLog({ store });
+  const sla = createSla({ store });
   const systemIssues = createSystemIssues({ settings, alerts });
   const metrics = createMetrics({ dir: path.join(config.dataDir, 'metrics'), thresholds: config.thresholds });
   store.onFlush(() => metrics.flushMetrics());
 
   const notifier = createNotifier({ notifySettings, channels, publicUrl: config.publicUrl, retryDelays });
   const heartbeat = createHeartbeat({ notifySettings });
+  /** @type {{ current: ReturnType<typeof createPoller> | null }} */
+  const pollerRef = { current: null };
+  const digest = createDigest({
+    settings,
+    notifySettings,
+    channels,
+    publicUrl: config.publicUrl,
+    getOverviewData: () => {
+      const snaps = servers
+        .listServers()
+        .map((s) => pollerRef.current?.getSnapshot(s.id))
+        .filter(Boolean);
+      const slaById = {};
+      for (const s of snaps) slaById[s.id] = sla.summary(s.id);
+      return {
+        servers: snaps,
+        summary: summarize(snaps, config.thresholds),
+        thresholds: config.thresholds,
+        slaById,
+      };
+    },
+  });
   const poller = createPoller({
     config,
     servers,
@@ -79,9 +107,12 @@ export function createServices({
     notifySettings,
     notifier,
     heartbeat,
+    sla,
+    digest,
     collectors,
   });
-  const lifecycle = createLifecycle({ servers, poller, maintenance, metrics, reports, diskRadar });
+  pollerRef.current = poller;
+  const lifecycle = createLifecycle({ servers, poller, maintenance, metrics, reports, diskRadar, sla });
   const offsite = createOffsite({ store, crypto, settings, systemIssues, notifySettings, channels });
   const backups = createBackups({
     config,
@@ -108,11 +139,14 @@ export function createServices({
     channels,
     notifier,
     heartbeat,
+    digest,
     alerts,
     diskRadar,
     events,
     reports,
     maintenance,
+    audit,
+    sla,
     systemIssues,
     metrics,
     poller,

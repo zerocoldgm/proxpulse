@@ -119,7 +119,7 @@ button:hover { filter: brightness(1.08); }
  * senza esporre il login al resto di internet e senza lasciare aperti per sempre vecchi IP mobili.
  * Con un codice errato la richiesta prosegue come qualsiasi altra (403), senza rivelare se il link esiste.
  */
-export function accessRecoveryRoutes({ access, auth, twoFactor }) {
+export function accessRecoveryRoutes({ access, auth, twoFactor, audit }) {
   const r = Router();
   const withToken = (req, _res, next) => next(access.isRecoveryToken(req.params.token) ? undefined : 'route');
   const show = (req, res, { status = 200, error = '', duration = '4', label = 'Accesso mobile' } = {}) =>
@@ -160,19 +160,26 @@ export function accessRecoveryRoutes({ access, auth, twoFactor }) {
       const ttlHours = duration === 'permanent' ? null : Number(duration);
       access.allow(req.ip, { label, ttlHours });
       log.security('panel_unlocked', req.ip);
+      audit?.record({
+        action: 'panel_unlocked',
+        detail: `Accesso sbloccato (${label || 'rete esterna'}, ${ttlHours ? `${ttlHours} ore` : 'permanente'})`,
+        ip: req.ip,
+        severity: 'warning',
+      });
       res.redirect(303, '/');
     },
   );
   return r;
 }
 
-/** Indirizzi ammessi, sblocco mobile, 2FA TOTP e sessioni attive: gestiti dalla pagina Sicurezza. */
-export function accessRoutes({ access, twoFactor, auth, config }) {
+/** Indirizzi ammessi, sblocco mobile, 2FA TOTP, sessioni attive e registro Audit: gestiti da Sicurezza. */
+export function accessRoutes({ access, twoFactor, audit, auth, config }) {
   const r = Router();
   const state = (req) => ({
     ...access.describe(req.ip),
     twoFactor: twoFactor ? twoFactor.status() : { enabled: false, enabledAt: null, recoveryLeft: 0 },
     sessions: auth.listSessions ? auth.listSessions(req) : [],
+    audit: audit ? audit.list(60) : [],
   });
 
   r.get('/access', (req, res) => res.json(state(req)));
@@ -185,6 +192,12 @@ export function accessRoutes({ access, twoFactor, auth, config }) {
       throw err;
     }
     log.security('panel_access_changed', req.ip);
+    audit?.record({
+      action: 'ip_whitelist_updated',
+      detail: 'Elenco indirizzi IP autorizzati aggiornato',
+      ip: req.ip,
+      severity: 'info',
+    });
     res.json(state(req));
   });
 
@@ -193,12 +206,24 @@ export function accessRoutes({ access, twoFactor, auth, config }) {
     const base = config.publicUrl || `${req.protocol}://${req.get('host')}`;
     const link = `${base}/sblocco/${access.createRecovery()}`;
     log.security('panel_recovery_created', req.ip);
+    audit?.record({
+      action: 'mobile_link_created',
+      detail: 'Generato nuovo link personale di sblocco mobile / 4G',
+      ip: req.ip,
+      severity: 'info',
+    });
     res.json({ ...state(req), link });
   });
 
   r.delete('/access/recovery', (req, res) => {
     access.revokeRecovery();
     log.security('panel_recovery_revoked', req.ip);
+    audit?.record({
+      action: 'mobile_link_revoked',
+      detail: 'Link personale di sblocco mobile revocato',
+      ip: req.ip,
+      severity: 'warning',
+    });
     res.json(state(req));
   });
 
@@ -214,6 +239,12 @@ export function accessRoutes({ access, twoFactor, auth, config }) {
     const result = twoFactor.confirmSetup(req.body?.code);
     if (!result.ok) return res.status(400).json({ error: result.error });
     log.security('panel_2fa_enabled', req.ip);
+    audit?.record({
+      action: '2fa_enabled',
+      detail: 'Autenticazione a 2 fattori (2FA Authenticator) attivata',
+      ip: req.ip,
+      severity: 'info',
+    });
     res.json({ ...state(req), recoveryCodes: result.recoveryCodes });
   });
 
@@ -221,18 +252,36 @@ export function accessRoutes({ access, twoFactor, auth, config }) {
     const recoveryCodes = twoFactor.regenerateRecoveryCodes();
     if (!recoveryCodes) return res.status(400).json({ error: 'Il 2FA non è attivo' });
     log.security('panel_2fa_recovery_regenerated', req.ip);
+    audit?.record({
+      action: '2fa_recovery_regenerated',
+      detail: 'Codici di recupero 2FA rigenerati',
+      ip: req.ip,
+      severity: 'warning',
+    });
     res.json({ ...state(req), recoveryCodes });
   });
 
   r.post('/access/2fa/revoke-devices', auth.requirePassword, (req, res) => {
     if (!twoFactor.revokeTrustedDevices()) return res.status(400).json({ error: 'Il 2FA non è attivo' });
     log.security('panel_2fa_devices_revoked', req.ip);
+    audit?.record({
+      action: '2fa_devices_revoked',
+      detail: 'Tutti i dispositivi fidati 2FA revocati',
+      ip: req.ip,
+      severity: 'warning',
+    });
     res.json(state(req));
   });
 
   r.post('/access/2fa/disable', auth.requirePassword, (req, res) => {
     twoFactor.disable();
     log.security('panel_2fa_disabled', req.ip);
+    audit?.record({
+      action: '2fa_disabled',
+      detail: 'Autenticazione a 2 fattori (2FA) disattivata',
+      ip: req.ip,
+      severity: 'critical',
+    });
     res.json(state(req));
   });
 
@@ -241,12 +290,24 @@ export function accessRoutes({ access, twoFactor, auth, config }) {
   r.delete('/access/sessions/:id', (req, res) => {
     if (!auth.revokeSession?.(req.params.id)) return res.status(404).json({ error: 'Sessione non trovata' });
     log.security('panel_session_revoked', req.ip);
+    audit?.record({
+      action: 'session_revoked',
+      detail: 'Disconnessa una sessione amministratore attiva',
+      ip: req.ip,
+      severity: 'info',
+    });
     res.json(state(req));
   });
 
   r.post('/access/sessions/revoke-others', (req, res) => {
     const count = auth.revokeOtherSessions?.(req) || 0;
     log.security('panel_other_sessions_revoked', req.ip);
+    audit?.record({
+      action: 'other_sessions_revoked',
+      detail: `Disconnessi altri ${count} dispositivi amministratore`,
+      ip: req.ip,
+      severity: 'warning',
+    });
     res.json({ ...state(req), revoked: count });
   });
 

@@ -19,6 +19,7 @@ import {
 import AgentModal from '../../components/AgentModal.jsx';
 import { BackupsCard } from '../../components/backups.jsx';
 import { EventTimeline } from '../../components/EventTimeline.jsx';
+import { SlaBar } from '../../components/SlaBar.jsx';
 import { TrendsCard } from '../../components/trends.jsx';
 import { api, errorText } from '../../api.js';
 import { useData } from '../../data.jsx';
@@ -72,7 +73,7 @@ export default function ServerDetail() {
       </Panel>
     );
   if (!data) return <Loading />;
-  const { server, snapshot: s, thresholds, maintenance, events = [] } = data;
+  const { server, snapshot: s, thresholds, maintenance, recurringMaintenance, sla, events = [] } = data;
   const status = s?.status || 'pending';
 
   return (
@@ -117,6 +118,20 @@ export default function ServerDetail() {
                 </span>
               )}
               <MaintenanceBadge untilIso={maintenance?.until} />
+              {sla?.uptime30d != null && (
+                <span
+                  className={`rounded-full border px-2.5 py-0.5 font-mono text-xs font-semibold ${
+                    sla.uptime30d >= 99.5
+                      ? 'border-ok/35 bg-ok/10 text-ok'
+                      : sla.uptime30d >= 98
+                        ? 'border-warn/35 bg-warn/10 text-warn'
+                        : 'border-crit/35 bg-crit/10 text-crit'
+                  }`}
+                  title="Affidabilità registrata negli ultimi 30 giorni"
+                >
+                  SLA 30g: {sla.uptime30d.toFixed(2)}%
+                </span>
+              )}
             </div>
             <p className="mt-1 font-mono text-xs text-muted">
               {server.mode === 'agent' ? 'collegato tramite agent' : `https://${server.host}:${server.port}`}
@@ -196,6 +211,16 @@ export default function ServerDetail() {
           </span>
         </div>
       )}
+      {!maintenance && recurringMaintenance && (
+        <div className="mb-6 flex items-start gap-3 rounded-xl border border-info/30 bg-info/10 px-4 py-3 text-sm text-info">
+          <Wrench className="mt-0.5 h-4 w-4 shrink-0" />
+          <span>
+            Finestra di manutenzione ricorrente attiva ({recurringMaintenance.label},{' '}
+            {recurringMaintenance.from}–{recurringMaintenance.to}): le notifiche sono silenziate fino al
+            termine della finestra.
+          </span>
+        </div>
+      )}
       {!s ? (
         <Panel className="p-6 text-sm text-muted">Primo controllo in corso…</Panel>
       ) : !s.reachable ? (
@@ -231,6 +256,7 @@ export default function ServerDetail() {
           refreshing={busy}
           hwCard={<HwCard s={s} thresholds={thresholds} onAgent={() => setAgentOpen(true)} />}
           backupsCard={<BackupsCard s={s} server={server} thresholds={thresholds} onChange={load} />}
+          slaCard={<SlaBar sla={sla} />}
           trendsCard={<TrendsCard serverId={server.id} />}
           eventsCard={
             events.length > 0 ? (

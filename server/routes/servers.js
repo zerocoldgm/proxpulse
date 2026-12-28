@@ -41,6 +41,8 @@ export function serverRoutes({
   metrics,
   lifecycle,
   agentUpdates,
+  sla,
+  audit,
 }) {
   const r = Router();
   const {
@@ -69,6 +71,8 @@ export function serverRoutes({
       snapshot: getSnapshot(server.id),
       thresholds: config.thresholds,
       maintenance: getMaintenance()[server.id] || null,
+      recurringMaintenance: maintenance.activeScheduleFor?.(server.id) || null,
+      sla: sla ? sla.summary(server.id) : null,
       events: alerts
         .getHistory()
         .filter((e) => e.serverId === server.id)
@@ -282,9 +286,44 @@ export function serverRoutes({
     });
   });
 
+  /** Finestre di manutenzione ricorrenti (es. ogni domenica 02:00-05:00 su una sede o tutta la flotta). */
+  r.get('/maintenance/schedules', (_req, res) => {
+    res.json({ schedules: maintenance.listSchedules?.() || [] });
+  });
+
+  r.post('/maintenance/schedules', (req, res) => {
+    try {
+      const created = maintenance.addSchedule(req.body);
+      audit?.record({
+        action: 'maintenance_schedule_added',
+        detail: `Nuova finestra ricorrente "${created.label}" (${created.from}–${created.to})`,
+        ip: req.ip,
+        severity: 'info',
+      });
+      events?.emit('overview');
+      res.status(201).json({ schedule: created, schedules: maintenance.listSchedules() });
+    } catch (err) {
+      res.status(400).json({ error: err.message });
+    }
+  });
+
+  r.delete('/maintenance/schedules/:id', (req, res) => {
+    if (!maintenance.removeSchedule?.(req.params.id))
+      return res.status(404).json({ error: 'Finestra ricorrente non trovata' });
+    events?.emit('overview');
+    res.json({ schedules: maintenance.listSchedules() });
+  });
+
   r.post('/servers/:id/agent/token', (req, res) => {
+    const server = getServer(req.params.id);
     const token = regenerateAgentToken(req.params.id);
     if (!token) return notFound(res);
+    audit?.record({
+      action: 'agent_token_rotated',
+      detail: `Rigenerato token agent per ${server ? fullName(server) : req.params.id}`,
+      ip: req.ip,
+      severity: 'warning',
+    });
     res.json({ token });
   });
 

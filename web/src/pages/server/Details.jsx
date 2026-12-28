@@ -79,6 +79,7 @@ export function Details({
   thresholds,
   hwCard,
   backupsCard,
+  slaCard = /** @type {import('react').ReactNode} */ (null),
   trendsCard,
   eventsCard = /** @type {import('react').ReactNode} */ (null),
   eventsCount = 0,
@@ -654,6 +655,7 @@ export function Details({
 
       {sectionTab === 'trends' && (
         <div key="srv-tab-trends" className="pp-enter space-y-5">
+          {slaCard}
           {trendsCard}
           {eventsCard}
         </div>

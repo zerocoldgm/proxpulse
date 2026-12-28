@@ -119,6 +119,77 @@ function buildRunbook(issue) {
     };
   }
 
+  if (String(issue.id || '').startsWith('lvm-meta|') || /Metadata LVM-Thin/i.test(msg)) {
+    const lvPath = target || 'pve/data';
+    return {
+      title: 'Pronto Soccorso: Metadata LVM-Thin quasi pieni',
+      safety:
+        'Espandere i metadata LVM-Thin si fa a caldo senza spegnere nessuna VM, ma va fatto PRIMA che raggiunga il 100%!',
+      warning:
+        'Se i metadata di un thin-pool arrivano al 100%, tutte le VM su quello storage si congelano immediatamente.',
+      steps: [
+        {
+          title: `Controlla subito Data% e Meta% del pool nella Shell di ${node}`,
+          desc: 'Verifica quanto spazio libero resta nel Volume Group (VFree) e l’occupazione esatta dei metadata.',
+          code: 'lvs -a -o vg_name,lv_name,lv_size,data_percent,metadata_percent && vgs',
+        },
+        {
+          title: `Espandi i metadata del pool ${lvPath} a caldo`,
+          desc: 'Aggiungi 1 GB ai metadata (se il VG ha spazio libero): è immediato e non interrompe le VM.',
+          code: `lvextend --poolmetadatasize +1G ${lvPath}`,
+        },
+        {
+          title: 'Rimuovi vecchi snapshot dimenticati se il pool continua a crescere',
+          desc: 'Tanti snapshot vecchi consumano molti metadata: ripulisci gli snapshot obsoleti dalla scheda Snapshots delle VM.',
+        },
+      ],
+    };
+  }
+
+  if (String(issue.id || '').startsWith('oom|') || /OOM-Killer/i.test(msg)) {
+    return {
+      title: 'Pronto Soccorso: OOM-Killer Linux attivato (RAM esaurita)',
+      safety:
+        'Il kernel ha terminato un processo (spesso una VM QEMU) per evitare il blocco completo del nodo Proxmox.',
+      steps: [
+        {
+          title: `Scopri subito quale VM o processo è stato terminato su ${node}`,
+          desc: 'Esegui questo comando in sola lettura nella Shell di Proxmox.',
+          code: "dmesg -T | grep -i -E 'out of memory|killed process' | tail -n 20",
+        },
+        {
+          title: 'Controlla l’utilizzo reale della RAM e dello ZFS ARC',
+          desc: 'Su nodi ZFS, se ARC non ha un tetto massimo (zfs_arc_max), può lasciare poca RAM alle VM.',
+          code: 'free -h && awk \'/^size / {printf "ZFS ARC: %.1f GB\\n", $3/1024/1024/1024}\' /proc/spl/kstat/zfs/arcstats 2>/dev/null || true',
+        },
+        {
+          title: 'Riduci l’overcommit RAM o imposta un limite ZFS ARC',
+          desc: 'Verifica che la somma della RAM assegnata alle VM accese lasci almeno il 15% libero all’host Proxmox.',
+        },
+      ],
+    };
+  }
+
+  if (String(issue.id || '').startsWith('svc|') || /Servizio critico Proxmox/i.test(msg)) {
+    const svc = target || 'pveproxy';
+    return {
+      title: `Pronto Soccorso: Servizio critico "${svc}" fermo`,
+      safety: 'Riavviare pveproxy / pvedaemon / pvestatd non spegne né interrompe le VM già in esecuzione.',
+      steps: [
+        {
+          title: `Leggi il motivo esatto del crash di ${svc} su ${node}`,
+          desc: 'Controlla stato e ultime 40 righe di log prima di riavviarlo.',
+          code: `systemctl status ${svc} --no-pager && journalctl -u ${svc} -n 40 --no-pager`,
+        },
+        {
+          title: `Riavvia il servizio ${svc}`,
+          desc: 'Se il problema era transitorio, il servizio tornerà attivo subito e ProxPulse diventerà verde entro 1 minuto.',
+          code: `systemctl restart ${svc}`,
+        },
+      ],
+    };
+  }
+
   if (issue.category === 'storage') {
     return {
       title: 'Pronto Soccorso: Storage quasi pieno o non attivo',

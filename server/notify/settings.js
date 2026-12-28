@@ -12,6 +12,7 @@ const DEFAULTS = {
     resolved: true,
     reminderHours: 24,
     quietHours: { enabled: false, from: '23:00', to: '07:00', allowCritical: true },
+    digest: { enabled: false, weekday: 1, time: '08:30' },
   },
   heartbeat: { enabled: false, url: '' },
 };
@@ -84,11 +85,23 @@ function validateRules(src, errors) {
   if (quietHours.enabled && (!HHMM_RE.test(quietHours.from) || !HHMM_RE.test(quietHours.to))) {
     errors.push('Fascia silenziosa: indica orari validi nel formato HH:MM');
   }
+  const dSrc = src.digest && typeof src.digest === 'object' ? src.digest : {};
+  const dWeekday = Number(dSrc.weekday ?? 1);
+  const dTime = str(dSrc.time, 5) || '08:30';
+  const digest = {
+    enabled: Boolean(dSrc.enabled),
+    weekday: Number.isInteger(dWeekday) && dWeekday >= 0 && dWeekday <= 6 ? dWeekday : 1,
+    time: dTime,
+  };
+  if (digest.enabled && !HHMM_RE.test(digest.time)) {
+    errors.push('Report settimanale: indica un orario valido nel formato HH:MM');
+  }
   const v = {
     warnings: src.warnings !== false,
     resolved: src.resolved !== false,
     reminderHours: Number(src.reminderHours ?? 24),
     quietHours,
+    digest,
   };
   if (!Number.isInteger(v.reminderHours) || v.reminderHours < 0 || v.reminderHours > 24 * 30)
     errors.push('Promemoria: ore non valide (0 = mai)');
@@ -153,6 +166,7 @@ export function createNotifySettings({ store, crypto }) {
     const out = {};
     for (const ch of [...CHANNELS, 'rules', 'heartbeat']) out[ch] = { ...DEFAULTS[ch], ...raw[ch] };
     out.rules.quietHours = { ...DEFAULTS.rules.quietHours, ...(raw.rules?.quietHours || {}) };
+    out.rules.digest = { ...DEFAULTS.rules.digest, ...(raw.rules?.digest || {}) };
     for (const [ch, secret] of Object.entries(SECRETS)) {
       const enc = out[ch][`${secret}Enc`];
       delete out[ch][`${secret}Enc`];

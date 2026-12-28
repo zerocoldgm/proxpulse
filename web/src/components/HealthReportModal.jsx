@@ -160,6 +160,7 @@ export function HealthReportModal({ open, overview, onClose }) {
                             <th className="py-1.5 pr-3 font-medium">Server</th>
                             <th className="py-1.5 pr-3 font-medium">Tipo</th>
                             <th className="py-1.5 pr-3 font-medium">Stato</th>
+                            <th className="py-1.5 pr-3 font-medium">SLA 30g</th>
                             <th className="py-1.5 pr-3 font-medium">Dischi</th>
                             <th className="py-1.5 font-medium">RAID</th>
                           </tr>
@@ -182,6 +183,9 @@ export function HealthReportModal({ open, overview, onClose }) {
                                 <td className="py-2 pr-3 font-mono uppercase">{s.type}</td>
                                 <td className="py-2 pr-3">
                                   {s.reachable ? s.version || 'Online' : 'Offline'}
+                                </td>
+                                <td className="py-2 pr-3 font-mono">
+                                  {s.sla?.uptime30d != null ? `${s.sla.uptime30d.toFixed(2)}%` : '—'}
                                 </td>
                                 <td className="py-2 pr-3 font-mono">
                                   {badDisks ? `${badDisks} guasti / ${totalD}` : `${totalD} OK`}

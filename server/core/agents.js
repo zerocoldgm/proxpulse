@@ -9,6 +9,7 @@ const UPDATE_ERROR = {
   download: 'il nodo non è riuscito a scaricare la nuova versione',
   signature: 'firma non valida per la chiave del nodo (o OpenSSH del nodo precedente alla 8.1)',
   version: 'la versione proposta non è successiva a quella installata',
+  autorollback: 'la nuova versione ha fallito 3 invii: ripristinata automaticamente la precedente',
 };
 
 /** @returns {AgentNode} */
@@ -21,8 +22,13 @@ const installed = (r, signingKey) => {
     receivedAt: r.receivedAt,
     system: r.system || '',
     remote: !r.updateKey ? 'off' : r.updateKey === signingKey ? 'on' : 'other-key',
-    updateError: (state === 'outdated' && UPDATE_ERROR[r.updateError]) || '',
+    updateError:
+      ((state === 'outdated' || r.updateError === 'autorollback') && UPDATE_ERROR[r.updateError]) || '',
     missingTools: Array.isArray(r.missingTools) ? r.missingTools : [],
+    runMs: r.agentPerf?.runMs ?? null,
+    load1: r.agentPerf?.load1 ?? null,
+    loadShed: Boolean(r.agentPerf?.loadShed),
+    isolated: Boolean(r.agentPerf?.isolated),
   };
 };
 

@@ -1,6 +1,6 @@
 import { Fragment } from 'react';
 import { Link } from 'react-router-dom';
-import { CircuitBoard, Download } from 'lucide-react';
+import { CircuitBoard, Download, ShieldCheck, Zap } from 'lucide-react';
 import { ago } from '../../format.js';
 import { ScrollX, StatusBadge, TypeBadge } from '../../components/ui.jsx';
 
@@ -55,6 +55,22 @@ function NodeCells({ node, latest }) {
       <td className="px-3 py-3 font-medium">{node.node}</td>
       <td className="px-3 py-3">
         <StatusBadge status={status} label={label} />
+        {(node.runMs != null || node.isolated) && (
+          <div className="mt-1">
+            <span
+              className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold ${
+                node.loadShed ? 'border-warn/35 bg-warn/10 text-warn' : 'border-ok/30 bg-ok/10 text-ok'
+              }`}
+              title={`Agent isolato (CPU ≤ 15%, RAM ≤ 96 MB, nice 19)${
+                node.load1 != null ? ` · load nodo: ${node.load1}` : ''
+              }${node.loadShed ? ' · salvavita carico attivo' : ''}`}
+            >
+              {node.loadShed ? <Zap className="h-2.5 w-2.5" /> : <ShieldCheck className="h-2.5 w-2.5" />}
+              {node.loadShed ? 'Salvavita' : 'Zero-Impatto'}
+              {node.runMs != null ? ` · ${node.runMs} ms` : ''}
+            </span>
+          </div>
+        )}
         {node.updateError && (
           <p className="mt-1 text-xs text-warn">Aggiornamento rifiutato: {node.updateError}</p>
         )}

@@ -5,6 +5,7 @@ import { collectPbs } from '../collectors/pbs.js';
 import { createClient } from '../collectors/api-client.js';
 import { createReportApi } from '../agent/transport.js';
 import { isOutdated } from '../agent/report.js';
+import { readVpsHealth } from './vps-health.js';
 import { log } from '../lib/log.js';
 
 const COLLECTORS = { pve: collectPve, pbs: collectPbs };
@@ -39,6 +40,10 @@ function emptySnapshot(server) {
     passports: [],
     network: [],
     ntp: [],
+    lvmThin: [],
+    services: [],
+    oomEvents: [],
+    agentPerf: [],
     ups: [],
     pbsHealth: null,
     disks: [],
@@ -154,14 +159,18 @@ export function createPoller({
   maintenance,
   systemIssues,
   metrics,
+  sla,
   reports,
   notifySettings,
   notifier,
   heartbeat,
+  digest,
   collectors = COLLECTORS,
 }) {
   /** Ultimo snapshot per server (in memoria). */
   const snapshots = new Map();
+  /** Ultimo contatore OOM-Kill osservato per nodo: rileva solo nuovi eventi OOM senza falsi allarmi storici. */
+  const oomBaseline = new Map();
   /** Controlli in corso per server (evita sovrapposizioni quando più nodi inviano report insieme). */
   const inFlight = new Map();
   let running = false;
@@ -225,6 +234,20 @@ export function createPoller({
       .filter((r) => r.network && (r.network.nics?.length || r.network.bonds?.length))
       .map((r) => ({ node: r.node, nics: r.network.nics || [], bonds: r.network.bonds || [] }));
     snap.ntp = freshReports.filter((r) => r.ntp).map((r) => ({ node: r.node, ...r.ntp }));
+    snap.lvmThin = freshReports.flatMap((r) => (r.lvmThin || []).map((t) => ({ node: r.node, ...t })));
+    snap.services = freshReports.flatMap((r) => (r.services || []).map((svc) => ({ node: r.node, ...svc })));
+    snap.agentPerf = freshReports.filter((r) => r.agentPerf).map((r) => ({ node: r.node, ...r.agentPerf }));
+    const oomEvents = [];
+    for (const r of freshReports) {
+      if (typeof r.oomKills !== 'number') continue;
+      const oomKey = `${server.id}|${r.node}`;
+      const prev = oomBaseline.get(oomKey);
+      if (prev !== undefined && r.oomKills > prev) {
+        oomEvents.push({ node: r.node, delta: r.oomKills - prev, total: r.oomKills });
+      }
+      oomBaseline.set(oomKey, r.oomKills);
+    }
+    snap.oomEvents = oomEvents;
     snap.nodeSystems = freshReports.map((r) => ({
       node: r.node,
       kernel: r.kernel || '',
@@ -246,6 +269,7 @@ export function createPoller({
     const { status, issues } = evaluate(snap, config.thresholds);
     snap.status = status;
     snap.issues = issues;
+    if (history) sla?.record(server.id, snap);
     return snap;
   }
 
@@ -305,6 +329,27 @@ export function createPoller({
           }),
         ),
       );
+      // Auto-monitoraggio spazio disco della VPS centrale ProxPulse (solo in produzione/non-demo)
+      if (!config.demoMode && systemIssues) {
+        const vps = readVpsHealth(config.dataDir);
+        if (vps.disk && vps.disk.usedPct >= 95) {
+          systemIssues.setSystemIssue('vps-disk', {
+            severity: 'critical',
+            category: 'proxpulse',
+            link: '/updates',
+            message: `Spazio disco della VPS ProxPulse quasi esaurito (${vps.disk.usedPct}% occupato): libera spazio o rimuovi vecchi backup`,
+          });
+        } else if (vps.disk && vps.disk.usedPct >= 85) {
+          systemIssues.setSystemIssue('vps-disk', {
+            severity: 'warning',
+            category: 'proxpulse',
+            link: '/updates',
+            message: `Spazio disco della VPS ProxPulse elevato (${vps.disk.usedPct}% occupato)`,
+          });
+        } else {
+          systemIssues.setSystemIssue('vps-disk', null);
+        }
+      }
       const events = checked.flat();
       events.push(
         ...systemIssues.trackSystemIssues(),
@@ -313,6 +358,7 @@ export function createPoller({
       );
       await notifier.notify(events);
       heartbeat.beat();
+      digest?.maybeSend().catch((err) => log.warn('[digest]', err.message));
     } catch (err) {
       log.error('[poller]', err.stack || err);
     } finally {

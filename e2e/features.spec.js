@@ -76,3 +76,39 @@ test('Modalità TV / Wallboard a schermo intero raggiungibile dall’intestazion
   await page.getByRole('link', { name: 'Esci' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Panoramica' })).toBeVisible();
 });
+
+test('Agent Zero-Impatto, Salute VPS, Audit Log, SLA 30g e Manutenzione ricorrente', async ({ page }) => {
+  await page.goto('/agents');
+  await expect(page.getByText(/Zero-Impatto · \d+ ms/).first()).toBeVisible();
+
+  await page.goto('/updates');
+  await expect(page.getByText('Salute della VPS centrale (ProxPulse)')).toBeVisible();
+
+  await page.goto('/security');
+  await expect(page.getByRole('heading', { level: 2, name: /Registro eventi di sicurezza/ })).toBeVisible();
+  await expect(page.getByText(/Firma crittografica Ed25519 attivata/)).toBeVisible();
+
+  // SLA 30 giorni nel dettaglio server (scheda Andamento & Eventi)
+  await page.goto('/sites/Milano');
+  await page
+    .getByRole('link', { name: /Cluster produzione/ })
+    .first()
+    .click();
+  await expect(page.getByText(/SLA 30g: \d+\.\d+%/)).toBeVisible();
+  await page.getByRole('button', { name: /Andamento & Eventi/ }).click();
+  await expect(page.getByRole('heading', { level: 2, name: /Affidabilità e Uptime/ })).toBeVisible();
+
+  // Riepilogo settimanale + creazione e rimozione di una finestra di manutenzione ricorrente
+  await page.goto('/notifications');
+  await expect(
+    page.getByRole('heading', { level: 2, name: 'Riepilogo settimanale automatico' }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole('heading', { level: 2, name: 'Finestre di manutenzione ricorrenti' }),
+  ).toBeVisible();
+  await page.getByLabel('Descrizione').fill('Finestra test E2E');
+  await page.getByRole('button', { name: 'Aggiungi finestra' }).click();
+  await expect(page.getByText('Finestra test E2E')).toBeVisible();
+  await page.getByRole('button', { name: 'Elimina finestra Finestra test E2E' }).click();
+  await expect(page.getByText('Finestra test E2E')).toHaveCount(0);
+});

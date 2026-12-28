@@ -4,14 +4,15 @@
  * o assente dal backup ripristinato), in un solo punto. Chi aggiunge dati legati a un server
  * li cancella qui, e non serve ricordarsi di tutti i punti in cui un server può sparire.
  */
-export function createLifecycle({ servers, poller, maintenance, metrics, reports, diskRadar }) {
-  /** Tutti i dati legati a un server: stato e avvisi, manutenzione, storico, report degli agent. */
+export function createLifecycle({ servers, poller, maintenance, metrics, reports, diskRadar, sla }) {
+  /** Tutti i dati legati a un server: stato e avvisi, manutenzione, storico, SLA, report degli agent. */
   function forgetServerData(/** @type {string} */ id) {
     poller.forget(id);
     maintenance.endMaintenance(id);
     metrics.forgetMetrics(id);
     reports.forgetServerReports(id);
     diskRadar?.forgetServer(id);
+    sla?.forget(id);
   }
 
   return {

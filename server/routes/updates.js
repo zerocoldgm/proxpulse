@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { agentFleet } from '../core/agents.js';
+import { readVpsHealth } from '../core/vps-health.js';
 
 /**
  * Aggiornamenti del server ProxPulse (VPS): completamente separati dalla gestione degli agent dei nodi.
@@ -40,6 +41,7 @@ export function updateRoutes({ release, backups, offsite, config, servers, repor
           readyServers,
           signingActive: Boolean(fleet.signing.key && fleet.signing.signed),
         },
+        vps: readVpsHealth(config.dataDir),
       },
     };
   };

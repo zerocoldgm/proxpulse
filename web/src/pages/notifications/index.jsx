@@ -23,6 +23,7 @@ import { Loading, useApi } from '../../useApi.jsx';
 import { ChannelCard, TelegramChats } from './ChannelCard.jsx';
 import { HeartbeatCard } from './HeartbeatCard.jsx';
 import { Deliveries } from './Deliveries.jsx';
+import { RecurringMaintenanceCard, WeeklyDigestCard } from './SchedulesAndDigest.jsx';
 
 const SECRET = { email: 'password', telegram: 'token' };
 
@@ -53,7 +54,8 @@ export default function Notifications() {
   if (!data) return <Loading error={error} />;
   const form = edited ?? data.settings;
   const quiet = form.rules?.quietHours || { enabled: false, from: '23:00', to: '07:00', allowCritical: true };
-  const { deliveries, heartbeat: beat } = data;
+  const digest = form.rules?.digest || { enabled: false, weekday: 1, time: '08:30' };
+  const { deliveries, heartbeat: beat, schedules = [] } = data;
   const dirty = edited !== null || Boolean(secrets.email || secrets.telegram);
 
   const set = (ch, key) => (e) =>
@@ -61,6 +63,7 @@ export default function Notifications() {
   const setRule = (patch) => setForm({ ...form, rules: { ...form.rules, ...patch } });
   const setQuiet = (patch) =>
     setForm({ ...form, rules: { ...form.rules, quietHours: { ...quiet, ...patch } } });
+  const setDigest = (next) => setForm({ ...form, rules: { ...form.rules, digest: next } });
 
   const applySmtpPreset = (p) =>
     setForm({
@@ -549,6 +552,14 @@ export default function Notifications() {
             </div>
           </div>
         </Card>
+
+        <WeeklyDigestCard
+          digest={digest}
+          onChange={setDigest}
+          hasActiveChannel={['telegram', 'email', 'webhook'].some((ch) => data.settings?.[ch]?.enabled)}
+        />
+
+        <RecurringMaintenanceCard schedules={schedules} onChange={reload} />
 
         <div id="ch-heartbeat" className="min-w-0 scroll-mt-20 xl:col-span-2">
           <HeartbeatCard

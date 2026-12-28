@@ -44,6 +44,7 @@ export function overviewRoutes({
   maintenance,
   reports,
   notifySettings,
+  sla,
 }) {
   const r = Router();
   const { getActiveIssues, getHistory, acknowledge, withAlertState, inStartupGrace } = alerts;
@@ -67,6 +68,8 @@ export function overviewRoutes({
         ...s,
         issues: s.pending ? s.issues : withAlertState(s.id, s.issues),
         maintenanceUntil: inMaintenance[s.id]?.until || null,
+        recurringMaintenance: maintenance.activeScheduleFor?.(s.id) || null,
+        sla: sla ? sla.summary(s.id) : null,
       })),
       issues: getActiveIssues().sort(bySeverity),
     });

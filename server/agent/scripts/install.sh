@@ -96,6 +96,9 @@ TasksMax=32
 OOMScoreAdjust=1000
 TimeoutStartSec=120
 PrivateTmp=yes
+ProtectHome=yes
+LockPersonality=yes
+RestrictRealtime=yes
 UNIT
   cat > "$UNIT.timer" <<'UNIT'
 [Unit]

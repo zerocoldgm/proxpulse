@@ -533,6 +533,11 @@ const SERVERS = [
         api: milanoPve01(),
         metaExtra: { kernel_latest: '6.8.12-8-pve', reboot_required: '1' },
         extra: {
+          agent_perf: 'run_ms=310\nload1=0.62\nload_shed=0\nisolated=1',
+          core_services:
+            'svc|pveproxy|active\nsvc|pvedaemon|active\nsvc|pvestatd|active\nsvc|corosync|active',
+          lvm_thin: 'thin|pve|data|107374182400|42.5|14.2',
+          oom_status: 'oom_kill=0',
           disk_smart: JSON.stringify([
             { dev: '/dev/nvme0n1', temp: 38, mediaErrors: 0 },
             { dev: '/dev/nvme1n1', temp: 39, mediaErrors: 0 },
@@ -551,6 +556,10 @@ const SERVERS = [
         product: 'pve',
         api: milanoPve02(),
         extra: {
+          agent_perf: 'run_ms=390\nload1=1.18\nload_shed=0\nisolated=1',
+          core_services:
+            'svc|pveproxy|active\nsvc|pvedaemon|active\nsvc|pvestatd|active\nsvc|corosync|active',
+          oom_status: 'oom_kill=0',
           disk_smart: JSON.stringify([
             { dev: '/dev/nvme0n1', temp: 41, mediaErrors: 0 },
             { dev: '/dev/nvme1n1', temp: 44, mediaErrors: 0 },
@@ -581,6 +590,9 @@ const SERVERS = [
         product: 'pve',
         api: romaLab(),
         extra: {
+          agent_perf: 'run_ms=265\nload1=0.24\nload_shed=0\nisolated=1',
+          core_services: 'svc|pveproxy|active\nsvc|pvedaemon|active\nsvc|pvestatd|active',
+          oom_status: 'oom_kill=0',
           mdstat: hw.mdstatOk,
           hw_passport: 'vendor=Supermicro\nmodel=SYS-510T-MR\nserial=SM2409812\nbios=3.2',
           net_status: 'nic|enp3s0|up|1000\nnic|enp4s0|up|1000\nbond|bond0|802.3ad|2/2|',
@@ -604,7 +616,19 @@ const SERVERS = [
     name: 'Backup',
     type: 'pbs',
     // su questo server l'aggiornamento dal pannello non è stato attivato: resta manuale
-    reports: () => [{ host: 'pbs-roma', product: 'pbs', api: pbsRoma(), remoteUpdate: false }],
+    reports: () => [
+      {
+        host: 'pbs-roma',
+        product: 'pbs',
+        api: pbsRoma(),
+        remoteUpdate: false,
+        extra: {
+          agent_perf: 'run_ms=240\nload1=0.14\nload_shed=0\nisolated=1',
+          core_services: 'svc|proxmox-backup-proxy|active\nsvc|proxmox-backup|active',
+          oom_status: 'oom_kill=0',
+        },
+      },
+    ],
   },
   {
     site: 'Milano',
@@ -618,6 +642,9 @@ const SERVERS = [
         product: 'pbs',
         api: pbsMilano(),
         extra: {
+          agent_perf: 'run_ms=345\nload1=0.41\nload_shed=0\nisolated=1',
+          core_services: 'svc|proxmox-backup-proxy|active\nsvc|proxmox-backup|active',
+          oom_status: 'oom_kill=0',
           hw_passport: 'vendor=HPE\nmodel=ProLiant DL380 Gen10\nserial=CZJ94201KL\nbios=U30 v2.94',
           net_status: 'nic|eno1|up|10000\nnic|eno2|up|10000\nbond|bond0|802.3ad|2/2|',
           ntp_status: 'source=chrony\nsynced=yes\noffset_sec=0.0005',
@@ -696,9 +723,87 @@ function seedHistory(metrics, serverId, snap) {
   }
 }
 
-/** Invia i report di tutte le sedi simulate; la prima volta crea anche lo storico e il radar dischi. */
-function sendAll({ servers, reports, poller, metrics, diskRadar, alerts }, first) {
+/** Al primo avvio della demo: 30 giorni di SLA realistici, Audit Log e 1 finestra ricorrente di esempio. */
+function seedDemoPowerPack({ servers, sla, audit, maintenance }) {
   const list = servers.listServers();
+  const nowMs = Date.now();
+  const dayStr = (ago) => new Date(nowMs - ago * DAY).toISOString().slice(0, 10);
+
+  if (sla) {
+    for (const s of list) {
+      if (sla.summary(s.id).uptime30d !== null) continue;
+      const days = {};
+      for (let i = 29; i >= 0; i--) {
+        const k = dayStr(i);
+        if (s.site === 'Napoli') {
+          days[k] =
+            i === 0
+              ? { ok: 120, deg: 0, off: 24 }
+              : i === 9
+                ? { ok: 260, deg: 18, off: 10 }
+                : { ok: 288, deg: 0, off: 0 };
+        } else if (s.site === 'Milano' && s.name === 'Cluster produzione') {
+          days[k] =
+            i <= 1
+              ? { ok: 220, deg: 68, off: 0 }
+              : i === 14
+                ? { ok: 282, deg: 4, off: 2 }
+                : { ok: 288, deg: 0, off: 0 };
+        } else if (s.site === 'Milano' && s.name === 'Backup') {
+          days[k] =
+            i === 0
+              ? { ok: 260, deg: 28, off: 0 }
+              : i === 11
+                ? { ok: 285, deg: 3, off: 0 }
+                : { ok: 288, deg: 0, off: 0 };
+        } else {
+          days[k] = { ok: 288, deg: 0, off: 0 };
+        }
+      }
+      sla.seed(s.id, days);
+    }
+  }
+
+  if (audit && audit.list(1).length === 0) {
+    audit.record({
+      action: 'ip_whitelist_updated',
+      detail: 'IP ufficio fisso autorizzato e configurato',
+      ip: '192.168.1.10',
+      severity: 'info',
+    });
+    audit.record({
+      action: 'agent_signing_key_changed',
+      detail: 'Firma crittografica Ed25519 attivata per aggiornamenti agent sicuri',
+      ip: '192.168.1.10',
+      severity: 'info',
+    });
+    audit.record({
+      action: 'login_ok',
+      detail: 'Accesso amministratore riuscito al pannello',
+      ip: '127.0.0.1',
+      severity: 'info',
+    });
+  }
+
+  if (maintenance && maintenance.listSchedules().length === 0) {
+    const pbsRomaSrv = list.find((s) => s.site === 'Roma' && s.name === 'Backup');
+    if (pbsRomaSrv) {
+      maintenance.addSchedule({
+        label: 'Manutenzione notturna domenicale',
+        scope: 'server',
+        target: pbsRomaSrv.id,
+        days: [0],
+        from: '02:00',
+        to: '04:00',
+      });
+    }
+  }
+}
+
+/** Invia i report di tutte le sedi simulate; la prima volta crea anche lo storico e il radar dischi. */
+function sendAll({ servers, reports, poller, metrics, diskRadar, alerts, sla, audit, maintenance }, first) {
+  const list = servers.listServers();
+  if (first) seedDemoPowerPack({ servers, sla, audit, maintenance });
   if (first && diskRadar) {
     // semina uno storico SMART crescente sul disco guasto di Milano (/dev/sdb) per mostrare il Radar predittivo
     const milano = list.find((s) => s.site === 'Milano' && s.name === 'Cluster produzione');

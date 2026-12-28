@@ -24,7 +24,7 @@
 set -uo pipefail
 umask 077   # report, cache e file temporanei leggibili solo da root
 
-AGENT_VERSION=15
+AGENT_VERSION=16
 ROOT="${PROXPULSE_ROOT:-}"   # cartella usata al posto di / : serve solo alle prove automatiche
 BIN="$ROOT/usr/local/bin/proxpulse-agent"
 CONF="$ROOT/etc/proxpulse-agent.conf"
@@ -32,6 +32,8 @@ UNIT="$ROOT/etc/systemd/system/proxpulse-agent"
 WORKDIR="$ROOT/var/lib/proxpulse-agent"
 VERBOSE=0
 UPDATE=0
+START_MS=$(date +%s%3N 2>/dev/null || true)
+[[ "$START_MS" =~ ^[0-9]{13,}$ ]] || START_MS=$(( $(date +%s) * 1000 ))
 
 case "${1:-}" in
   version | --version | -V)
@@ -48,7 +50,7 @@ case "${1:-}" in
     fi
     prev_ver=$(sed -n 's/^AGENT_VERSION=\([0-9]\{1,4\}\)$/\1/p' "$BIN.prev" | head -n1)
     cp "$BIN.prev" "$BIN.restore" && chmod 755 "$BIN.restore" && mv "$BIN.restore" "$BIN" || exit 1
-    rm -f "$WORKDIR/update-failed"
+    rm -f "$WORKDIR/update-failed" "$WORKDIR/update-pending"
     echo "✓ Agent ripristinato alla versione precedente (v${prev_ver:-?})."
     exit 0 ;;
   status)
@@ -75,19 +77,22 @@ case "${1:-}" in
     if [ -s "$WORKDIR/last-ok" ]; then
       echo "  Ultimo invio:  $(head -c 32 "$WORKDIR/last-ok" | tr -cd '0-9T:+-')"
     fi
+    if [ -s "$WORKDIR/last-run-ms" ]; then
+      echo "  Durata invio:  $(head -c 12 "$WORKDIR/last-run-ms" | tr -cd '0-9') ms"
+    fi
     if [ -s "$WORKDIR/last-error" ]; then
       echo "  Errore invio:  $(head -n1 "$WORKDIR/last-error" | cut -c1-120)"
     fi
     if [ -f "$BIN.prev" ]; then
       prev_v=$(sed -n 's/^AGENT_VERSION=\([0-9]\{1,4\}\)$/\1/p' "$BIN.prev" | head -n1)
-      echo "  Rollback:      disponibile (v${prev_v:-?})"
+      echo "  Rollback:      disponibile (v${prev_v:-?})$([ -f "$WORKDIR/update-pending" ] && echo ' · auto-rollback armato')"
     fi
     if [ -s "$WORKDIR/update-failed" ]; then
       echo "  Errore update: $(head -c 20 "$WORKDIR/update-failed" | tr -cd 'a-z')"
     fi
     if [ -r "$UNIT.service" ]; then
-      if grep -q '^OOMScoreAdjust=1000' "$UNIT.service" 2>/dev/null; then
-        echo "  Isolamento:    protetto (Nice=19, I/O idle, CPU 10%, RAM max 96M, OOM +1000)"
+      if grep -q '^OOMScoreAdjust=1000' "$UNIT.service" 2>/dev/null && grep -q '^ProtectHome=yes' "$UNIT.service" 2>/dev/null; then
+        echo "  Isolamento:    protetto (Nice=19, I/O idle, CPU 10%, RAM 96M, ProtectHome, OOM +1000)"
       else
         echo "  Isolamento:    base (esegui 'proxpulse-agent update' per i limiti avanzati)"
       fi
@@ -114,16 +119,19 @@ case "${1:-}" in
     else
       echo "! Proxmox VE/PBS non rilevato (modalità solo RAID)"
     fi
-    if [ -r "$UNIT.service" ] && grep -q '^OOMScoreAdjust=1000' "$UNIT.service" 2>/dev/null; then
-      echo "✓ Isolamento systemd completo (Nice=19, I/O idle, CPU 10%, RAM 96M, Tasks 32, OOM +1000)"
+    if [ -r "$UNIT.service" ] && grep -q '^OOMScoreAdjust=1000' "$UNIT.service" 2>/dev/null && grep -q '^ProtectHome=yes' "$UNIT.service" 2>/dev/null; then
+      echo "✓ Isolamento systemd completo (Nice=19, I/O idle, CPU 10%, RAM 96M, Tasks 32, ProtectHome, OOM +1000)"
     else
       echo "! Isolamento systemd non aggiornato (esegui 'proxpulse-agent update')"
+    fi
+    if [ -r /proc/loadavg ]; then
+      echo "• Carico nodo (1m): $(awk '{print $1}' /proc/loadavg 2>/dev/null || echo '?') ($(nproc 2>/dev/null || echo '?') core)"
     fi
     if command -v systemctl >/dev/null; then
       echo "• Timer systemd: $(systemctl is-active proxpulse-agent.timer 2>/dev/null || echo 'non attivo')"
     fi
     found_tools=""
-    for tool in curl gzip flock timeout openssl smartctl zpool perl timedatectl chronyc upsc apcaccess storcli64 storcli perccli64 perccli ssacli hpssacli arcconf; do
+    for tool in curl gzip flock timeout openssl smartctl zpool lvs perl timedatectl chronyc upsc apcaccess storcli64 storcli perccli64 perccli ssacli hpssacli arcconf; do
       command -v "$tool" >/dev/null 2>&1 && found_tools="${found_tools:+$found_tools, }$tool"
     done
     echo "• Strumenti trovati: ${found_tools:-nessuno}"
@@ -201,6 +209,26 @@ if command -v flock >/dev/null; then
   fi
 fi
 
+# Pulisce eventuali file temporanei orfani lasciati da esecuzioni interrotte (es. riavvio improvviso)
+find "$WORKDIR" -maxdepth 1 -name 'cache-*.tmp.*' -mmin +10 -delete 2>/dev/null || true
+
+# Salvavita carico (Load Circuit Breaker): se il nodo è sotto stress estremo (es. backup/resilver/picco CPU),
+# salta le sonde lente (SMART/RAID/backup) e invia solo il battito leggero usando la cache esistente.
+LOAD1=""
+LOAD_SHED=0
+if [ -r "$ROOT/proc/loadavg" ]; then
+  LOAD1=$(awk '{print $1}' "$ROOT/proc/loadavg" 2>/dev/null || true)
+elif [ -z "$ROOT" ] && [ -r /proc/loadavg ]; then
+  LOAD1=$(awk '{print $1}' /proc/loadavg 2>/dev/null || true)
+fi
+CPU_CORES=$(nproc 2>/dev/null || echo 4)
+[[ "$CPU_CORES" =~ ^[0-9]+$ ]] && [ "$CPU_CORES" -gt 0 ] || CPU_CORES=4
+MAX_LOAD="${PROXPULSE_MAX_LOAD:-$(( CPU_CORES * 5 / 2 ))}"
+if [ -z "${PROXPULSE_MAX_LOAD:-}" ] && [ "$MAX_LOAD" -lt 8 ]; then MAX_LOAD=8; fi
+if [ "$VERBOSE" = 0 ] && [ -n "$LOAD1" ] && awk -v l="$LOAD1" -v m="$MAX_LOAD" 'BEGIN { exit !(l+0 >= m+0) }' 2>/dev/null; then
+  LOAD_SHED=1
+fi
+
 OUT=$(mktemp)
 CLUSTER_STATUS_TMP=""
 STORAGE_TMP=""
@@ -242,9 +270,12 @@ cache_file() { printf '%s/cache-%s' "$WORKDIR" "$(printf '%s' "$1" | tr -c 'A-Za
 # Sezione riletta al massimo ogni MAXAGE secondi (sempre riletta con "test" o se manca la cache).
 # Se un comando lento fallisce (es. NAS backup spento o controller in errore), la cache di backoff
 # evita di martellare Proxmox ogni minuto: riprova dopo 5 minuti invece che ogni 60 secondi.
+# Se il salvavita carico (LOAD_SHED=1) è attivo, riutilizza la cache senza avviare sonde lente.
+# Ogni file di cache è limitato a 2 MiB per impedire crescita incontrollata di /var/lib.
 FAIL_BACKOFF_SEC="${PROXPULSE_FAIL_BACKOFF:-300}"
+MAX_CACHE_BYTES=2097152
 cached() {
-  local name=$1 maxage=$2 file failfile age fail_age tmp now_s
+  local name=$1 maxage=$2 file failfile age fail_age tmp now_s rc
   shift 2
   file=$(cache_file "$name")
   failfile="$file.fail"
@@ -252,13 +283,19 @@ cached() {
   age=$(( now_s - $(stat -c %Y "$file" 2>/dev/null || echo 0) ))
   fail_age=$(( now_s - $(stat -c %Y "$failfile" 2>/dev/null || echo 0) ))
   section "$name"
-  if [ -s "$file" ] && [ "$age" -lt "$maxage" ] && [ "$VERBOSE" = 0 ]; then
+  if [ "$LOAD_SHED" = 1 ] && [ "$VERBOSE" = 0 ]; then
+    [ -s "$file" ] && cat "$file" >> "$OUT"
+  elif [ -s "$file" ] && [ "$age" -lt "$maxage" ] && [ "$VERBOSE" = 0 ]; then
     cat "$file" >> "$OUT"
   elif [ -f "$failfile" ] && [ "$fail_age" -lt "$FAIL_BACKOFF_SEC" ] && [ "$VERBOSE" = 0 ]; then
     cat "$failfile" >> "$OUT"
   else
     tmp="$file.tmp.$$"
-    if "$@" > "$tmp" 2>&1; then
+    rc=0
+    "$@" > "$tmp.raw" 2>&1 || rc=$?
+    head -c "$MAX_CACHE_BYTES" "$tmp.raw" > "$tmp" 2>/dev/null || true
+    rm -f "$tmp.raw"
+    if [ "$rc" -eq 0 ]; then
       rm -f "$failfile"
       mv "$tmp" "$file" && cat "$file" >> "$OUT"
     else
@@ -547,6 +584,53 @@ collect_ntp_status() {
   fi
 }
 
+# Pool LVM-Thin (es. local-lvm): legge data% e metadata% in sola lettura (evita il blocco silente al 100% metadata).
+collect_lvm_thin() {
+  command -v lvs >/dev/null 2>&1 || return 0
+  tcmd 5 lvs --noheadings --nosuffix --units b --separator '|' \
+    -o vg_name,lv_name,lv_size,data_percent,metadata_percent \
+    --select 'lv_attr=~^t' 2>/dev/null |
+    awk -F'|' '{
+      gsub(/^[[:space:]]+|[[:space:]]+$/, "", $1);
+      gsub(/^[[:space:]]+|[[:space:]]+$/, "", $2);
+      gsub(/^[[:space:]]+|[[:space:]]+$/, "", $3);
+      gsub(/^[[:space:]]+|[[:space:]]+$/, "", $4);
+      gsub(/^[[:space:]]+|[[:space:]]+$/, "", $5);
+      if ($1 != "" && $2 != "") printf "thin|%s|%s|%s|%s|%s\n", $1, $2, $3, $4, $5
+    }' || true
+}
+
+# Contatore OOM-Killer Linux da /proc/vmstat (<0.1ms, sola lettura): rileva VM terminate per RAM esaurita.
+collect_oom_kills() {
+  local vmfile=""
+  if [ -r "$ROOT/proc/vmstat" ]; then vmfile="$ROOT/proc/vmstat"
+  elif [ -z "$ROOT" ] && [ -r /proc/vmstat ]; then vmfile="/proc/vmstat"
+  fi
+  [ -n "$vmfile" ] || return 0
+  awk '$1 == "oom_kill" && $2 ~ /^[0-9]+$/ { printf "oom_kill=%s\n", $2; exit }' "$vmfile" 2>/dev/null || true
+}
+
+# Stato dei servizi critici Proxmox (sola lettura, <3ms): rileva demoni crashati su nodi altrimenti vivi.
+collect_core_services() {
+  command -v systemctl >/dev/null 2>&1 || return 0
+  local svcs=() svc="" st=""
+  if [ "$PRODUCT" = pve ]; then
+    svcs=(pveproxy pvedaemon pvestatd)
+    [ -e "$ROOT/etc/pve/corosync.conf" ] && svcs+=(corosync)
+  elif [ "$PRODUCT" = pbs ]; then
+    svcs=(proxmox-backup-proxy proxmox-backup)
+  else
+    return 0
+  fi
+  for svc in "${svcs[@]}"; do
+    st=$(tcmd 3 systemctl is-active "$svc" 2>/dev/null | head -n1 | tr -d '\r' || true)
+    case "$st" in
+      active | inactive | failed | activating | deactivating)
+        printf 'svc|%s|%s\n' "$svc" "$st" ;;
+    esac
+  done
+}
+
 if [ "$PRODUCT" = pve ]; then
   log "• Agent versione $AGENT_VERSION su Proxmox VE, nodo $NODE"
   api_cached /version "$SLOW_CACHE_SEC"
@@ -666,15 +750,38 @@ elif command -v apcaccess >/dev/null 2>&1; then
   fi
 fi
 
-# ---------------- Passaporto hardware (DMI), Rete/Bond e NTP (sola lettura, <5ms) ----------------
+# ---------------- Passaporto hardware (DMI), Rete/Bond, NTP, LVM-Thin, OOM e Servizi (<5ms) ----------------
 cached hw_passport "$CERT_CACHE_SEC" collect_hw_passport
 section net_status
 collect_net_status >> "$OUT"
 echo >> "$OUT"
 cached ntp_status "$SLOW_CACHE_SEC" collect_ntp_status
+cached lvm_thin "$SLOW_CACHE_SEC" collect_lvm_thin
+section oom_status
+collect_oom_kills >> "$OUT"
+echo >> "$OUT"
+section core_services
+collect_core_services >> "$OUT"
+echo >> "$OUT"
 
 section tools
 echo "$TOOLS" >> "$OUT"
+
+END_MS=$(date +%s%3N 2>/dev/null || true)
+[[ "$END_MS" =~ ^[0-9]{13,}$ ]] || END_MS=$(( $(date +%s) * 1000 ))
+RUN_MS=$(( END_MS - START_MS ))
+[ "$RUN_MS" -lt 0 ] && RUN_MS=0
+ISOLATED=0
+if [ -r "$UNIT.service" ] && grep -q '^OOMScoreAdjust=1000' "$UNIT.service" 2>/dev/null && grep -q '^ProtectHome=yes' "$UNIT.service" 2>/dev/null; then
+  ISOLATED=1
+fi
+section agent_perf
+{
+  printf 'run_ms=%s\n' "$RUN_MS"
+  [ -n "$LOAD1" ] && printf 'load1=%s\n' "$LOAD1"
+  printf 'load_shed=%s\n' "$LOAD_SHED"
+  printf 'isolated=%s\n' "$ISOLATED"
+} >> "$OUT"
 
 # ---------------- Invio ----------------
 URL_RE='^https?://[][A-Za-z0-9._:-]+(/[A-Za-z0-9._/-]*)?$'
@@ -692,7 +799,12 @@ header() { tr -d '\r' < "$OUT.hdr" | sed -n "s/^$1: *//Ip" | tail -n1; }
 # MOVE_TO (nuovo indirizzo indicato dal server) e UPDATE_TO (versione proposta dal pannello).
 # Il token passa a curl dallo standard input (-K -), non dalla riga di comando: non compare in "ps".
 send() {
-  local opts=(-sS --connect-timeout 10 --max-time 60 -X POST -K - "${BODY_OPTS[@]}" -D "$OUT.hdr" -w '\n%{http_code}')
+  local opts=(-sS --connect-timeout 10 --max-time 60 --max-redirs 3 -X POST -K - "${BODY_OPTS[@]}" -D "$OUT.hdr" -w '\n%{http_code}')
+  if [[ "$1" == https://* ]]; then
+    opts+=(--proto '=https,http' --proto-redir '=https' --tlsv1.2)
+  else
+    opts+=(--proto '=http,https')
+  fi
   [ "$2" = 1 ] && opts+=(-k)
   : > "$OUT.hdr"
   local resp
@@ -703,6 +815,18 @@ send() {
   ASSIGNED_TOKEN=$(header X-ProxPulse-Token)
   MOVE_TO=$(header X-ProxPulse-Move-To)
   UPDATE_TO=$(header X-ProxPulse-Update)
+}
+
+# In modalità timer automatico riprova 1 volta dopo 3s su micro-cadute transitorie di rete/proxy (000/502/503/504).
+send_resilient() {
+  send "$1" "$2"
+  if [ "$VERBOSE" = 0 ]; then
+    case "${CODE:-000}" in
+      "" | 000 | 502 | 503 | 504)
+        sleep "${PROXPULSE_RETRY_DELAY:-3}"
+        send "$1" "$2" ;;
+    esac
+  fi
 }
 
 # Primo invio con il token di registrazione della sede (--site-token): ProxPulse assegna a questo
@@ -745,7 +869,7 @@ move_to() {
 # isolamento completo (Nice=19, I/O idle, RAM max 96M, OOMScoreAdjust=1000, PrivateTmp, jitter timer).
 ensure_systemd_limits() {
   local changed=0
-  if [ -f "$UNIT.service" ] && { ! grep -q '^OOMScoreAdjust=1000' "$UNIT.service" 2>/dev/null || ! grep -q '^TasksMax=32' "$UNIT.service" 2>/dev/null; }; then
+  if [ -f "$UNIT.service" ] && { ! grep -q '^OOMScoreAdjust=1000' "$UNIT.service" 2>/dev/null || ! grep -q '^TasksMax=32' "$UNIT.service" 2>/dev/null || ! grep -q '^ProtectHome=yes' "$UNIT.service" 2>/dev/null; }; then
     cat > "$UNIT.service.new" <<'UNIT'
 [Unit]
 Description=ProxPulse agent - invio stato del server
@@ -764,6 +888,9 @@ TasksMax=32
 OOMScoreAdjust=1000
 TimeoutStartSec=120
 PrivateTmp=yes
+ProtectHome=yes
+LockPersonality=yes
+RestrictRealtime=yes
 UNIT
     mv "$UNIT.service.new" "$UNIT.service" && changed=1
   fi
@@ -823,6 +950,8 @@ self_update() {
     if cp "$new" "$BIN.new" && chmod 755 "$BIN.new" && mv "$BIN.new" "$BIN"; then
       ensure_systemd_limits
       rm -f "$failed"
+      # Arma il guardiano di auto-rollback: se la nuova versione fallisce 3 invii consecutivi, torna a .prev
+      printf 'prev=%s\nfails=0\n' "$AGENT_VERSION" > "$WORKDIR/update-pending" 2>/dev/null || true
       echo "Agent aggiornato dalla versione $AGENT_VERSION alla $version (firma verificata)."
     else
       rm -f "$BIN.new"
@@ -836,12 +965,38 @@ self_update() {
   rm -f "$new" "$new.sig" "$new.signers"
 }
 
-send "$PROXPULSE_URL" "${PROXPULSE_INSECURE:-0}"
+# Guardiano auto-riparante: se una nuova versione appena installata fallisce 3 invii consecutivi,
+# ripristina automaticamente la versione precedente funzionante salvata in $BIN.prev.
+check_auto_rollback() {
+  local pf="$WORKDIR/update-pending" fails=0 prev=""
+  [ -f "$pf" ] && [ -f "$BIN.prev" ] || return 0
+  fails=$(sed -n 's/^fails=\([0-9]*\)$/\1/p' "$pf" | head -n1)
+  prev=$(sed -n 's/^prev=\([0-9]*\)$/\1/p' "$pf" | head -n1)
+  fails=$(( ${fails:-0} + 1 ))
+  if [ "$fails" -ge 3 ]; then
+    if bash -n "$BIN.prev" 2>/dev/null && grep -q '^AGENT_VERSION=[0-9]' "$BIN.prev"; then
+      if cp "$BIN.prev" "$BIN.restore" && chmod 755 "$BIN.restore" && mv "$BIN.restore" "$BIN"; then
+        rm -f "$pf"
+        echo "autorollback" > "$WORKDIR/update-failed" 2>/dev/null || true
+        echo "⚠ Auto-rollback eseguito alla versione precedente (v${prev:-?}) dopo 3 invii falliti." >&2
+      else
+        rm -f "$BIN.restore"
+      fi
+    else
+      rm -f "$pf"
+    fi
+  else
+    printf 'prev=%s\nfails=%s\n' "${prev:-}" "$fails" > "$pf" 2>/dev/null || true
+  fi
+}
+
+send_resilient "$PROXPULSE_URL" "${PROXPULSE_INSECURE:-0}"
 OFFERED=$UPDATE_TO
 case "$CODE" in
   200)
     date -Iseconds > "$WORKDIR/last-ok" 2>/dev/null || date '+%Y-%m-%dT%H:%M:%S' > "$WORKDIR/last-ok" 2>/dev/null || true
-    rm -f "$WORKDIR/last-error"
+    printf '%s\n' "$RUN_MS" > "$WORKDIR/last-run-ms" 2>/dev/null || true
+    rm -f "$WORKDIR/last-error" "$WORKDIR/update-pending"
     log "$BODY"
     [ -n "$ASSIGNED_TOKEN" ] && save_enrolled_token "$ASSIGNED_TOKEN"
     if [ -n "${PROXPULSE_UPDATE_KEY:-}" ]; then log "• Aggiornamento dal pannello: attivo, solo versioni firmate con la chiave di questo nodo"
@@ -854,6 +1009,7 @@ case "$CODE" in
     ERR_MSG="HTTP ${CODE:-?}: $(printf '%s' "$BODY" | head -n1 | cut -c1-180)"
     PREV_ERR=$(cat "$WORKDIR/last-error" 2>/dev/null || true)
     printf '%s\n' "$ERR_MSG" > "$WORKDIR/last-error" 2>/dev/null || true
+    check_auto_rollback
     if [ "$VERBOSE" = 1 ]; then
       echo "✗ Invio a $PROXPULSE_URL fallito ($ERR_MSG)" >&2
       exit 1

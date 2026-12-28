@@ -137,6 +137,47 @@ export function evaluate(snapshot, thresholds) {
     }
   }
 
+  for (const tPool of snapshot.lvmThin || []) {
+    const label = `${tPool.vg}/${tPool.lv}`;
+    if (typeof tPool.metaPct === 'number') {
+      if (tPool.metaPct >= 92) {
+        add(
+          'critical',
+          'storage',
+          `Metadata LVM-Thin ${label} su ${tPool.node} al ${tPool.metaPct}%: rischio blocco immediato delle VM!`,
+          { node: tPool.node, target: label, id: `lvm-meta|${tPool.node}|${label}` },
+        );
+      } else if (tPool.metaPct >= 80) {
+        add(
+          'warning',
+          'storage',
+          `Metadata LVM-Thin ${label} su ${tPool.node} al ${tPool.metaPct}%: espandi il pool prima del blocco VM`,
+          { node: tPool.node, target: label, id: `lvm-meta|${tPool.node}|${label}` },
+        );
+      }
+    }
+  }
+
+  for (const svc of snapshot.services || []) {
+    if (svc.state === 'failed' || svc.state === 'inactive') {
+      add(
+        'critical',
+        'node',
+        `Servizio critico Proxmox "${svc.name}" fermo su ${svc.node} (stato: ${svc.state})`,
+        { node: svc.node, target: svc.name, id: `svc|${svc.node}|${svc.name}` },
+      );
+    }
+  }
+
+  for (const oom of snapshot.oomEvents || []) {
+    add(
+      'critical',
+      'node',
+      `OOM-Killer Linux attivato su ${oom.node} (+${oom.delta} ${oom.delta === 1 ? 'processo/VM terminato' : 'processi/VM terminati'} per RAM esaurita)`,
+      { node: oom.node, id: `oom|${oom.node}` },
+    );
+  }
+
   for (const sys of snapshot.nodeSystems || []) {
     if (sys.rebootRequired) {
       add(

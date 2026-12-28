@@ -37,7 +37,7 @@ export function createApp({ auth, services }) {
   app.use('/api', agentReportRoutes({ ...services, onReport: poller.recheck }));
 
   // per chi si collega da mobile/4G o è rimasto fuori: risponde solo a chi ha il codice del link
-  app.use(accessRecoveryRoutes({ access, auth, twoFactor: services.twoFactor }));
+  app.use(accessRecoveryRoutes({ access, auth, twoFactor: services.twoFactor, audit: services.audit }));
 
   // da qui in giù è il pannello
   app.use(onlyFrom(access.allows));
@@ -46,7 +46,7 @@ export function createApp({ auth, services }) {
   api.use(requireSameOriginJson({ publicUrl: config.publicUrl }));
   api.post('/backup/restore', auth.requireAuth, express.json({ limit: RESTORE_BODY_LIMIT }));
   api.use(express.json({ limit: '100kb' }));
-  api.use(authRoutes({ auth, demo: config.demoMode }));
+  api.use(authRoutes({ auth, demo: config.demoMode, audit: services.audit }));
   api.use(auth.requireAuth);
   api.use(serverRoutes(services));
   api.use(agentFleetRoutes({ ...services, auth }));
@@ -54,7 +54,7 @@ export function createApp({ auth, services }) {
   api.use(overviewRoutes(services));
   api.use(backupRoutes({ ...services, auth }));
   api.use(notificationRoutes(services));
-  api.use(accessRoutes({ access, twoFactor: services.twoFactor, auth, config }));
+  api.use(accessRoutes({ access, twoFactor: services.twoFactor, audit: services.audit, auth, config }));
   api.use((_req, res) => res.status(404).json({ error: 'Endpoint inesistente' }));
   app.use('/api', api);
 

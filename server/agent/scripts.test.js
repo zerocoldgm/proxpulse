@@ -744,3 +744,130 @@ EOF
     fs.rmSync(`${base}/bin/chronyc`, { force: true });
   }
 });
+
+test('agent v16: salvavita carico, LVM-Thin metadata, OOM-kill, servizi core, telemetria e pulizia tmp', async () => {
+  const own = standalone('nodo-v16');
+  const root = `${base}/nodo-v16`;
+  fs.mkdirSync(`${root}/proc`, { recursive: true });
+  fs.mkdirSync(`${root}/etc/pve`, { recursive: true });
+  fs.writeFileSync(`${root}/proc/loadavg`, '0.45 0.30 0.25 1/200 1234\n');
+  fs.writeFileSync(`${root}/proc/vmstat`, 'nr_free_pages 1000\noom_kill 3\n');
+  fs.writeFileSync(`${root}/etc/pve/corosync.conf`, 'totem {}\n');
+
+  const lvsCalls = `${base}/lvs-calls.log`;
+  fs.writeFileSync(
+    `${base}/bin/lvs`,
+    `#!/usr/bin/env bash\necho call >> "${lvsCalls}"\necho "pve|data|1000000000000|72.4|86.5"\n`,
+    { mode: 0o755 },
+  );
+  // Estende temporaneamente systemctl per rispondere allo stato servizi
+  const prevSystemctl = fs.readFileSync(`${base}/bin/systemctl`, 'utf8');
+  fs.writeFileSync(
+    `${base}/bin/systemctl`,
+    `#!/usr/bin/env bash
+echo "$*" >> "$PROXPULSE_ROOT/systemctl.log"
+if [ "$1" = "is-active" ]; then
+  if [ "$2" = "pvestatd" ]; then echo "failed"; exit 3; fi
+  echo "active"; exit 0
+fi
+`,
+    { mode: 0o755 },
+  );
+
+  try {
+    let run = await onNode('nodo-v16', `${scripts}/install.sh`, ['--url', url, '--token', own.token]);
+    assert.equal(run.code, 0, run.output);
+
+    const unit = read('nodo-v16', 'etc/systemd/system/proxpulse-agent.service');
+    assert.match(unit, /ProtectHome=yes/);
+    assert.match(unit, /LockPersonality=yes/);
+    assert.match(unit, /RestrictRealtime=yes/);
+
+    const report = services.reports.getNodeReports(own.id)[0];
+    assert.deepEqual(report?.lvmThin, [
+      { vg: 'pve', lv: 'data', size: 1000000000000, dataPct: 72.4, metaPct: 86.5 },
+    ]);
+    assert.equal(report?.oomKills, 3);
+    assert.ok(report?.services?.some((s) => s.name === 'pvestatd' && s.state === 'failed'));
+    assert.ok(report?.services?.some((s) => s.name === 'corosync' && s.state === 'active'));
+    assert.equal(report?.agentPerf?.isolated, true);
+    assert.equal(report?.agentPerf?.loadShed, false);
+    assert.ok(typeof report?.agentPerf?.runMs === 'number' && report.agentPerf.runMs >= 0);
+
+    // Salvavita carico: se il carico supera la soglia, le sonde lente (lvs) NON vengono rilanciate
+    fs.writeFileSync(`${root}/proc/loadavg`, '99.50 88.00 70.00 40/200 1234\n');
+    const cachePath = `${root}/var/lib/proxpulse-agent/cache-lvm_thin`;
+    fs.rmSync(cachePath, { force: true });
+    const callsBefore = fs.readFileSync(lvsCalls, 'utf8').trim().split('\n').length;
+    run = await onNode('nodo-v16', agentOf('nodo-v16'), []);
+    assert.equal(run.code, 0, run.output);
+    const callsAfter = fs.readFileSync(lvsCalls, 'utf8').trim().split('\n').length;
+    assert.equal(callsAfter, callsBefore, 'sotto carico estremo non esegue sonde lente');
+    const shedReport = services.reports.getNodeReports(own.id)[0];
+    assert.equal(shedReport?.agentPerf?.loadShed, true);
+  } finally {
+    fs.writeFileSync(`${base}/bin/systemctl`, prevSystemctl, { mode: 0o755 });
+    fs.rmSync(`${base}/bin/lvs`, { force: true });
+    fs.rmSync(lvsCalls, { force: true });
+  }
+});
+
+test('agent v16: retry su 503 transitorio e auto-rollback automatico dopo 3 invii falliti post-update', async () => {
+  const mine = signingKey('firma-v16');
+  const own = await nodeWithKey('nodo-v16-rb', mine);
+  downgrade('nodo-v16-rb', 1);
+  const v1Script = read('nodo-v16-rb', 'usr/local/bin/proxpulse-agent');
+  services.agentUpdates.setKey(mine.publicLine);
+  services.agentUpdates.setSignature(mine.sign(realScript));
+  services.agentUpdates.request(own.id);
+
+  // 1) Aggiornamento remoto riuscito: arma update-pending
+  let run = await onNode('nodo-v16-rb', agentOf('nodo-v16-rb'), []);
+  assert.equal(run.code, 0, run.output);
+  assert.equal(versionOf('nodo-v16-rb'), AGENT_VERSION);
+  assert.ok(fs.existsSync(`${base}/nodo-v16-rb/var/lib/proxpulse-agent/update-pending`));
+
+  // 2) Simula 1 micro-errore 503 seguito da 200 al retry automatico (zero errore, update confermato!)
+  let attempts = 0;
+  const flaky = express().post('/api/agent/report', (_req, res) => {
+    attempts++;
+    if (attempts === 1) return res.status(503).send('temporaneo');
+    res.send('ok\n');
+  });
+  const flakySrv = flaky.listen(0, '127.0.0.1');
+  await new Promise((r) => flakySrv.once('listening', r));
+  try {
+    pointTo('nodo-v16-rb', `http://127.0.0.1:${flakySrv.address().port}`);
+    fs.appendFileSync(`${base}/nodo-v16-rb/etc/proxpulse-agent.conf`, 'PROXPULSE_RETRY_DELAY=0\n');
+    run = await onNode('nodo-v16-rb', agentOf('nodo-v16-rb'), []);
+    assert.equal(run.code, 0, run.output);
+    assert.equal(attempts, 2, 'retry automatico su 503');
+    assert.equal(
+      fs.existsSync(`${base}/nodo-v16-rb/var/lib/proxpulse-agent/update-pending`),
+      false,
+      'update-pending rimosso al primo invio 200 riuscito',
+    );
+  } finally {
+    flakySrv.close();
+  }
+
+  // 3) Simula post-update rotto: arma update-pending + server 500 persistente → al 3° fallimento auto-rollback a v1!
+  fs.writeFileSync(`${base}/nodo-v16-rb/var/lib/proxpulse-agent/update-pending`, 'prev=1\nfails=0\n');
+  const broken = express().post('/api/agent/report', (_req, res) => res.status(500).send('errore'));
+  const brokenSrv = broken.listen(0, '127.0.0.1');
+  await new Promise((r) => brokenSrv.once('listening', r));
+  try {
+    pointTo('nodo-v16-rb', `http://127.0.0.1:${brokenSrv.address().port}`);
+    await onNode('nodo-v16-rb', agentOf('nodo-v16-rb'), []);
+    assert.equal(versionOf('nodo-v16-rb'), AGENT_VERSION);
+    await onNode('nodo-v16-rb', agentOf('nodo-v16-rb'), []);
+    assert.equal(versionOf('nodo-v16-rb'), AGENT_VERSION);
+    run = await onNode('nodo-v16-rb', agentOf('nodo-v16-rb'), []);
+    assert.match(run.output, /Auto-rollback eseguito/);
+    assert.equal(versionOf('nodo-v16-rb'), 1);
+    assert.equal(read('nodo-v16-rb', 'usr/local/bin/proxpulse-agent'), v1Script);
+    assert.equal(read('nodo-v16-rb', 'var/lib/proxpulse-agent/update-failed').trim(), 'autorollback');
+  } finally {
+    brokenSrv.close();
+  }
+});

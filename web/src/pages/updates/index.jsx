@@ -19,13 +19,13 @@ import { api } from '../../api.js';
 import { Loading, useApi } from '../../useApi.jsx';
 import { Card, CardHeader, MetricStrip, PageHeader, Panel, StatusBadge } from '../../components/ui.jsx';
 import { CodeLine } from '../../components/CodeLine.jsx';
-import { ago, dateTime, uptime } from '../../format.js';
+import { ago, bytes, dateTime, uptime } from '../../format.js';
 import { ProxmoxNodesCard } from './ProxmoxNodesCard.jsx';
 
 const TAG_RE = /^[A-Za-z0-9._/-]{1,64}$/;
 
 /** Riga della checklist di sicurezza pre-aggiornamento. */
-function CheckRow({ ok, warn = false, title, detail, linkTo, linkLabel }) {
+function CheckRow({ ok, warn = false, title, detail, linkTo = '', linkLabel = '' }) {
   return (
     <div className="flex items-start gap-3 rounded-xl border border-line bg-surface-2/50 px-4 py-3">
       {ok ? (
@@ -306,6 +306,18 @@ export default function Updates() {
                 linkTo="/agents"
                 linkLabel="Vai ad Agent"
               />
+              {preflight.vps && (
+                <CheckRow
+                  ok={!preflight.vps.disk || preflight.vps.disk.status === 'ok'}
+                  warn={Boolean(preflight.vps.disk && preflight.vps.disk.status !== 'ok')}
+                  title="Salute della VPS centrale (ProxPulse)"
+                  detail={`RAM processo: ${bytes(preflight.vps.rssBytes)} · Node ${preflight.vps.nodeVersion}${
+                    preflight.vps.disk
+                      ? ` · Disco /data: ${preflight.vps.disk.usedPct}% occupato (${bytes(preflight.vps.disk.freeBytes)} liberi)`
+                      : ''
+                  } · Healthcheck attivo`}
+                />
+              )}
             </div>
           </Card>
         </div>

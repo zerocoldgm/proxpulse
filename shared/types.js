@@ -51,6 +51,10 @@
  *                                        con una chiave diversa da quella impostata nel pannello
  * @property {string} [updateError]      perché il nodo ha rifiutato l'ultimo aggiornamento proposto
  * @property {string[]} [missingTools]   tool controller RAID consigliati ma non installati sul nodo
+ * @property {number | null} [runMs]     tempo di esecuzione dell'agent sul nodo in millisecondi
+ * @property {number | null} [load1]     carico medio a 1 minuto rilevato sul nodo
+ * @property {boolean} [loadShed]        true se il salvavita carico ha saltato le sonde lente
+ * @property {boolean} [isolated]        true se la unit systemd ha isolamento completo attivo
  */
 
 /**

@@ -4,7 +4,7 @@ import { AgentUpdateError } from '../core/agent-updates.js';
 import { log } from '../lib/log.js';
 
 /** Pagina Agent: stato degli agent dei nodi Proxmox, chiave/firma Ed25519 e aggiornamento remoto. */
-export function agentFleetRoutes({ servers, reports, poller, agentUpdates, auth }) {
+export function agentFleetRoutes({ servers, reports, poller, agentUpdates, audit, auth }) {
   const r = Router();
   const state = () => agentFleet({ servers, reports, poller, agentUpdates });
   /** Esegue la modifica e risponde con il nuovo stato; un dato non valido diventa un errore 400. */
@@ -25,6 +25,12 @@ export function agentFleetRoutes({ servers, reports, poller, agentUpdates, auth 
     change(res, () => {
       agentUpdates.setKey(req.body?.key);
       log.security('agent_signing_key_changed', req.ip);
+      audit?.record({
+        action: 'agent_signing_key_changed',
+        detail: 'Chiave pubblica Ed25519 di firma agent aggiornata',
+        ip: req.ip,
+        severity: 'warning',
+      });
     }),
   );
 
@@ -38,6 +44,12 @@ export function agentFleetRoutes({ servers, reports, poller, agentUpdates, auth 
     change(res, () => {
       agentUpdates.request(server.id);
       log.security('agent_update_requested', req.ip);
+      audit?.record({
+        action: 'agent_update_requested',
+        detail: `Richiesto aggiornamento remoto agent su ${server.site ? `${server.site} · ` : ''}${server.name}`,
+        ip: req.ip,
+        severity: 'info',
+      });
     });
   });
 
@@ -51,7 +63,15 @@ export function agentFleetRoutes({ servers, reports, poller, agentUpdates, auth 
       if (err instanceof AgentUpdateError) return res.status(400).json({ error: err.message });
       throw err;
     }
-    if (targets.length) log.security('agent_update_all_requested', req.ip);
+    if (targets.length) {
+      log.security('agent_update_all_requested', req.ip);
+      audit?.record({
+        action: 'agent_update_all_requested',
+        detail: `Richiesto aggiornamento remoto agent su ${targets.length} server`,
+        ip: req.ip,
+        severity: 'info',
+      });
+    }
     res.json({ ...state(), requestedCount: targets.length });
   });
 

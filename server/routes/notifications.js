@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { CHANNELS, TELEGRAM_TOKEN_RE } from '../notify/settings.js';
 
-export function notificationRoutes({ notifySettings, notifier, channels, heartbeat }) {
+export function notificationRoutes({ notifySettings, notifier, channels, heartbeat, digest, maintenance }) {
   const r = Router();
   const { getPublicSettings, getSettings, saveSettings, validate: validateSettings } = notifySettings;
   const { heartbeatStatus, testBeat } = heartbeat;
@@ -11,6 +11,7 @@ export function notificationRoutes({ notifySettings, notifier, channels, heartbe
       settings: getPublicSettings(),
       deliveries: notifier.getDeliveries(),
       heartbeat: heartbeatStatus(),
+      schedules: maintenance?.listSchedules?.() || [],
     });
   });
 
@@ -32,6 +33,17 @@ export function notificationRoutes({ notifySettings, notifier, channels, heartbe
       res.json({ ok: true });
     } catch (err) {
       res.status(502).json({ error: err.message });
+    }
+  });
+
+  /** Invia subito un riepilogo esecutivo settimanale sui canali attivi (verifica formato e consegna). */
+  r.post('/notifications/digest/test', async (_req, res) => {
+    if (!digest) return res.status(400).json({ error: 'Servizio digest non disponibile' });
+    try {
+      const result = await digest.sendNow();
+      res.json({ ok: true, ...result });
+    } catch (err) {
+      res.status(400).json({ error: err.message });
     }
   });
 
