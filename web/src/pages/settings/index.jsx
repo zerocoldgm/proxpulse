@@ -1,6 +1,6 @@
 import { useId, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { Plus, Pencil, Server, MapPin, Terminal, Trash2, X, ArrowUpRight } from 'lucide-react';
+import { Plus, Pencil, Server, MapPin, Terminal, Trash2, X, ArrowUpRight, ChevronDown } from 'lucide-react';
 import AgentModal from '../../components/AgentModal.jsx';
 import SiteEnrollModal from '../../components/SiteEnrollModal.jsx';
 import { ActionResult, useAction } from '../../components/feedback.jsx';
@@ -134,7 +134,11 @@ export default function Settings() {
   const [enrollSite, setEnrollSite] = useState(/** @type {string | null} */ (null));
   const [renamingSite, setRenamingSite] = useState(/** @type {string | null} */ (null));
   const [removingServer, setRemovingServer] = useState(/** @type {Server | null} */ (null));
+  const [foldedSites, setFoldedSites] = useState(/** @type {string[]} */ ([]));
   const [busy, result, run] = useAction();
+
+  const toggleFold = (name) =>
+    setFoldedSites((prev) => (prev.includes(name) ? prev.filter((x) => x !== name) : [...prev, name]));
 
   const form = editing ?? servers?.find((s) => s.id === params.get('edit')) ?? null;
   const closeForm = () => {
@@ -215,65 +219,82 @@ export default function Settings() {
         <Loading error={error} />
       ) : servers.length ? (
         <div className="space-y-6">
-          {grouped.map((g) => (
-            <Card key={g.name}>
-              <CardHeader
-                icon={MapPin}
-                title={g.name}
-                subtitle={
-                  <span className="mt-0.5 flex flex-wrap items-center gap-2">
-                    <StatusBadge status={g.status} />
-                    <span>
-                      {g.unassigned
-                        ? 'Modifica questi server per assegnarli a una sede'
-                        : `${g.servers.length} server${activeEnrollSites.has(g.name.toLowerCase()) ? ' · comando sede attivo' : ''}`}
+          {grouped.map((g) => {
+            const folded = foldedSites.includes(g.name);
+            return (
+              <Card key={g.name}>
+                <CardHeader
+                  icon={MapPin}
+                  title={g.name}
+                  subtitle={
+                    <span className="mt-0.5 flex flex-wrap items-center gap-2">
+                      <StatusBadge status={g.status} />
+                      <span>
+                        {g.unassigned
+                          ? 'Modifica questi server per assegnarli a una sede'
+                          : `${g.servers.length} server${activeEnrollSites.has(g.name.toLowerCase()) ? ' · comando sede attivo' : ''}`}
+                      </span>
                     </span>
-                  </span>
-                }
-                right={
-                  <div className="flex min-w-0 flex-wrap gap-1.5">
-                    {!g.unassigned && (
-                      <>
-                        <Link
-                          to={`/sites/${encodeURIComponent(g.name)}`}
-                          className="btn-ghost px-2.5 py-1.5 text-xs"
-                        >
-                          Apri <ArrowUpRight className="h-3.5 w-3.5" />
-                        </Link>
-                        <button
-                          className="btn-primary px-3 py-1.5 text-xs"
-                          onClick={() => setEnrollSite(g.name)}
-                          disabled={busy}
-                        >
-                          <Terminal className="h-3.5 w-3.5" /> Comando sede
-                        </button>
-                        <button
-                          className="btn-ghost px-2.5 py-1.5 text-xs"
-                          onClick={() => setRenamingSite(g.name)}
-                          disabled={busy}
-                        >
-                          <Pencil className="h-3.5 w-3.5" /> Rinomina
-                        </button>
-                      </>
-                    )}
-                    <button
-                      className="btn-ghost px-2.5 py-1.5 text-xs"
-                      onClick={() => setEditing({ site: g.unassigned ? '' : g.name })}
-                    >
-                      <Plus className="h-3.5 w-3.5" /> Server
-                    </button>
-                  </div>
-                }
-              />
-              <ServerTable
-                servers={g.servers}
-                snapOf={snapOf}
-                onAgent={setAgentFor}
-                onEdit={setEditing}
-                onRemove={setRemovingServer}
-              />
-            </Card>
-          ))}
+                  }
+                  right={
+                    <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                      {!g.unassigned && (
+                        <>
+                          <Link
+                            to={`/sites/${encodeURIComponent(g.name)}`}
+                            className="btn-ghost px-2.5 py-1.5 text-xs"
+                          >
+                            Apri <ArrowUpRight className="h-3.5 w-3.5" />
+                          </Link>
+                          <button
+                            className="btn-primary px-3 py-1.5 text-xs"
+                            onClick={() => setEnrollSite(g.name)}
+                            disabled={busy}
+                          >
+                            <Terminal className="h-3.5 w-3.5" /> Comando sede
+                          </button>
+                          <button
+                            className="btn-ghost px-2.5 py-1.5 text-xs"
+                            onClick={() => setRenamingSite(g.name)}
+                            disabled={busy}
+                          >
+                            <Pencil className="h-3.5 w-3.5" /> Rinomina
+                          </button>
+                        </>
+                      )}
+                      <button
+                        className="btn-ghost px-2.5 py-1.5 text-xs"
+                        onClick={() => setEditing({ site: g.unassigned ? '' : g.name })}
+                      >
+                        <Plus className="h-3.5 w-3.5" /> Server
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-ghost px-2 py-1.5 text-xs"
+                        onClick={() => toggleFold(g.name)}
+                        aria-expanded={!folded}
+                        aria-label={folded ? `Espandi server di ${g.name}` : `Comprimi server di ${g.name}`}
+                        title={folded ? 'Mostra server' : 'Nascondi server'}
+                      >
+                        <ChevronDown
+                          className={`h-3.5 w-3.5 transition-transform ${folded ? '' : 'rotate-180'}`}
+                        />
+                      </button>
+                    </div>
+                  }
+                />
+                {!folded && (
+                  <ServerTable
+                    servers={g.servers}
+                    snapOf={snapOf}
+                    onAgent={setAgentFor}
+                    onEdit={setEditing}
+                    onRemove={setRemovingServer}
+                  />
+                )}
+              </Card>
+            );
+          })}
         </div>
       ) : (
         <Panel>

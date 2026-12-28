@@ -21,6 +21,8 @@ import {
   PanelLeftOpen,
   Plus,
   ChevronDown,
+  ChevronsUpDown,
+  MapPin,
   SlidersHorizontal,
   Rocket,
   Radio,
@@ -37,7 +39,44 @@ import { ago, until, STATUS_LABEL } from '../format.js';
 import { groupBySite } from '../sites.js';
 
 const COLLAPSE_KEY = 'pp_sidebar_collapsed';
+const OPEN_SITES_KEY = 'pp_sidebar_open_sites';
 const SYSTEM_PATHS = ['/agents', '/updates', '/notifications', '/backup', '/security'];
+
+const SITE_CARD_TONE = {
+  ok: {
+    box: 'border-line/80 bg-surface-2/40 hover:border-line-strong',
+    icon: 'bg-ok/15 text-ok border-ok/30',
+  },
+  warning: {
+    box: 'border-warn/40 bg-warn/[0.04] hover:border-warn/65',
+    icon: 'bg-warn/15 text-warn border-warn/35',
+  },
+  critical: {
+    box: 'border-crit/45 bg-crit/[0.05] hover:border-crit/70',
+    icon: 'bg-crit/15 text-crit border-crit/35',
+  },
+  offline: {
+    box: 'border-crit/45 bg-crit/[0.05] hover:border-crit/70',
+    icon: 'bg-crit/15 text-crit border-crit/35',
+  },
+  pending: {
+    box: 'border-line/80 bg-surface-2/40 hover:border-line-strong',
+    icon: 'bg-surface-3 text-muted border-line',
+  },
+  disabled: {
+    box: 'border-line/70 bg-surface-2/25',
+    icon: 'bg-surface-3 text-faint border-line',
+  },
+};
+
+const LED_BG = {
+  ok: 'bg-ok',
+  warning: 'bg-warn',
+  critical: 'bg-crit',
+  offline: 'bg-crit',
+  pending: 'bg-faint',
+  disabled: 'bg-surface-3',
+};
 
 /**
  * @param {{ to: string, icon: import('react').ElementType, label: string, badge?: number, end?: boolean, collapsed?: boolean }} props
@@ -144,12 +183,39 @@ export default function Layout({ onLogout, demo }) {
     }
   }, [collapsed]);
 
+  const [openSites, setOpenSites] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(OPEN_SITES_KEY) || '[]');
+      return Array.isArray(saved) ? saved : [];
+    } catch {
+      return [];
+    }
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem(OPEN_SITES_KEY, JSON.stringify(openSites));
+    } catch {
+      /* ignore */
+    }
+  }, [openSites]);
+
   const showSystem = systemOpen || inSystemRoute;
   const alerts = overview?.issues?.filter((i) => i.severity !== 'info').length || 0;
   const servers = overview?.servers || [];
   const sites = groupBySite(servers);
   const onlineCount = overview?.summary?.servers?.online ?? 0;
   const totalCount = overview?.summary?.servers?.total ?? servers.length;
+
+  // Se stai guardando la pagina di un server, la sua sede risulta automaticamente espansa
+  const activeServerId = loc.pathname.startsWith('/servers/') ? loc.pathname.slice('/servers/'.length) : null;
+  const activeSiteOfServer = activeServerId
+    ? sites.find((g) => g.servers.some((s) => s.id === activeServerId))?.name || null
+    : null;
+  const isSiteOpen = (name) => openSites.includes(name) || name === activeSiteOfServer;
+  const toggleSite = (name) =>
+    setOpenSites((prev) => (prev.includes(name) ? prev.filter((x) => x !== name) : [...prev, name]));
+  const allSitesExpanded = sites.length > 0 && sites.every((g) => isSiteOpen(g.name));
+  const toggleAllSites = () => setOpenSites(allSitesExpanded ? [] : sites.map((g) => g.name));
 
   const renderSidebar = (/** @type {boolean} */ isCollapsed) => (
     <div className="flex h-full flex-col">
@@ -219,67 +285,131 @@ export default function Layout({ onLogout, demo }) {
           )}
         </nav>
 
-        {/* Elenco rapido delle sedi + tasto "+" per aggiunta immediata */}
+        {/* Sedi come schede visuali compatte e richiudibili (con mini LED dei server) */}
         {!isCollapsed && (
           <div className="mt-4 border-t border-line/70 pt-3">
-            <div className="mb-1.5 flex items-center justify-between px-3">
-              <span className="text-[10px] font-semibold uppercase tracking-[0.12em] text-faint">Sedi</span>
-              <button
-                type="button"
-                onClick={() => {
-                  setOpen(false);
-                  setQuickAdd('site');
-                }}
-                aria-label="Aggiungi nuova sede"
-                title="Nuova sede"
-                className="grid h-5 w-5 place-items-center rounded-md border border-line bg-surface-2 text-muted transition hover:border-accent hover:text-accent-text"
-              >
-                <Plus className="h-3 w-3" />
-              </button>
-            </div>
-            <nav aria-label="Sedi" className="space-y-3 pb-3">
-              {sites.map((g) => (
-                <div key={g.name} role="group" aria-label={g.name}>
-                  <NavLink
-                    to={`/sites/${encodeURIComponent(g.name)}`}
-                    className={({ isActive }) =>
-                      `flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-                        isActive
-                          ? 'bg-accent/15 text-accent-text'
-                          : 'text-fg/90 hover:bg-surface-2 hover:text-fg'
-                      }`
-                    }
+            <div className="mb-2 flex items-center justify-between px-2">
+              <span className="text-[10px] font-semibold uppercase tracking-[0.12em] text-faint">
+                Sedi ({sites.length})
+              </span>
+              <div className="flex items-center gap-1">
+                {sites.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={toggleAllSites}
+                    aria-label={allSitesExpanded ? 'Comprimi tutte le sedi' : 'Espandi tutte le sedi'}
+                    title={allSitesExpanded ? 'Comprimi tutte le sedi' : 'Espandi tutte le sedi'}
+                    className="grid h-5 w-5 place-items-center rounded-md border border-line bg-surface-2 text-muted transition hover:border-line-strong hover:text-fg"
                   >
-                    <StatusDot
-                      status={g.status}
-                      size="h-2 w-2"
-                      pulse={false}
-                      label={STATUS_LABEL[g.status]}
-                    />
-                    <span className="flex-1 truncate">{g.name}</span>
-                    <span className="font-mono text-[10px] font-normal text-faint">{g.servers.length}</span>
-                  </NavLink>
-                  <div className="ml-[17px] mt-0.5 space-y-0.5 border-l border-line pl-2">
-                    {g.servers.map((s) => (
+                    <ChevronsUpDown className="h-3 w-3" />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpen(false);
+                    setQuickAdd('site');
+                  }}
+                  aria-label="Aggiungi nuova sede"
+                  title="Nuova sede"
+                  className="grid h-5 w-5 place-items-center rounded-md border border-line bg-surface-2 text-muted transition hover:border-accent hover:text-accent-text"
+                >
+                  <Plus className="h-3 w-3" />
+                </button>
+              </div>
+            </div>
+            <nav aria-label="Sedi" className="space-y-2 pb-3">
+              {sites.map((g) => {
+                const expanded = isSiteOpen(g.name);
+                const tone = SITE_CARD_TONE[g.status] || SITE_CARD_TONE.pending;
+                const siteOnline = g.servers.filter((s) => s.reachable).length;
+                const sitePath = `/sites/${encodeURIComponent(g.name)}`;
+                const onSitePage = loc.pathname === sitePath;
+                return (
+                  <div
+                    key={g.name}
+                    role="group"
+                    aria-label={g.name}
+                    className={`overflow-hidden rounded-xl border transition ${
+                      onSitePage ? 'border-accent/60 bg-accent/10' : tone.box
+                    }`}
+                  >
+                    <div className="flex items-center gap-1.5 p-1.5">
                       <NavLink
-                        key={s.id}
-                        to={`/servers/${s.id}`}
-                        className={({ isActive }) =>
-                          `flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs transition ${
-                            isActive
-                              ? 'bg-accent/15 font-medium text-accent-text'
-                              : 'text-muted hover:bg-surface-2 hover:text-fg'
-                          }`
-                        }
+                        to={sitePath}
+                        className="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg px-1.5 py-1 transition hover:bg-surface/60"
                       >
-                        <StatusDot status={s.status} size="h-1.5 w-1.5" label={STATUS_LABEL[s.status]} />
-                        <span className="flex-1 truncate">{s.name}</span>
-                        <TypeBadge type={s.type} />
+                        <span
+                          className={`grid h-7 w-7 shrink-0 place-items-center rounded-lg border ${tone.icon}`}
+                          aria-hidden="true"
+                        >
+                          <MapPin className="h-3.5 w-3.5" />
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center justify-between gap-1.5">
+                            <span
+                              className={`truncate text-xs font-semibold ${
+                                onSitePage ? 'text-accent-text' : 'text-fg'
+                              }`}
+                            >
+                              {g.name}
+                            </span>
+                            <span className="shrink-0 font-mono text-[10px] text-muted">
+                              {siteOnline}/{g.servers.length}
+                            </span>
+                          </div>
+                          {/* Mini striscia LED live dei server della sede: visibile anche da chiusa */}
+                          <div className="mt-1 flex items-center gap-1" aria-hidden="true">
+                            {g.servers.slice(0, 8).map((s) => (
+                              <span
+                                key={s.id}
+                                className={`h-1.5 flex-1 max-w-[16px] rounded-full ${LED_BG[s.status] || 'bg-faint'}`}
+                              />
+                            ))}
+                            {g.servers.length > 8 && (
+                              <span className="font-mono text-[9px] text-faint">+{g.servers.length - 8}</span>
+                            )}
+                          </div>
+                        </div>
                       </NavLink>
-                    ))}
+                      <button
+                        type="button"
+                        onClick={() => toggleSite(g.name)}
+                        aria-expanded={expanded}
+                        aria-label={expanded ? `Comprimi server di ${g.name}` : `Mostra server di ${g.name}`}
+                        title={expanded ? 'Comprimi server' : 'Mostra server'}
+                        className="grid h-7 w-7 shrink-0 place-items-center rounded-lg text-muted transition hover:bg-surface-2 hover:text-fg"
+                      >
+                        <ChevronDown
+                          className={`h-3.5 w-3.5 transition-transform duration-150 ${expanded ? 'rotate-180' : ''}`}
+                        />
+                      </button>
+                    </div>
+
+                    {expanded && (
+                      <div className="space-y-0.5 border-t border-line/60 bg-surface/55 p-1.5">
+                        {g.servers.map((s) => (
+                          <NavLink
+                            key={s.id}
+                            to={`/servers/${s.id}`}
+                            className={({ isActive }) =>
+                              `flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs transition ${
+                                isActive
+                                  ? 'bg-accent/15 font-medium text-accent-text'
+                                  : 'text-muted hover:bg-surface-2 hover:text-fg'
+                              }`
+                            }
+                          >
+                            <StatusDot status={s.status} size="h-1.5 w-1.5" label={STATUS_LABEL[s.status]} />
+                            <span className="flex-1 truncate">{s.name}</span>
+                            <TypeBadge type={s.type} />
+                          </NavLink>
+                        ))}
+                      </div>
+                    )}
                   </div>
-                </div>
-              ))}
+                );
+              })}
               {!servers.length && <p className="px-3 py-1 text-xs text-faint">Nessuna sede configurata</p>}
             </nav>
           </div>

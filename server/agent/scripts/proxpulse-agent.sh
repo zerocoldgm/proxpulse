@@ -23,7 +23,7 @@
 set -uo pipefail
 umask 077   # report, cache e file temporanei leggibili solo da root
 
-AGENT_VERSION=10
+AGENT_VERSION=11
 ROOT="${PROXPULSE_ROOT:-}"   # cartella usata al posto di / : serve solo alle prove automatiche
 BIN="$ROOT/usr/local/bin/proxpulse-agent"
 CONF="$ROOT/etc/proxpulse-agent.conf"
@@ -316,6 +316,30 @@ collect_disk_smart() {
       }
       print encode_json(\%r), "\n" if keys(%r) > 1;
     ' 2>/dev/null)
+    # Fallback testuale per Proxmox VE 6 / Debian 10 (smartmontools 6.x senza opzione -j)
+    if [ -z "$item" ]; then
+      item=$(tcmd 10 smartctl -n standby -A "$dev" 2>/dev/null | DEV="$dev" perl -MJSON::PP -0ne '
+        my %r = (dev => $ENV{DEV});
+        for my $line (split /\n/) {
+          if ($line =~ /^\s*(5|190|194|197|198)\s+\S+\s+\S+\s+\d+\s+\d+\s+\d+\s+\S+\s+\S+\s+\S+\s+(\d+)/) {
+            my ($id, $v) = ($1 + 0, $2 + 0);
+            $r{reallocated} = $v if $id == 5;
+            $r{temp} = $v if ($id == 194 || $id == 190) && !defined $r{temp};
+            $r{pending} = $v if $id == 197;
+            $r{uncorrectable} = $v if $id == 198;
+          } elsif ($line =~ /^Temperature:\s+(\d+)\s+Celsius/i) {
+            $r{temp} = $1 + 0 unless defined $r{temp};
+          } elsif ($line =~ /^Current Drive Temperature:\s+(\d+)\s+C/i) {
+            $r{temp} = $1 + 0 unless defined $r{temp};
+          } elsif ($line =~ /^Media and Data Integrity Errors:\s+(\d+)/i) {
+            $r{mediaErrors} = $1 + 0;
+          } elsif ($line =~ /^Elements in grown defect list:\s+(\d+)/i) {
+            $r{reallocated} = $1 + 0;
+          }
+        }
+        print encode_json(\%r), "\n" if keys(%r) > 1;
+      ' 2>/dev/null)
+    fi
     [ -n "$item" ] && lines="${lines}${lines:+,}${item}"
   done <<< "$devs"
   printf '[%s]\n' "$lines"

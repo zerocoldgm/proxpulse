@@ -18,9 +18,11 @@ const PAGES = [
   '/wallboard',
 ];
 
-/** Indirizzi di tutte le pagine, comprese quelle dei server della demo. */
+/** Indirizzi di tutte le pagine, comprese tutte le sedi e i server della demo. */
 async function allPages(page) {
   await page.goto('/');
+  const expandAll = page.getByRole('button', { name: 'Espandi tutte le sedi' });
+  if (await expandAll.isVisible().catch(() => false)) await expandAll.click();
   const hrefs = await sidebarSites(page)
     .getByRole('link')
     .evaluateAll((links) => links.map((a) => a.getAttribute('href')));
@@ -148,6 +150,7 @@ test('server offline collegato con agent: consigli adatti e "Modifica" apre il s
   page,
 }) => {
   await page.goto('/');
+  await sidebarSites(page).getByRole('button', { name: 'Mostra server di Napoli' }).click();
   await sidebarSites(page)
     .getByRole('link', { name: /Offline.*PVE/ })
     .first()

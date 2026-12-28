@@ -26,11 +26,16 @@ test('il filtro "Con problemi" nasconde i server che funzionano', async ({ page 
   await expect(sites.getByText('PVE laboratorio')).toBeVisible();
 });
 
-test('barra laterale con le sedi e i loro server', async ({ page }) => {
+test('barra laterale con le sedi visuali richiudibili e i loro server', async ({ page }) => {
   const nav = sidebarSites(page);
   for (const site of ['Milano', 'Napoli', 'Roma'])
     await expect(nav.getByRole('group', { name: site })).toBeVisible();
-  // 1 link alla pagina visuale della sede + 2 link ai server di Milano
+
+  // Di default le sedi sono compatte (solo la scheda visuale della sede con i mini LED)
+  await expect(nav.getByRole('group', { name: 'Milano' }).getByRole('link')).toHaveCount(1);
+
+  // Espandendo una sede compaiono i suoi server (1 link sede + 2 link server)
+  await nav.getByRole('button', { name: 'Mostra server di Milano' }).click();
   await expect(nav.getByRole('group', { name: 'Milano' }).getByRole('link')).toHaveCount(3);
 
   // Clic sulla sede apre il cockpit visuale dedicato (/sites/Milano)
@@ -42,6 +47,8 @@ test('barra laterale con le sedi e i loro server', async ({ page }) => {
   await expect(page.getByRole('heading', { level: 1, name: 'Milano' })).toBeVisible();
   await expect(page.getByRole('region', { name: "Topologia dell'infrastruttura" })).toBeVisible();
 
+  // Espande Roma e apre il server PVE laboratorio
+  await nav.getByRole('button', { name: 'Mostra server di Roma' }).click();
   await nav
     .getByRole('group', { name: 'Roma' })
     .getByRole('link', { name: /PVE laboratorio/ })

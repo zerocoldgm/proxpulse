@@ -230,7 +230,11 @@ main() {
   if [ -n "$UPDATE_KEY" ]; then
     [[ "$UPDATE_KEY" =~ ^AAAAC3NzaC1lZDI1NTE5AAAAI[A-Za-z0-9+/]{43}$ ]] ||
       die "Chiave di firma non valida: copia di nuovo il comando dal pannello ProxPulse."
-    command -v ssh-keygen > /dev/null || die "ssh-keygen non trovato: serve per controllare la firma degli aggiornamenti."
+    if ! command -v ssh-keygen > /dev/null || ! ssh-keygen -? 2>&1 | grep -q -- '-Y'; then
+      echo "! OpenSSH < 8.0 su questo nodo (es. Proxmox 6): installo l'agent normalmente senza aggiornamento remoto dal pannello."
+      echo "  Per aggiornare in futuro da questo nodo usa: proxpulse-agent update"
+      UPDATE_KEY=""
+    fi
   fi
   command -v curl > /dev/null || {
     echo "Installo curl..."

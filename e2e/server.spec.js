@@ -2,6 +2,7 @@ import { test, expect, card, sidebarSites } from './fixtures.js';
 
 test.beforeEach(async ({ page }) => {
   await page.goto('/');
+  await sidebarSites(page).getByRole('button', { name: 'Mostra server di Milano' }).click();
   await sidebarSites(page)
     .getByRole('link', { name: /Cluster produzione/ })
     .click();

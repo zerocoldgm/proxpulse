@@ -47,6 +47,8 @@ test('comando unico di sede: genera --site-token e permette di disattivarlo', as
   await page.getByRole('main').getByRole('button', { name: 'Nuova sede' }).click();
 
   const dialog = page.getByRole('dialog', { name: 'Collega i server di una sede' });
+  // Passo 1 mostra solo il nome sede (senza profilo agent Essenziale/Completo)
+  await expect(dialog.getByRole('button', { name: /Essenziale/ })).toHaveCount(0);
   await dialog.getByLabel('Sede').fill('Bologna');
   await dialog.getByRole('button', { name: /Genera comando per Bologna/ }).click();
 
