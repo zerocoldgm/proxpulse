@@ -122,16 +122,16 @@ export default function ServerDetail() {
             </p>
           </div>
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
           {server.guiUrl && (
             <a
               href={server.guiUrl}
               target="_blank"
               rel="noreferrer"
-              className="btn-ghost border-accent/40 text-accent-text"
+              className="btn-ghost border-accent/40 px-2.5 py-1.5 text-xs text-accent-text"
               title="Apri la pagina web di Proxmox in una nuova scheda"
             >
-              <ExternalLink className="h-4 w-4" /> Apri GUI
+              <ExternalLink className="h-3.5 w-3.5" /> Apri GUI
             </a>
           )}
           {server.bmcUrl && (
@@ -139,10 +139,10 @@ export default function ServerDetail() {
               href={server.bmcUrl}
               target="_blank"
               rel="noreferrer"
-              className="btn-ghost"
+              className="btn-ghost px-2.5 py-1.5 text-xs"
               title="Apri la console hardware iDRAC / iLO / IPMI"
             >
-              <Cpu className="h-4 w-4" /> iDRAC / iLO
+              <Cpu className="h-3.5 w-3.5" /> iDRAC / iLO
             </a>
           )}
           <MaintenanceButton
@@ -150,14 +150,14 @@ export default function ServerDetail() {
             active={Boolean(maintenance)}
             onChange={() => Promise.all([load(), refreshAll()])}
           />
-          <button className="btn-ghost" onClick={() => setAgentOpen(true)}>
-            <CircuitBoard className="h-4 w-4" /> {server.mode === 'agent' ? 'Collega nodi' : 'Agent RAID'}
+          <button className="btn-ghost px-2.5 py-1.5 text-xs" onClick={() => setAgentOpen(true)}>
+            <CircuitBoard className="h-3.5 w-3.5" /> {server.mode === 'agent' ? 'Collega nodi' : 'Agent RAID'}
           </button>
-          <Link to={`/settings?edit=${server.id}`} className="btn-ghost">
-            <Settings2 className="h-4 w-4" /> Modifica
+          <Link to={`/settings?edit=${server.id}`} className="btn-ghost px-2.5 py-1.5 text-xs">
+            <Settings2 className="h-3.5 w-3.5" /> Modifica
           </Link>
-          <button className="btn-primary" onClick={forceRefresh} disabled={busy}>
-            <RefreshCw className={`h-4 w-4 ${busy ? 'animate-spin' : ''}`} /> Verifica ora
+          <button className="btn-primary px-3 py-1.5 text-xs" onClick={forceRefresh} disabled={busy}>
+            <RefreshCw className={`h-3.5 w-3.5 ${busy ? 'animate-spin' : ''}`} /> Verifica ora
           </button>
         </div>
       </div>

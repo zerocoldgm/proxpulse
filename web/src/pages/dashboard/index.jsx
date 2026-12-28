@@ -52,7 +52,7 @@ import {
 } from '../../../../shared/health.js';
 import { pct } from '../../format.js';
 
-/** Riepilogo sintetico dischi e RAID per la riga compatta del server nella scheda sede. */
+/** Riepilogo sintetico dischi, RAID e RAM per ogni unità rack visuale nella scheda sede. */
 function compactServerStats(s, thresholds) {
   const hwDrives = (s.hwraid || []).flatMap((h) => h.drives || []);
   const hwSerials = new Set(hwDrives.map((d) => d.serial).filter(Boolean));
@@ -81,7 +81,7 @@ function compactServerStats(s, thresholds) {
   return { totalDisks, failedDisks, totalRaid, badRaid, memPct };
 }
 
-/** Scheda pulita e ariosa di una singola Sede con elenco compatto dei suoi server. */
+/** Scheda visuale pulita di una singola Sede con mini-unità rack interattive e anello RAM live. */
 function SiteOverviewCard({ group, thresholds, onAddServer }) {
   const onlineCount = group.servers.filter((s) => s.reachable).length;
   const problemCount = group.servers.filter(hasProblems).length;
@@ -93,79 +93,71 @@ function SiteOverviewCard({ group, thresholds, onAddServer }) {
     .find((i) => i.severity === 'critical' || i.severity === 'offline' || i.severity === 'warning');
 
   return (
-    <article
-      className={`card flex min-w-0 flex-col overflow-hidden ${
-        isCrit ? 'border-crit/45' : isWarn ? 'border-warn/40' : 'border-line'
-      }`}
-    >
-      {/* Intestazione della Sede */}
-      <div
-        className={`flex items-center justify-between gap-2 border-b border-line px-4 py-3.5 ${
-          isCrit
-            ? 'bg-gradient-to-r from-crit/[0.1] via-surface to-surface'
-            : isWarn
-              ? 'bg-gradient-to-r from-warn/[0.08] via-surface to-surface'
-              : 'bg-surface-2/40'
-        }`}
-      >
+    <article className="card-interactive relative flex min-w-0 flex-col overflow-hidden">
+      {/* Sottile barra luminosa superiore di stato: elegante, mai invasiva */}
+      <span
+        aria-hidden="true"
+        className={`absolute inset-x-0 top-0 h-[2px] ${isCrit ? 'bg-crit' : isWarn ? 'bg-warn' : 'bg-ok/80'}`}
+      />
+
+      {/* Intestazione ariosa della Sede */}
+      <div className="flex items-center justify-between gap-3 px-5 pb-3 pt-4">
         <Link
           to={`/sites/${encodeURIComponent(group.name)}`}
-          className="group flex min-w-0 items-center gap-2.5"
+          className="group flex min-w-0 items-center gap-3"
         >
           <span
-            className={`grid h-9 w-9 shrink-0 place-items-center rounded-xl border ${
-              isCrit
-                ? 'border-crit/40 bg-crit/15 text-crit'
-                : isWarn
-                  ? 'border-warn/40 bg-warn/15 text-warn'
-                  : 'border-ok/35 bg-ok/15 text-ok'
+            className={`grid h-9 w-9 shrink-0 place-items-center rounded-xl ${
+              isCrit ? 'bg-crit/12 text-crit' : isWarn ? 'bg-warn/12 text-warn' : 'bg-ok/12 text-ok'
             }`}
           >
             <MapPin className="h-4 w-4" />
           </span>
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
-              <h3 className="truncate text-base font-bold text-fg group-hover:text-accent-text">
+              <h3 className="truncate text-base font-bold tracking-tight text-fg group-hover:text-accent-text">
                 {group.name}
               </h3>
-              <ArrowUpRight className="h-3.5 w-3.5 shrink-0 text-faint transition group-hover:text-accent-text" />
+              <ArrowUpRight className="h-3.5 w-3.5 shrink-0 text-faint transition group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-accent-text" />
             </div>
             <div className="text-xs text-muted">
-              {onlineCount}/{group.servers.length} server online
-              {problemCount > 0 ? ` · ${problemCount} da controllare` : ' · tutto regolare'}
+              {onlineCount}/{group.servers.length} online
+              {problemCount > 0 ? ` · ${problemCount} da controllare` : ' · operativa'}
             </div>
           </div>
         </Link>
         <StatusBadge status={group.status} />
       </div>
 
-      {/* Lista compatta e ordinata dei server della sede */}
-      <ul className="flex-1 divide-y divide-line/60">
+      {/* Mini unità rack 1U per ogni server della sede */}
+      <ul className="flex-1 space-y-2 px-4 pb-4">
         {group.shown.map((s) => {
           const st = compactServerStats(s, thresholds);
+          const sCrit = s.status === 'critical' || s.status === 'offline';
           return (
             <li key={s.id}>
               <Link
                 to={`/servers/${s.id}`}
-                className="group flex items-center justify-between gap-3 px-4 py-3 transition hover:bg-surface-2/60"
+                className="group flex items-center justify-between gap-3 rounded-xl bg-surface-2/60 px-3.5 py-2.5 transition hover:bg-surface-3/70"
               >
-                <div className="flex min-w-0 items-center gap-2.5">
-                  <StatusDot
-                    status={s.status}
-                    size="h-2.5 w-2.5"
-                    pulse={s.status === 'critical' || s.status === 'offline'}
+                <div className="flex min-w-0 items-center gap-3">
+                  <span
+                    aria-hidden="true"
+                    className={`h-7 w-1 shrink-0 rounded-full ${
+                      sCrit ? 'bg-crit' : s.status === 'warning' ? 'bg-warn' : 'bg-ok'
+                    }`}
                   />
                   <div className="min-w-0">
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex items-center gap-2">
                       <span className="truncate text-sm font-semibold text-fg group-hover:text-accent-text">
                         {s.name}
                       </span>
                       <TypeBadge type={s.type} />
                     </div>
-                    <div className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] text-muted">
+                    <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-muted">
                       {!s.reachable ? (
                         <span className="font-medium text-crit">
-                          {s.pending ? 'Primo controllo…' : 'Offline · nessun dato'}
+                          {s.pending ? 'Primo controllo…' : 'Offline · nessun segnale'}
                         </span>
                       ) : (
                         <>
@@ -177,21 +169,28 @@ function SiteOverviewCard({ group, thresholds, onAddServer }) {
                               · {st.badRaid ? `${st.badRaid} RAID degradato` : 'RAID OK'}
                             </span>
                           )}
-                          {st.memPct !== null && <span>· RAM {st.memPct}%</span>}
                         </>
                       )}
                     </div>
                   </div>
                 </div>
-                <ArrowUpRight className="h-4 w-4 shrink-0 text-faint transition group-hover:text-accent-text" />
+
+                <div className="flex shrink-0 items-center gap-2">
+                  {s.reachable && st.memPct !== null ? (
+                    <RingGauge value={st.memPct} size={32} stroke={3} warn={85} crit={95} />
+                  ) : (
+                    <StatusDot status={s.status} size="h-2 w-2" pulse={sCrit} />
+                  )}
+                  <ArrowUpRight className="h-3.5 w-3.5 text-faint transition group-hover:text-accent-text" />
+                </div>
               </Link>
             </li>
           );
         })}
       </ul>
 
-      {/* Footer pulito: stato sintetico + azione rapida */}
-      <div className="flex items-center justify-between gap-2 border-t border-line/80 bg-surface-2/30 px-4 py-2.5 text-xs">
+      {/* Footer calmo e pulito */}
+      <div className="flex items-center justify-between gap-2 border-t border-line/60 bg-surface-2/25 px-5 py-2.5 text-xs">
         {topIssue ? (
           <span className="inline-flex min-w-0 items-center gap-1.5 text-muted">
             <AlertTriangle
@@ -226,7 +225,6 @@ function SiteOverviewCard({ group, thresholds, onAddServer }) {
 export default function Dashboard() {
   const { overview, error } = useData();
   const [filter, setFilter] = useSitesFilter();
-  // Vista predefinita pulita: Sedi ordinate a schede (una vista alla volta: zero cozzaglia!)
   const [view, setView] = useState('sites');
   const [addTarget, setAddTarget] = useState(
     /** @type {{ mode: 'choose' | 'site' | 'server', site?: string } | null} */ (null),
@@ -297,7 +295,8 @@ export default function Dashboard() {
     critical.length > 0 || summary.servers.offline > 0 ? 'critical' : active.length > 0 ? 'warning' : 'ok';
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
+      {/* Intestazione unificata con selettore vista integrato: zero spreco verticale */}
       <PageHeader
         icon={LayoutDashboard}
         iconTone="blue"
@@ -305,6 +304,17 @@ export default function Dashboard() {
         subtitle={`${allGroups.length} ${allGroups.length === 1 ? 'sede' : 'sedi'} · ${summary.servers.online}/${summary.servers.total} server online`}
         right={
           <div className="flex flex-wrap items-center gap-2">
+            <ViewSwitch
+              label="Modalità panoramica"
+              value={view}
+              onChange={setView}
+              options={[
+                { id: 'sites', label: 'Sedi', icon: MapPin },
+                { id: 'map', label: 'Topologia Live', icon: Network },
+                { id: 'geo', label: 'Mappa Italia', icon: Globe },
+                { id: 'servers', label: 'Tutti i server', icon: LayoutGrid },
+              ]}
+            />
             <button
               type="button"
               onClick={() => setReportOpen(true)}
@@ -312,44 +322,33 @@ export default function Dashboard() {
               title="Esporta un riepilogo completo in PDF o stampa"
             >
               <FileText className="h-3.5 w-3.5" />
-              <span>Report PDF</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setAddTarget({ mode: 'site' })}
-              className="btn-primary py-1.5 text-xs"
-            >
-              <MapPin className="h-3.5 w-3.5" />
-              <span>Nuova sede</span>
+              <span className="hidden sm:inline">Report PDF</span>
             </button>
           </div>
         }
       />
 
-      {/* 1. CRUSCOTTO SALUTE UNIFICATO (1 solo pannello ordinato invece di 5 blocchi sparsi) */}
-      <section
-        aria-label="Stato globale infrastruttura"
-        className={`card overflow-hidden ${
-          heroStatus === 'critical'
-            ? 'border-crit/40'
-            : heroStatus === 'warning'
-              ? 'border-warn/40'
-              : 'border-ok/35'
-        }`}
-      >
-        <div className="flex flex-col gap-5 p-5 lg:flex-row lg:items-center lg:justify-between">
-          {/* Sinistra: Anello Indice Salute + Verdetto chiaro */}
-          <div className="flex items-center gap-4">
-            <RingGauge value={globalHealth.score} size={64} stroke={5} invert warn={84} crit={60} />
+      {/* Unica Striscia Salute Unificata (senza box annidati né bordi rossi urlanti) */}
+      <section aria-label="Stato globale infrastruttura" className="card relative overflow-hidden">
+        <span
+          aria-hidden="true"
+          className={`absolute inset-x-0 top-0 h-[2px] ${
+            heroStatus === 'critical' ? 'bg-crit' : heroStatus === 'warning' ? 'bg-warn' : 'bg-ok'
+          }`}
+        />
+        <div className="flex flex-col divide-y divide-line/60 xl:flex-row xl:items-stretch xl:divide-x xl:divide-y-0">
+          {/* Sinistra: Anello Salute Luminoso + Verdetto chiaro */}
+          <div className="flex items-center gap-4 px-5 py-3.5 xl:min-w-[380px]">
+            <RingGauge value={globalHealth.score} size={52} stroke={4.5} invert warn={84} crit={60} glow />
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 {heroStatus === 'ok' ? (
-                  <span className="inline-flex items-center gap-1 text-xs font-bold uppercase tracking-wider text-ok">
+                  <span className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-ok">
                     <ShieldCheck className="h-3.5 w-3.5" /> Tutto operativo
                   </span>
                 ) : (
                   <span
-                    className={`inline-flex items-center gap-1 text-xs font-bold uppercase tracking-wider ${
+                    className={`inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider ${
                       heroStatus === 'critical' ? 'text-crit' : 'text-warn'
                     }`}
                   >
@@ -359,12 +358,12 @@ export default function Dashboard() {
                   </span>
                 )}
               </div>
-              <h2 className="mt-0.5 text-lg font-bold tracking-tight text-fg">
+              <h2 className="mt-0.5 truncate text-base font-bold tracking-tight text-fg">
                 {heroStatus === 'ok'
                   ? `Tutte le ${allGroups.length} sedi funzionano regolarmente`
                   : `${summary.servers.online} di ${summary.servers.total} server online · ${critical.length ? `${critical.length} critici` : `${active.length} avvisi`}`}
               </h2>
-              <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
+              <div className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs text-muted">
                 <span>
                   Nodi {summary.nodes.online}/{summary.nodes.total}
                 </span>
@@ -380,8 +379,7 @@ export default function Dashboard() {
                       className="inline-flex items-center gap-1 font-semibold text-warn hover:underline"
                     >
                       <FileKey2 className="h-3 w-3" />
-                      {expiringCerts.length}{' '}
-                      {expiringCerts.length === 1 ? 'certificato TLS' : 'certificati TLS'} (
+                      {expiringCerts.length} TLS (
                       {expiringCerts[0].days < 0 ? 'SCAD.' : `${expiringCerts[0].days}g`})
                     </Link>
                   </>
@@ -390,57 +388,63 @@ export default function Dashboard() {
             </div>
           </div>
 
-          {/* Destra: 4 indicatori vitali compatti e cliccabili */}
-          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 lg:w-auto lg:min-w-[490px]">
+          {/* Destra: 4 segmenti telemetrici puliti separati da sottili divisori */}
+          <div className="grid flex-1 grid-cols-2 divide-y divide-line/60 sm:grid-cols-4 sm:divide-x sm:divide-y-0">
             <button
               type="button"
               onClick={() => setView('sites')}
-              className="flex flex-col justify-between rounded-xl border border-line bg-surface-2/60 p-3 text-left transition hover:border-line-strong"
+              className="group flex min-w-0 flex-col justify-center px-4 py-3 text-left transition hover:bg-surface-2/60"
             >
-              <span className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted">
+              <span className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.11em] text-muted">
                 <Server className={`h-3.5 w-3.5 ${summary.servers.offline ? 'text-crit' : 'text-ok'}`} />
                 Server
               </span>
-              <span className="mt-1.5 font-mono text-base font-bold text-fg">
+              <span className="mt-1 font-mono text-lg font-bold leading-tight text-fg">
                 {summary.servers.online}/{summary.servers.total}
               </span>
-              <span className="text-[11px] text-muted">
+              <span className="truncate text-[11px] text-muted">
                 {summary.servers.offline ? `${summary.servers.offline} offline` : 'Tutti online'}
               </span>
             </button>
 
             <Link
               to="/disks"
-              className={`flex flex-col justify-between rounded-xl border p-3 text-left transition hover:border-line-strong ${
-                summary.disks.failed ? 'border-crit/45 bg-crit/[0.07]' : 'border-line bg-surface-2/60'
+              className={`group flex min-w-0 flex-col justify-center px-4 py-3 text-left transition hover:bg-surface-2/60 ${
+                summary.disks.failed ? 'bg-crit/[0.04]' : ''
               }`}
             >
-              <span className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted">
+              <span className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.11em] text-muted">
                 <HardDrive className={`h-3.5 w-3.5 ${summary.disks.failed ? 'text-crit' : 'text-ok'}`} />
                 Dischi
               </span>
               <span
-                className={`mt-1.5 font-mono text-base font-bold ${summary.disks.failed ? 'text-crit' : 'text-fg'}`}
+                className={`mt-1 truncate font-mono text-lg font-bold leading-tight ${
+                  summary.disks.failed ? 'text-crit' : 'text-fg'
+                }`}
               >
                 {summary.disks.failed
                   ? plural(summary.disks.failed, 'guasto', 'guasti')
                   : `${summary.disks.ok}/${summary.disks.total}`}
               </span>
-              <span className="text-[11px] text-muted">Apri Bay dischi →</span>
+              <span className="truncate text-[11px] text-muted group-hover:text-accent-text">
+                Bay dischi →
+              </span>
             </Link>
 
             <Link
               to="/disks"
-              className={`flex flex-col justify-between rounded-xl border p-3 text-left transition hover:border-line-strong ${
-                summary.raid.problems ? 'border-crit/45 bg-crit/[0.07]' : 'border-line bg-surface-2/60'
+              className={`group flex min-w-0 flex-col justify-center px-4 py-3 text-left transition hover:bg-surface-2/60 ${
+                summary.raid.problems ? 'bg-crit/[0.04]' : ''
               }`}
             >
-              <span className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted">
+              <span className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.11em] text-muted">
                 <Layers className={`h-3.5 w-3.5 ${summary.raid.problems ? 'text-crit' : 'text-ok'}`} />
                 RAID
               </span>
               <span
-                className={`mt-1.5 font-mono text-base font-bold ${summary.raid.problems ? 'text-crit' : 'text-fg'}`}
+                className={`mt-1 truncate font-mono text-lg font-bold leading-tight ${
+                  summary.raid.problems ? 'text-crit' : 'text-fg'
+                }`}
               >
                 {summary.raid.problems
                   ? `${summary.raid.problems} problemi`
@@ -448,36 +452,41 @@ export default function Dashboard() {
                     ? `${summary.raid.ok}/${summary.raid.total}`
                     : '—'}
               </span>
-              <span className="text-[11px] text-muted">ZFS e hardware</span>
+              <span className="truncate text-[11px] text-muted">ZFS e hardware</span>
             </Link>
 
             {critical.length > 0 ? (
               <Link
                 to="/alerts"
-                className="flex flex-col justify-between rounded-xl border border-crit/50 bg-crit/10 p-3 text-left transition hover:border-crit"
+                className="group flex min-w-0 flex-col justify-center bg-crit/[0.06] px-4 py-3 text-left transition hover:bg-crit/[0.11]"
               >
-                <span className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-crit">
+                <span className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.11em] text-crit">
                   <ShieldAlert className="h-3.5 w-3.5" />
                   Emergenze
                 </span>
-                <span className="mt-1.5 font-mono text-base font-bold text-crit">
-                  {critical.length} {critical.length === 1 ? 'problema critico' : 'problemi critici'}
+                <span className="mt-1 truncate font-mono text-lg font-bold leading-tight text-crit">
+                  {critical.length} {critical.length === 1 ? 'critico' : 'critici'}
                 </span>
-                <span className="text-[11px] text-fg/85">
+                <span className="truncate text-[11px] text-fg/85">
+                  <span className="sr-only">
+                    {critical.length === 1 ? 'problema critico ' : 'problemi critici '}
+                  </span>
                   {critical.length === 1 ? 'richiede' : 'richiedono'} attenzione →
                 </span>
               </Link>
             ) : (
               <Link
                 to="/alerts"
-                className="flex flex-col justify-between rounded-xl border border-line bg-surface-2/60 p-3 text-left transition hover:border-line-strong"
+                className="group flex min-w-0 flex-col justify-center px-4 py-3 text-left transition hover:bg-surface-2/60"
               >
-                <span className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted">
+                <span className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.11em] text-muted">
                   <Cpu className="h-3.5 w-3.5 text-ok" />
                   Avvisi
                 </span>
-                <span className="mt-1.5 font-mono text-base font-bold text-fg">{active.length}</span>
-                <span className="text-[11px] text-muted">
+                <span className="mt-1 font-mono text-lg font-bold leading-tight text-fg">
+                  {active.length}
+                </span>
+                <span className="truncate text-[11px] text-muted">
                   {active.length ? 'Apri avvisi →' : 'Tutto pulito'}
                 </span>
               </Link>
@@ -486,22 +495,11 @@ export default function Dashboard() {
         </div>
       </section>
 
-      {/* 2. SELETTORE PULITO DI VISTA (Una sola vista alla volta: zero sovraccarico!) */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <ViewSwitch
-          label="Modalità panoramica"
-          value={view}
-          onChange={setView}
-          options={[
-            { id: 'sites', label: 'Sedi', icon: MapPin },
-            { id: 'map', label: 'Topologia Live', icon: Network },
-            { id: 'geo', label: 'Mappa Italia', icon: Globe },
-            { id: 'servers', label: 'Tutti i server', icon: LayoutGrid },
-          ]}
-        />
-
-        {(view === 'sites' || view === 'servers') && (
-          <div className="flex flex-wrap items-center gap-2">
+      {/* SCENA ATTIVA (1 vista pulita alla volta con transizione fluida) */}
+      {view === 'sites' && (
+        <div key="tab-sites" className="pp-enter space-y-5">
+          {/* Controlli filtro leggeri solo sopra la griglia sedi */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <Segmented
               label="Server da mostrare"
               className="flex-wrap"
@@ -512,17 +510,11 @@ export default function Dashboard() {
                 ['problems', `Con problemi (${withProblems.length})`],
               ]}
             />
-            <Link to="/settings" className="px-1.5 text-xs font-medium text-muted hover:text-accent-text">
-              Gestisci →
+            <Link to="/settings" className="text-xs font-medium text-muted transition hover:text-accent-text">
+              Gestisci sedi e server →
             </Link>
           </div>
-        )}
-      </div>
 
-      {/* 3. CONTENUTO DEDICATO DELLA VISTA SCELTA */}
-      {view === 'sites' && (
-        <div className="space-y-6">
-          {/* Griglia ordinata: 1 scheda pulita per ogni Sede */}
           <section aria-labelledby="dashboard-sites">
             <h2 id="dashboard-sites" className="sr-only">
               Sedi
@@ -547,9 +539,9 @@ export default function Dashboard() {
             )}
           </section>
 
-          {/* Fascia priorità a 2 colonne: solo ciò che richiede attenzione */}
+          {/* Fascia priorità bilanciata sotto le sedi */}
           <div
-            className={`grid grid-cols-1 items-start gap-6 ${fillingItems.length > 0 ? 'xl:grid-cols-12' : ''}`}
+            className={`grid grid-cols-1 items-start gap-5 ${fillingItems.length > 0 ? 'xl:grid-cols-12' : ''}`}
           >
             <div className={fillingItems.length > 0 ? 'min-w-0 xl:col-span-8' : 'min-w-0'}>
               <ProblemServers servers={servers} />
@@ -563,12 +555,35 @@ export default function Dashboard() {
         </div>
       )}
 
-      {view === 'map' && <InfraTopology overview={overview} />}
+      {view === 'map' && (
+        <div key="tab-map" className="pp-enter">
+          <InfraTopology overview={overview} />
+        </div>
+      )}
 
-      {view === 'geo' && <ItalyGeoMap overview={overview} />}
+      {view === 'geo' && (
+        <div key="tab-geo" className="pp-enter">
+          <ItalyGeoMap overview={overview} />
+        </div>
+      )}
 
       {view === 'servers' && (
-        <section aria-label="Elenco completo server">
+        <section key="tab-servers" aria-label="Elenco completo server" className="pp-enter space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <Segmented
+              label="Server da mostrare"
+              className="flex-wrap"
+              value={filter}
+              onChange={setFilter}
+              options={[
+                ['all', `Tutti (${servers.length})`],
+                ['problems', `Con problemi (${withProblems.length})`],
+              ]}
+            />
+            <Link to="/settings" className="text-xs font-medium text-muted transition hover:text-accent-text">
+              Gestisci sedi e server →
+            </Link>
+          </div>
           {groups.length ? (
             <div className="space-y-6">
               {groups.map((g) => (

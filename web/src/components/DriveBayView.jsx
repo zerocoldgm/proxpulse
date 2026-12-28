@@ -426,36 +426,41 @@ export function DriveBayView({ servers, thresholds, showServerLink = true }) {
       : 0;
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
+      {/* Unica fascia compatta di rischio RAID (non schiaccia i Drive Bay verso il basso!) */}
       {arrayRisks.length > 0 && (
-        <div className="space-y-2.5" role="region" aria-label="Rischi array RAID">
-          {arrayRisks.map((r) => (
-            <div
-              key={`${r.serverId}:${r.id}`}
-              className="flex items-start gap-3 rounded-2xl border border-crit/45 bg-gradient-to-r from-crit/15 via-crit/[0.06] to-surface px-4 py-3.5 text-sm"
-            >
-              <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-crit/40 bg-crit/15 text-crit">
-                <AlertTriangle className="h-5 w-5" />
-              </span>
-              <div className="min-w-0 flex-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-semibold text-crit">
-                    {r.doubleRisk ? 'Attenzione: rischio perdita array' : 'Array senza ridondanza completa'}
-                  </span>
-                  <span className="rounded bg-surface-2 px-1.5 py-0.5 font-mono text-[11px] text-muted">
-                    {r.serverName} · {r.kind}
-                  </span>
-                </div>
-                <p className="mt-0.5 text-xs text-fg/90">{r.message}</p>
-              </div>
+        <div
+          role="region"
+          aria-label="Rischi array RAID"
+          className="card relative overflow-hidden px-4 py-3 text-xs"
+        >
+          <span aria-hidden="true" className="absolute inset-y-0 left-0 w-1 bg-crit" />
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2 pl-2">
+            <span className="inline-flex shrink-0 items-center gap-1.5 font-bold text-crit">
+              <AlertTriangle className="h-4 w-4" />
+              {arrayRisks.length === 1
+                ? 'Rischio array RAID:'
+                : `${arrayRisks.length} array RAID senza ridondanza:`}
+            </span>
+            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+              {arrayRisks.map((r) => (
+                <span
+                  key={`${r.serverId}:${r.id}`}
+                  title={r.message}
+                  className="inline-flex max-w-full items-center gap-1.5 rounded-lg border border-crit/35 bg-crit/[0.08] px-2.5 py-1 text-[11px] text-fg"
+                >
+                  <span className="font-mono font-semibold text-crit">{r.kind}</span>
+                  <span className="truncate">{r.message}</span>
+                </span>
+              ))}
             </div>
-          ))}
+          </div>
         </div>
       )}
 
-      {/* Barra di filtro e ricerca ordinata */}
+      {/* Barra di filtro e ricerca leggera */}
       {counts.total > 2 && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-surface/80 px-4 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
           <Segmented
             label="Filtra bay dischi"
             className="flex-wrap"
@@ -468,7 +473,7 @@ export function DriveBayView({ servers, thresholds, showServerLink = true }) {
               ['ok', `Sani (${counts.ok})`],
             ]}
           />
-          <div className="relative w-full sm:w-64">
+          <div className="relative w-full sm:w-60">
             <Search className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-muted" />
             <input
               type="search"
@@ -476,15 +481,15 @@ export function DriveBayView({ servers, thresholds, showServerLink = true }) {
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Cerca slot, modello, seriale…"
               aria-label="Cerca tra i bay dischi"
-              className="input w-full py-1.5 pl-8 text-xs"
+              className="input w-full rounded-full py-1.5 pl-8 text-xs"
             />
           </div>
         </div>
       )}
 
-      <div className="grid items-start gap-6 xl:grid-cols-12">
-        {/* Mappa fisica dei bay per nodo (7 colonne su desktop per dare respiro all'ispettore) */}
-        <div className="space-y-5 xl:col-span-7">
+      <div className="grid items-start gap-5 xl:grid-cols-12">
+        {/* Mappa fisica dei bay per nodo (7 colonne su desktop) */}
+        <div className="space-y-4 xl:col-span-7">
           {visibleChassis.length === 0 && (
             <div className="card p-8 text-center text-sm text-muted">
               Nessun disco corrisponde al filtro selezionato.
@@ -498,27 +503,31 @@ export function DriveBayView({ servers, thresholds, showServerLink = true }) {
               <section
                 key={ch.key}
                 aria-label={`Chassis nodo ${ch.node}`}
-                className={`card overflow-hidden ${
-                  crit > 0 ? 'border-crit/40' : warn > 0 ? 'border-warn/35' : ''
-                }`}
+                className="card relative overflow-hidden"
               >
-                <div className="space-y-2.5 border-b border-line bg-surface px-5 py-3.5">
+                <span
+                  aria-hidden="true"
+                  className={`absolute inset-x-0 top-0 h-[2px] ${
+                    crit > 0 ? 'bg-crit' : warn > 0 ? 'bg-warn' : 'bg-ok/75'
+                  }`}
+                />
+                <div className="space-y-2 border-b border-line/70 bg-surface px-5 py-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex min-w-0 items-center gap-2.5">
                       <span
-                        className={`grid h-9 w-9 shrink-0 place-items-center rounded-xl border ${
+                        className={`grid h-8 w-8 shrink-0 place-items-center rounded-xl ${
                           crit > 0
-                            ? 'border-crit/40 bg-crit/15 text-crit'
+                            ? 'bg-crit/12 text-crit'
                             : warn > 0
-                              ? 'border-warn/40 bg-warn/15 text-warn'
-                              : 'border-line bg-surface-2 text-accent-text'
+                              ? 'bg-warn/12 text-warn'
+                              : 'bg-accent/12 text-accent-text'
                         }`}
                       >
                         <Server className="h-4 w-4" />
                       </span>
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
-                          <h2 className="truncate text-sm font-semibold">Nodo {ch.node}</h2>
+                          <h2 className="truncate text-sm font-bold">Nodo {ch.node}</h2>
                           {servers.length > 1 && (
                             <span className="truncate text-xs text-muted">· {ch.serverName}</span>
                           )}
@@ -529,7 +538,7 @@ export function DriveBayView({ servers, thresholds, showServerLink = true }) {
                       </div>
                     </div>
                     <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                      <span className="rounded-full border border-line bg-surface-2 px-2.5 py-0.5 text-muted">
+                      <span className="rounded-full bg-surface-2 px-2.5 py-0.5 text-muted">
                         {ch.bays.length} dischi
                       </span>
                       {crit > 0 && <StatusBadge status="critical" label={`${crit} guasti`} />}
@@ -549,10 +558,10 @@ export function DriveBayView({ servers, thresholds, showServerLink = true }) {
                           key={r.kind + r.name}
                           className={`inline-flex items-center gap-1.5 rounded-lg border px-2 py-0.5 font-mono text-[11px] ${
                             r.status === 'critical'
-                              ? 'border-crit/45 bg-crit/10 font-semibold text-crit'
+                              ? 'border-crit/40 bg-crit/10 font-semibold text-crit'
                               : r.status === 'warning'
-                                ? 'border-warn/45 bg-warn/10 font-semibold text-warn'
-                                : 'border-line bg-surface-2/80 text-muted'
+                                ? 'border-warn/40 bg-warn/10 font-semibold text-warn'
+                                : 'border-line/70 bg-surface-2/80 text-muted'
                           }`}
                         >
                           <StatusDot status={r.status} size="h-1.5 w-1.5" pulse={r.status === 'critical'} />
@@ -565,16 +574,14 @@ export function DriveBayView({ servers, thresholds, showServerLink = true }) {
                   )}
                 </div>
 
-                {/* Frontale rack con gli slot dei dischi */}
-                <div className="topo-canvas p-4 sm:p-5">
-                  <div className="rounded-2xl border border-line-strong/80 bg-surface/80 p-3.5 shadow-inner backdrop-blur-sm">
-                    <div className="mb-3 flex flex-wrap items-center justify-between gap-2 px-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-faint">
+                {/* Frontale rack con slot hot-swap realistici e maniglia laterale */}
+                <div className="topo-canvas p-3.5 sm:p-4">
+                  <div className="rounded-2xl border border-line/80 bg-surface/75 p-3 shadow-inner backdrop-blur-sm">
+                    <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 px-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-faint">
                       <span>Drive Bay Frontale</span>
-                      <span className="font-mono text-accent-text/90">
-                        Clicca un disco per vedere diagnosi completa →
-                      </span>
+                      <span className="font-mono text-accent-text/90">Clicca un bay per ispezionare →</span>
                     </div>
-                    <div className="grid gap-3 sm:grid-cols-2">
+                    <div className="grid gap-2.5 sm:grid-cols-2">
                       {ch.bays.map((b) => {
                         const isSelected = activeId === b.id;
                         const isCrit = b.status === 'critical' || b.radar?.level === 'urgent';
@@ -588,16 +595,30 @@ export function DriveBayView({ servers, thresholds, showServerLink = true }) {
                             type="button"
                             aria-pressed={isSelected}
                             onClick={() => pickDisk(b.id)}
-                            className={`group relative flex flex-col gap-2.5 rounded-xl border p-3.5 text-left transition-all ${
+                            className={`group relative flex flex-col gap-2 overflow-hidden rounded-xl border py-3 pl-4 pr-3 text-left transition-all duration-200 ${
                               isSelected
-                                ? 'border-[#3b82f6] bg-accent/[0.11] ring-2 ring-[#3b82f6]/45 shadow-[0_0_26px_-6px_rgb(59_130_246/0.75)]'
+                                ? 'border-[#3b82f6] bg-accent/[0.11] ring-2 ring-[#3b82f6]/40 shadow-[0_0_28px_-6px_rgb(59_130_246/0.75)]'
                                 : isCrit
-                                  ? 'border-crit/55 bg-crit/[0.06] hover:border-crit'
+                                  ? 'border-crit/45 bg-crit/[0.05] hover:-translate-y-0.5 hover:border-crit'
                                   : isWarn
-                                    ? 'border-warn/50 bg-warn/[0.04] hover:border-warn'
-                                    : 'border-line bg-surface hover:border-line-strong hover:bg-surface-2/70'
+                                    ? 'border-warn/40 bg-warn/[0.04] hover:-translate-y-0.5 hover:border-warn'
+                                    : 'border-line/80 bg-surface/95 hover:-translate-y-0.5 hover:border-line-strong hover:bg-surface-2/80'
                             }`}
                           >
+                            {/* Linguetta metallica sinistra stile caddy hot-swap enterprise */}
+                            <span
+                              aria-hidden="true"
+                              className={`absolute inset-y-2 left-1.5 w-1 rounded-full transition-colors ${
+                                isSelected
+                                  ? 'bg-[#3b82f6]'
+                                  : isCrit
+                                    ? 'bg-crit'
+                                    : isWarn
+                                      ? 'bg-warn'
+                                      : 'bg-ok/75'
+                              }`}
+                            />
+
                             {/* Intestazione bay: LED + Slot + Badge SELEZIONATO o Tipo */}
                             <div className="flex items-center justify-between gap-2">
                               <span className="inline-flex items-center gap-2 font-mono text-xs font-bold text-fg">
@@ -627,7 +648,7 @@ export function DriveBayView({ servers, thresholds, showServerLink = true }) {
                             </div>
 
                             {/* Stato sintetico chiaro + Temperatura */}
-                            <div className="mt-auto flex items-center justify-between gap-2 border-t border-line/70 pt-2 text-[11px]">
+                            <div className="mt-auto flex items-center justify-between gap-2 border-t border-line/60 pt-2 text-[11px]">
                               <span
                                 className={`inline-flex items-center gap-1 font-semibold ${
                                   isCrit
@@ -694,26 +715,26 @@ export function DriveBayView({ servers, thresholds, showServerLink = true }) {
           })}
         </div>
 
-        {/* Pannello laterale "Disco selezionato" potenziato (5 colonne su desktop, sempre visibile e cristallino) */}
+        {/* Pannello laterale "Disco selezionato" sticky con transizione fluida ad ogni clic */}
         <aside
           ref={inspectorRef}
-          className={`card sticky top-20 overflow-hidden xl:col-span-5 ${
-            verdict?.tone === 'critical'
-              ? 'border-crit/50 shadow-[0_0_28px_-12px_rgb(242_84_73/0.5)]'
-              : verdict?.tone === 'warning'
-                ? 'border-warn/45'
-                : 'border-accent/35'
-          }`}
+          className="card sticky top-20 relative overflow-hidden xl:col-span-5"
           aria-label="Disco selezionato"
         >
+          <span
+            aria-hidden="true"
+            className={`absolute inset-x-0 top-0 h-[2px] ${
+              verdict?.tone === 'critical' ? 'bg-crit' : verdict?.tone === 'warning' ? 'bg-warn' : 'bg-accent'
+            }`}
+          />
           {/* Intestazione ispettore */}
-          <div className="flex items-center justify-between gap-2 border-b border-line bg-surface-2/60 px-5 py-3.5">
+          <div className="flex items-center justify-between gap-2 border-b border-line/70 bg-surface-2/50 px-5 py-3.5">
             <div className="flex items-center gap-2.5">
-              <span className="grid h-8 w-8 place-items-center rounded-xl border border-accent/35 bg-accent/15 text-accent-text">
+              <span className="grid h-8 w-8 place-items-center rounded-xl bg-accent/15 text-accent-text">
                 <HardDrive className="h-4 w-4" />
               </span>
               <div>
-                <h2 className="text-sm font-semibold">Disco selezionato</h2>
+                <h2 className="text-sm font-bold">Disco selezionato</h2>
                 <p className="text-[11px] text-muted">Diagnosi immediata e azioni guidate</p>
               </div>
             </div>
@@ -730,7 +751,7 @@ export function DriveBayView({ servers, thresholds, showServerLink = true }) {
               errori SMART e guida alla sostituzione.
             </p>
           ) : (
-            <div className="space-y-4 p-5">
+            <div key={selected.id} className="pp-enter space-y-4 p-5">
               {/* 1. VERDETTO IMMEDIATO A SEMAFORO: COSA STA SUCCEDENDO */}
               <div
                 className={`rounded-2xl border p-4 ${

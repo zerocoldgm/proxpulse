@@ -27,6 +27,7 @@ import {
   Card,
   CardHeader,
   Empty,
+  MetricStrip,
   PageHeader,
   Panel,
   RingGauge,
@@ -35,7 +36,6 @@ import {
   StatusBadge,
   StatusDot,
   ViewSwitch,
-  VisualKpi,
   useTitle,
 } from '../components/ui.jsx';
 import { Drawer } from '../components/Drawer.jsx';
@@ -237,12 +237,12 @@ export default function Guests() {
   const runningPct = allGuests.length ? Math.round((running.length / allGuests.length) * 100) : 100;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <PageHeader
         icon={Boxes}
         iconTone="blue"
         title="VM e Container"
-        subtitle="Vista visuale in tempo reale di tutte le macchine virtuali e container sulle tue sedi Proxmox VE"
+        subtitle="Vista visuale in tempo reale di macchine virtuali e container Proxmox VE"
         right={
           <ViewSwitch
             label="Modalità VM e Container"
@@ -257,75 +257,80 @@ export default function Guests() {
         }
       />
 
-      {/* 4 KPI visuali */}
-      <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
-        <VisualKpi
-          icon={Boxes}
-          label="Totale VM / CT"
-          value={`${allGuests.length}`}
-          sub={`${allGuests.filter((g) => g.type === 'qemu').length} VM · ${allGuests.filter((g) => g.type === 'lxc').length} CT`}
-          ring={allGuests.length ? runningPct : undefined}
-          ringInvert
-          status="ok"
-          onClick={() => setStateFilter('all')}
-        />
-        <VisualKpi
-          icon={Power}
-          label="Accese ora"
-          value={`${running.length}`}
-          sub={`${stopped.length} spente`}
-          status="ok"
-          onClick={() => setStateFilter('running')}
-        />
-        <VisualKpi
-          icon={HardDrive}
-          label="Backup da verificare"
-          value={`${noBackup.length}`}
-          sub={noBackup.length ? 'Senza job o backup vecchio' : 'Tutte protette'}
-          status={noBackup.length ? 'warning' : 'ok'}
-          onClick={() => setStateFilter('nobackup')}
-        />
-        <VisualKpi
-          icon={Cpu}
-          label="Overcommit RAM"
-          value={overcommitNodes.length ? `${overcommitNodes.length} nodi` : 'Nessuno'}
-          sub={
-            overcommitNodes.length
+      {/* Striscia telemetrica compatta: le VM visuali occupano subito lo schermo */}
+      <MetricStrip
+        ariaLabel="Riepilogo VM e Container"
+        items={[
+          {
+            icon: Boxes,
+            label: 'Totale VM / CT',
+            value: `${allGuests.length}`,
+            sub: `${allGuests.filter((g) => g.type === 'qemu').length} VM · ${allGuests.filter((g) => g.type === 'lxc').length} CT`,
+            ring: allGuests.length ? runningPct : undefined,
+            ringInvert: true,
+            status: 'ok',
+            active: stateFilter === 'all',
+            onClick: () => setStateFilter('all'),
+          },
+          {
+            icon: Power,
+            label: 'Accese ora',
+            value: `${running.length}`,
+            sub: `${stopped.length} spente`,
+            status: 'ok',
+            active: stateFilter === 'running',
+            onClick: () => setStateFilter('running'),
+          },
+          {
+            icon: HardDrive,
+            label: 'Backup da verificare',
+            value: `${noBackup.length}`,
+            sub: noBackup.length ? 'Senza job o vecchio' : 'Tutte protette',
+            status: noBackup.length ? 'warning' : 'ok',
+            active: stateFilter === 'nobackup',
+            onClick: () => setStateFilter('nobackup'),
+          },
+          {
+            icon: Cpu,
+            label: 'Overcommit RAM',
+            value: overcommitNodes.length ? `${overcommitNodes.length} nodi` : 'Nessuno',
+            sub: overcommitNodes.length
               ? `${overcommitNodes[0].node} al ${overcommitNodes[0].ratio}%`
-              : 'RAM assegnata entro i limiti'
-          }
-          status={overcommitNodes.length ? 'warning' : 'ok'}
-        />
-      </div>
+              : 'Entro i limiti',
+            status: overcommitNodes.length ? 'warning' : 'ok',
+          },
+        ]}
+      />
 
-      {/* Avviso overcommit RAM se qualche nodo assegna più RAM di quella fisica */}
+      {/* Avviso overcommit RAM compatto */}
       {overcommitNodes.length > 0 && (
-        <div className="flex flex-wrap items-start gap-3 rounded-2xl border border-warn/45 bg-warn/[0.06] px-4 py-3.5 text-xs text-fg">
-          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warn" />
-          <div>
-            <strong>Attenzione — Overcommit RAM rilevato:</strong> su{' '}
-            {overcommitNodes.map((n, i) => (
-              <span key={n.node + n.serverId}>
-                {i > 0 && ', '}
-                <Link
-                  to={`/servers/${n.serverId}`}
-                  className="font-semibold text-accent-text hover:underline"
-                >
-                  {n.node} ({n.serverName})
-                </Link>{' '}
-                le VM accese chiedono <strong>{bytes(n.assigned)}</strong> su {bytes(n.maxmem)} fisici (
-                {n.ratio}%)
-              </span>
-            ))}
-            .
+        <div className="card relative overflow-hidden px-4 py-2.5 text-xs text-fg">
+          <span aria-hidden="true" className="absolute inset-y-0 left-0 w-1 bg-warn" />
+          <div className="flex flex-wrap items-center gap-2 pl-2">
+            <AlertTriangle className="h-4 w-4 shrink-0 text-warn" />
+            <span>
+              <strong>Overcommit RAM:</strong> su{' '}
+              {overcommitNodes.map((n, i) => (
+                <span key={n.node + n.serverId}>
+                  {i > 0 && ', '}
+                  <Link
+                    to={`/servers/${n.serverId}`}
+                    className="font-semibold text-accent-text hover:underline"
+                  >
+                    {n.node} ({n.serverName})
+                  </Link>{' '}
+                  <strong>{bytes(n.assigned)}</strong> / {bytes(n.maxmem)} ({n.ratio}%)
+                </span>
+              ))}
+            </span>
           </div>
         </div>
       )}
 
       {allGuests.length ? (
         <>
-          {/* Barra filtri e ricerca comune a tutte le viste */}
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-surface/90 px-4 py-3">
+          {/* Barra filtri leggera senza box ridondante */}
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
             <div className="flex flex-wrap items-center gap-2">
               <Segmented
                 label="Filtra per stato"
@@ -358,7 +363,7 @@ export default function Guests() {
                   value={siteFilter}
                   onChange={(e) => setSiteFilter(e.target.value)}
                   aria-label="Filtra per sede"
-                  className="input w-auto py-1.5 text-xs"
+                  className="input w-auto rounded-full py-1.5 text-xs"
                 >
                   <option value="all">Tutte le sedi</option>
                   {sites.map((s) => (
@@ -376,7 +381,7 @@ export default function Guests() {
                   onChange={(e) => setQuery(e.target.value)}
                   placeholder="Cerca VM, CT, VMID…"
                   aria-label="Cerca VM o Container"
-                  className="input w-44 py-1.5 pl-8 text-xs sm:w-52"
+                  className="input w-44 rounded-full py-1.5 pl-8 text-xs sm:w-52"
                 />
               </div>
             </div>
@@ -389,10 +394,12 @@ export default function Guests() {
               </Empty>
             </Panel>
           ) : view === 'map' ? (
-            <GuestTopologyMap nodeGroups={nodeGroups} onSelectGuest={setSelectedGuest} />
+            <div key="guests-map" className="pp-enter">
+              <GuestTopologyMap nodeGroups={nodeGroups} onSelectGuest={setSelectedGuest} />
+            </div>
           ) : view === 'grid' ? (
             /* VISTA 1 (PREDEFINITA): GRIGLIA VISUALE RAGGRUPPATA PER NODO */
-            <div className="space-y-6">
+            <div key="guests-grid" className="pp-enter space-y-5">
               {nodeGroups.map((ng) => {
                 const nodeCpuPct =
                   ng.nodeOnline && typeof ng.nodeCpu === 'number' ? Math.round(ng.nodeCpu * 100) : 0;

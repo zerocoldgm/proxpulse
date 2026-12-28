@@ -20,7 +20,7 @@ export function Drawer({ title, subtitle, wide = false, onClose, onSubmit, foote
   const Tag = onSubmit ? 'form' : 'div';
   return (
     <div className="fixed inset-0 z-50 flex justify-end">
-      <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={onClose} />
+      <div className="pp-backdrop-in absolute inset-0 bg-black/65 backdrop-blur-sm" onClick={onClose} />
       <Tag
         ref={ref}
         onSubmit={onSubmit}
@@ -28,7 +28,7 @@ export function Drawer({ title, subtitle, wide = false, onClose, onSubmit, foote
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
-        className={`relative flex h-full w-full flex-col border-l border-line bg-surface shadow-2xl outline-none ${wide ? 'max-w-2xl' : 'max-w-lg'}`}
+        className={`pp-drawer-in relative flex h-full w-full flex-col border-l border-line/80 bg-surface/95 shadow-2xl backdrop-blur-xl outline-none ${wide ? 'max-w-2xl' : 'max-w-lg'}`}
       >
         <div className="flex items-center justify-between gap-3 border-b border-line px-6 py-4">
           <div className="min-w-0">

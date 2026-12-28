@@ -44,11 +44,11 @@ export function MaintenanceButton({ serverId, active, onChange }) {
     return (
       <div>
         <button
-          className="btn-ghost"
+          className="btn-ghost px-2.5 py-1.5 text-xs"
           onClick={() => call(() => api.del(`/servers/${serverId}/maintenance`))}
           title="Riattiva subito le notifiche"
         >
-          <Wrench className="h-4 w-4" /> Termina manutenzione
+          <Wrench className="h-3.5 w-3.5" /> Termina manutenzione
         </button>
         {error && (
           <p role="alert" className="mt-1 text-xs text-crit">
@@ -59,8 +59,8 @@ export function MaintenanceButton({ serverId, active, onChange }) {
     );
   return (
     <div className="relative" ref={box}>
-      <button className="btn-ghost" onClick={() => setOpen(!open)} aria-expanded={open}>
-        <Wrench className="h-4 w-4" /> Manutenzione
+      <button className="btn-ghost px-2.5 py-1.5 text-xs" onClick={() => setOpen(!open)} aria-expanded={open}>
+        <Wrench className="h-3.5 w-3.5" /> Manutenzione
       </button>
       {open && (
         <div className="absolute right-0 z-20 mt-2 w-64 rounded-xl border border-line bg-surface p-2 shadow-xl">

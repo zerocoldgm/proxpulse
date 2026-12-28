@@ -61,7 +61,7 @@ export function StatusBadge({ status, label, className = '' }) {
 
 /**
  * Mini anello percentuale circolare (stile AtlasPVE) per CPU, RAM, storage e usura SSD.
- * @param {{ value: number, size?: number, stroke?: number, warn?: number, crit?: number, showLabel?: boolean, invert?: boolean }} props
+ * @param {{ value: number, size?: number, stroke?: number, warn?: number, crit?: number, showLabel?: boolean, invert?: boolean, glow?: boolean }} props
  */
 export function RingGauge({
   value,
@@ -71,6 +71,7 @@ export function RingGauge({
   crit = 95,
   showLabel = true,
   invert = false,
+  glow = false,
 }) {
   const v = Math.max(0, Math.min(100, Number.isFinite(value) ? value : 0));
   const r = (size - stroke) / 2;
@@ -90,7 +91,11 @@ export function RingGauge({
   return (
     <span
       className="relative inline-grid shrink-0 place-items-center"
-      style={{ width: size, height: size }}
+      style={{
+        width: size,
+        height: size,
+        filter: glow ? `drop-shadow(0 0 8px ${strokeColor})` : undefined,
+      }}
       aria-hidden="true"
     >
       <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} className="-rotate-90">
@@ -112,10 +117,15 @@ export function RingGauge({
           strokeLinecap="round"
           strokeDasharray={c}
           strokeDashoffset={offset}
+          className="pp-ring-stroke"
         />
       </svg>
       {showLabel && (
-        <span className="absolute text-[9px] font-semibold tabular-nums leading-none text-fg">
+        <span
+          className={`absolute font-semibold tabular-nums leading-none text-fg ${
+            size >= 52 ? 'text-xs' : 'text-[9px]'
+          }`}
+        >
           {Math.round(v)}%
         </span>
       )}
@@ -321,6 +331,123 @@ export function VisualKpi({
   return <div className={cls}>{content}</div>;
 }
 
+/**
+ * Striscia telemetrica unificata in stile vetro scuro: sostituisce 4 box KPI ingombranti con
+ * un'unica barra sottile e ariosa così la scena visuale rimane subito in primo piano.
+ * @param {{
+ *   items: {
+ *     key?: string,
+ *     icon: Icon,
+ *     label: string,
+ *     value: Node,
+ *     sub?: Node,
+ *     ring?: number,
+ *     ringInvert?: boolean,
+ *     status?: string,
+ *     active?: boolean,
+ *     to?: string,
+ *     onClick?: () => void,
+ *   }[],
+ *   className?: string,
+ *   ariaLabel?: string,
+ * }} props
+ */
+export function MetricStrip({ items, className = '', ariaLabel = 'Indicatori principali' }) {
+  return (
+    <div
+      role="region"
+      aria-label={ariaLabel}
+      className={`card grid grid-cols-2 divide-y divide-line/60 overflow-hidden sm:grid-cols-4 sm:divide-x sm:divide-y-0 ${className}`}
+    >
+      {items.map((item, idx) => {
+        const Icon = item.icon;
+        const st = item.status || 'ok';
+        const t = tone(st);
+        const isCrit = st === 'critical' || st === 'offline';
+        const isWarn = st === 'warning';
+        const interactive = Boolean(item.to || item.onClick);
+
+        const inner = (
+          <div className="flex min-w-0 items-center justify-between gap-2.5">
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.11em] text-muted">
+                <Icon className={`h-3.5 w-3.5 shrink-0 ${t.text}`} aria-hidden="true" />
+                <span className="truncate">{item.label}</span>
+              </div>
+              <div
+                className={`mt-1 truncate text-lg font-bold leading-tight tracking-tight tabular-nums ${
+                  isCrit ? 'text-crit' : isWarn ? 'text-warn' : 'text-fg'
+                }`}
+              >
+                {item.value}
+              </div>
+              {item.sub && <div className="mt-0.5 truncate text-[11px] text-muted">{item.sub}</div>}
+            </div>
+            {typeof item.ring === 'number' ? (
+              <RingGauge
+                value={item.ring}
+                size={36}
+                stroke={3.5}
+                invert={item.ringInvert}
+                warn={item.ringInvert ? 99 : 85}
+                crit={item.ringInvert ? 80 : 95}
+              />
+            ) : (
+              interactive && (
+                <ArrowUpRight className="h-3.5 w-3.5 shrink-0 text-faint transition group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-accent-text" />
+              )
+            )}
+          </div>
+        );
+
+        const baseCls = `group relative min-w-0 px-4 py-3 text-left transition ${
+          item.active
+            ? 'bg-accent/10'
+            : isCrit
+              ? 'bg-crit/[0.05] hover:bg-crit/[0.09]'
+              : interactive
+                ? 'hover:bg-surface-2/70'
+                : ''
+        }`;
+
+        const accentBar =
+          isCrit || isWarn || item.active ? (
+            <span
+              aria-hidden="true"
+              className={`absolute inset-x-0 top-0 h-[2px] ${
+                item.active ? 'bg-accent' : isCrit ? 'bg-crit' : 'bg-warn'
+              }`}
+            />
+          ) : null;
+
+        const key = item.key || `${item.label}-${idx}`;
+        if (item.to) {
+          return (
+            <Link key={key} to={item.to} className={baseCls}>
+              {accentBar}
+              {inner}
+            </Link>
+          );
+        }
+        if (item.onClick) {
+          return (
+            <button key={key} type="button" onClick={item.onClick} className={baseCls}>
+              {accentBar}
+              {inner}
+            </button>
+          );
+        }
+        return (
+          <div key={key} className={baseCls}>
+            {accentBar}
+            {inner}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 /** @param {{ icon?: Icon, title: string, children?: Node }} props */
 export function Empty({ icon: Icon, title, children }) {
   return (
@@ -363,19 +490,19 @@ export function useTitle(/** @type {string | undefined} */ title) {
 export function PageHeader({ title, subtitle, right, icon: Icon, iconTone = 'blue' }) {
   useTitle(title);
   return (
-    <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
-      <div className="flex min-w-0 items-center gap-3.5">
+    <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+      <div className="flex min-w-0 items-center gap-3">
         {Icon && (
           <span
-            className={`grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-gradient-to-br text-white ${ICON_BADGE[iconTone] || ICON_BADGE.blue}`}
+            className={`grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-gradient-to-br text-white ${ICON_BADGE[iconTone] || ICON_BADGE.blue}`}
             aria-hidden="true"
           >
             <Icon className="h-5 w-5" />
           </span>
         )}
         <div className="min-w-0">
-          <h1 className="text-xl font-semibold tracking-tight">{title}</h1>
-          {subtitle && <p className="mt-0.5 text-sm text-muted">{subtitle}</p>}
+          <h1 className="text-xl font-bold tracking-tight">{title}</h1>
+          {subtitle && <p className="mt-0.5 text-xs text-muted sm:text-sm">{subtitle}</p>}
         </div>
       </div>
       {right}

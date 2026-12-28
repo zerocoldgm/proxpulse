@@ -371,7 +371,7 @@ export function TopologyCanvas({
         }}
         className={`topo-canvas relative w-full overflow-hidden select-none ${
           dragging ? 'cursor-grabbing' : 'cursor-grab'
-        } ${expanded ? 'h-[780px]' : 'h-[560px]'}`}
+        } ${expanded ? 'h-[800px]' : 'h-[600px]'}`}
       >
         <div
           style={{
@@ -537,12 +537,12 @@ export function TopologyCanvas({
               const isWarn = node.status === 'warning';
               const isOff = node.status === 'offline';
               const borderCls = isSelected
-                ? 'border-[#3b82f6] ring-2 ring-[#3b82f6]/40 shadow-[0_0_24px_-4px_rgb(59_130_246/0.55)]'
+                ? 'border-[#3b82f6] ring-2 ring-[#3b82f6]/45 shadow-[0_0_28px_-4px_rgb(59_130_246/0.65)] scale-[1.02]'
                 : isCrit
-                  ? 'border-crit/55 hover:border-crit'
+                  ? 'border-crit/45 hover:border-crit hover:shadow-[0_8px_22px_-10px_rgb(242_84_73/0.45)]'
                   : isWarn
-                    ? 'border-warn/50 hover:border-warn'
-                    : 'border-line hover:border-line-strong';
+                    ? 'border-warn/45 hover:border-warn hover:shadow-[0_8px_22px_-10px_rgb(245_158_11/0.4)]'
+                    : 'border-line/85 hover:border-accent/55 hover:shadow-[0_8px_24px_-12px_rgb(59_130_246/0.45)]';
               const iconTone = ACCENT_ICON[node.accent || 'blue'] || ACCENT_ICON.blue;
 
               return (

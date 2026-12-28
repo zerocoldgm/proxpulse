@@ -17,7 +17,7 @@ import {
 import { api, errorText } from '../api.js';
 import { useData } from '../data.jsx';
 import { Loading, useApi } from '../useApi.jsx';
-import { Card, CardHeader, PageHeader, Segmented, VisualKpi } from '../components/ui.jsx';
+import { Card, CardHeader, MetricStrip, PageHeader, Segmented } from '../components/ui.jsx';
 import { IssueList } from '../components/health.jsx';
 import { EventTimeline } from '../components/EventTimeline.jsx';
 
@@ -109,12 +109,12 @@ export default function Alerts() {
   if (!data) return <Loading error={loadError} />;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <PageHeader
         icon={BellRing}
         iconTone="rose"
         title="Avvisi"
-        subtitle="Centro di gestione incidenti visuale: filtra, segui la guida 1-2-3, prendi in carico o silenzia in 1 clic"
+        subtitle="Centro incidenti visuale: filtra, segui la guida 1-2-3, prendi in carico o silenzia in 1 clic"
         right={
           <Link to="/notifications" className="btn-ghost text-xs">
             <Send className="h-3.5 w-3.5 text-accent-text" />
@@ -123,80 +123,84 @@ export default function Alerts() {
         }
       />
 
-      {/* 4 KPI visuali interattivi */}
-      <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
-        <VisualKpi
-          icon={CircleAlert}
-          label="Critici / Offline"
-          value={`${counts.crit}`}
-          sub={counts.crit ? 'Richiedono azione immediata' : 'Nessuna emergenza attiva'}
-          status={counts.crit ? 'critical' : 'ok'}
-          onClick={() => setFilter(filter === 'critical' ? 'all' : 'critical')}
-        />
-        <VisualKpi
-          icon={AlertTriangle}
-          label="Attenzione"
-          value={`${counts.warn}`}
-          sub={counts.warn ? 'Da controllare a breve' : 'Nessun avviso warning'}
-          status={counts.warn ? 'warning' : 'ok'}
-          onClick={() => setFilter(filter === 'warning' ? 'all' : 'warning')}
-        />
-        <VisualKpi
-          icon={UserCheck}
-          label="Presi in carico"
-          value={`${counts.acked}`}
-          sub={`${counts.open} ancora da gestire`}
-          status="ok"
-          onClick={() => setFilter(filter === 'acked' ? 'all' : 'acked')}
-        />
-        <VisualKpi
-          icon={activeChannels.length ? Send : BellOff}
-          label="Notifiche attive"
-          value={
-            activeChannels.length
+      {/* Striscia telemetrica interattiva compatta */}
+      <MetricStrip
+        ariaLabel="Riepilogo avvisi"
+        items={[
+          {
+            icon: CircleAlert,
+            label: 'Critici / Offline',
+            value: `${counts.crit}`,
+            sub: counts.crit ? 'Azione immediata' : 'Nessuna emergenza',
+            status: counts.crit ? 'critical' : 'ok',
+            active: filter === 'critical',
+            onClick: () => setFilter(filter === 'critical' ? 'all' : 'critical'),
+          },
+          {
+            icon: AlertTriangle,
+            label: 'Attenzione',
+            value: `${counts.warn}`,
+            sub: counts.warn ? 'Da controllare' : 'Nessun warning',
+            status: counts.warn ? 'warning' : 'ok',
+            active: filter === 'warning',
+            onClick: () => setFilter(filter === 'warning' ? 'all' : 'warning'),
+          },
+          {
+            icon: UserCheck,
+            label: 'Presi in carico',
+            value: `${counts.acked}`,
+            sub: `${counts.open} ancora aperti`,
+            status: 'ok',
+            active: filter === 'acked',
+            onClick: () => setFilter(filter === 'acked' ? 'all' : 'acked'),
+          },
+          {
+            icon: activeChannels.length ? Send : BellOff,
+            label: 'Notifiche',
+            value: activeChannels.length
               ? `${activeChannels.length} ${activeChannels.length === 1 ? 'canale' : 'canali'}`
-              : 'Spente'
-          }
-          sub={
-            activeChannels.length
+              : 'Spente',
+            sub: activeChannels.length
               ? activeChannels.map((c) => CH_NAME[c] || c).join(' · ')
-              : 'Clicca per configurare'
-          }
-          status={activeChannels.length ? 'ok' : 'warning'}
-          to="/notifications"
-        />
-      </div>
+              : 'Configura Telegram/Email',
+            status: activeChannels.length ? 'ok' : 'warning',
+            to: '/notifications',
+          },
+        ]}
+      />
 
-      {/* Fascia rapida stato consegne notifiche */}
+      {/* Fascia rapida stato notifiche ultra-discreta */}
       {activeChannels.length === 0 ? (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-warn/40 bg-warn/[0.07] px-4 py-3 text-xs">
-          <div className="flex items-center gap-2.5 text-fg">
+        <div className="card relative flex flex-wrap items-center justify-between gap-3 overflow-hidden px-4 py-2.5 text-xs">
+          <span aria-hidden="true" className="absolute inset-y-0 left-0 w-1 bg-warn" />
+          <div className="flex items-center gap-2.5 pl-2 text-fg">
             <BellOff className="h-4 w-4 shrink-0 text-warn" />
             <span>
-              <strong>Nessun canale di notifica attivo:</strong> gli avvisi compaiono qui ma non arrivano su
+              <strong>Notifiche esterne spente:</strong> gli avvisi sono visibili qui ma non arrivano su
               Telegram o Email.
             </span>
           </div>
-          <Link to="/notifications" className="btn-primary px-3 py-1.5 text-xs">
+          <Link to="/notifications" className="btn-primary px-3 py-1 text-xs">
             Configura notifiche <ArrowUpRight className="h-3.5 w-3.5" />
           </Link>
         </div>
       ) : (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-ok/30 bg-ok/[0.05] px-4 py-2.5 text-xs">
-          <div className="flex flex-wrap items-center gap-2 text-fg">
+        <div className="card relative flex flex-wrap items-center justify-between gap-3 overflow-hidden px-4 py-2.5 text-xs">
+          <span aria-hidden="true" className="absolute inset-y-0 left-0 w-1 bg-ok" />
+          <div className="flex flex-wrap items-center gap-2 pl-2 text-fg">
             <CheckCircle2 className="h-4 w-4 shrink-0 text-ok" />
-            <span>Notifiche automatiche attive su:</span>
+            <span>Notifiche attive su:</span>
             {activeChannels.map((ch) => (
               <span
                 key={ch}
-                className="rounded-full border border-ok/35 bg-ok/15 px-2.5 py-0.5 text-[11px] font-semibold text-ok"
+                className="rounded-full bg-ok/15 px-2.5 py-0.5 text-[11px] font-semibold text-ok"
               >
                 {CH_NAME[ch] || ch}
               </span>
             ))}
           </div>
           <Link to="/notifications" className="font-semibold text-accent-text hover:underline">
-            Gestisci regole e fascia notturna →
+            Regole e fascia notturna →
           </Link>
         </div>
       )}

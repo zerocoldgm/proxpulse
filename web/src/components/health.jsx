@@ -295,10 +295,10 @@ const CAT_ICON = {
 };
 
 const SEV_BORDER = {
-  critical: 'border-l-crit bg-crit/[0.04]',
-  offline: 'border-l-off bg-off/[0.05]',
-  warning: 'border-l-warn bg-warn/[0.03]',
-  info: 'border-l-info bg-surface-2/30',
+  critical: 'border-l-crit bg-surface-2/55 hover:bg-surface-2/90',
+  offline: 'border-l-off bg-surface-2/55 hover:bg-surface-2/90',
+  warning: 'border-l-warn bg-surface-2/45 hover:bg-surface-2/85',
+  info: 'border-l-info bg-surface-2/30 hover:bg-surface-2/70',
 };
 
 /** @param {{ issues: any[], showServer?: boolean, onAck?: (issue: any) => void, onSilence?: (issue: any) => void, silencingId?: string | null, empty?: string }} props */
@@ -333,7 +333,7 @@ export function IssueList({
           return (
             <li
               key={(i.key || i.message) + idx}
-              className={`min-w-0 overflow-hidden rounded-2xl border border-line border-l-4 p-3.5 transition-colors sm:p-4 ${leftCls}`}
+              className={`min-w-0 overflow-hidden rounded-xl border border-line/70 border-l-[3px] p-3.5 transition-all sm:px-4 sm:py-3.5 ${leftCls}`}
             >
               <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-start sm:justify-between">
                 <div className="flex min-w-0 flex-1 items-start gap-3">

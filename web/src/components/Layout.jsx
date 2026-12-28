@@ -24,7 +24,6 @@ import {
   Plus,
   ChevronDown,
   ChevronsUpDown,
-  MapPin,
   SlidersHorizontal,
   Rocket,
   Radio,
@@ -48,33 +47,6 @@ const COLLAPSE_KEY = 'pp_sidebar_collapsed';
 const OPEN_SITES_KEY = 'pp_sidebar_open_sites';
 const SYSTEM_PATHS = ['/agents', '/updates', '/notifications', '/backup', '/security'];
 
-const SITE_CARD_TONE = {
-  ok: {
-    box: 'border-line/80 bg-surface-2/40 hover:border-line-strong',
-    icon: 'bg-ok/15 text-ok border-ok/30',
-  },
-  warning: {
-    box: 'border-warn/40 bg-warn/[0.04] hover:border-warn/65',
-    icon: 'bg-warn/15 text-warn border-warn/35',
-  },
-  critical: {
-    box: 'border-crit/45 bg-crit/[0.05] hover:border-crit/70',
-    icon: 'bg-crit/15 text-crit border-crit/35',
-  },
-  offline: {
-    box: 'border-crit/45 bg-crit/[0.05] hover:border-crit/70',
-    icon: 'bg-crit/15 text-crit border-crit/35',
-  },
-  pending: {
-    box: 'border-line/80 bg-surface-2/40 hover:border-line-strong',
-    icon: 'bg-surface-3 text-muted border-line',
-  },
-  disabled: {
-    box: 'border-line/70 bg-surface-2/25',
-    icon: 'bg-surface-3 text-faint border-line',
-  },
-};
-
 const LED_BG = {
   ok: 'bg-ok',
   warning: 'bg-warn',
@@ -94,12 +66,12 @@ function NavItem({ to, icon: Icon, label, badge, badgeLabel = 'problemi aperti',
       end={end}
       title={collapsed ? label : undefined}
       className={({ isActive }) =>
-        `group relative flex items-center gap-3 rounded-xl px-3 py-2 text-sm transition ${
+        `group relative flex items-center gap-2.5 rounded-xl px-3 py-2 text-[13px] transition-all ${
           collapsed ? 'justify-center px-2' : ''
         } ${
           isActive
-            ? 'bg-gradient-to-r from-[#2563eb] to-[#1d4ed8] font-medium text-white shadow-[0_6px_18px_-6px_rgb(37_99_235/0.65)]'
-            : 'text-muted hover:bg-surface-2 hover:text-fg'
+            ? 'bg-gradient-to-r from-[#2563eb] to-[#1d4ed8] font-semibold text-white shadow-[0_6px_20px_-6px_rgb(37_99_235/0.75)]'
+            : 'text-muted hover:bg-surface-2/80 hover:text-fg'
         }`
       }
     >
@@ -243,12 +215,22 @@ export default function Layout({ onLogout, demo }) {
   const renderSidebar = (/** @type {boolean} */ isCollapsed) => (
     <div className="flex h-full flex-col">
       <div
-        className={`flex items-center gap-2.5 border-b border-line/70 ${isCollapsed ? 'justify-center px-2 py-4' : 'px-4 py-4'}`}
+        className={`flex items-center gap-2.5 border-b border-line/60 ${isCollapsed ? 'justify-center px-2 py-3.5' : 'px-4 py-3.5'}`}
       >
         <Logo className="h-8 w-8 shrink-0" />
         {!isCollapsed && (
-          <div className="min-w-0">
-            <div className="text-[15px] font-semibold leading-tight tracking-tight">ProxPulse</div>
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-1.5">
+              <span className="text-[15px] font-bold leading-tight tracking-tight">ProxPulse</span>
+              {demo && (
+                <span
+                  className="inline-flex items-center gap-1 rounded-full border border-info/35 bg-info/10 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-info"
+                  title="Modalità demo: dati simulati"
+                >
+                  <FlaskConical className="h-2.5 w-2.5" /> Demo
+                </span>
+              )}
+            </div>
             <div className="truncate text-[11px] text-muted">
               {totalCount ? `${onlineCount}/${totalCount} server online` : 'Monitoraggio Proxmox'}
             </div>
@@ -257,11 +239,11 @@ export default function Layout({ onLogout, demo }) {
       </div>
 
       <div className="flex-1 overflow-y-auto px-2.5 py-3">
-        {/* 4 voci essenziali di uso quotidiano */}
+        {/* 5 pilastri principali del monitoraggio quotidiano */}
         <nav aria-label="Principale" className="space-y-0.5">
           {!isCollapsed && (
-            <div className="mb-1.5 px-3 text-[10px] font-semibold uppercase tracking-[0.12em] text-faint">
-              Monitoraggio
+            <div className="mb-1.5 px-3 text-[10px] font-semibold uppercase tracking-[0.14em] text-faint">
+              Controllo
             </div>
           )}
           <NavItem to="/" end icon={LayoutDashboard} label="Panoramica" collapsed={isCollapsed} />
@@ -276,14 +258,21 @@ export default function Layout({ onLogout, demo }) {
             collapsed={isCollapsed}
           />
           <NavItem to="/alerts" icon={BellRing} label="Avvisi" badge={alerts} collapsed={isCollapsed} />
-          <NavItem to="/simulator" icon={Zap} label="Simulatore" collapsed={isCollapsed} />
-          <NavItem to="/settings" icon={Server} label="Sedi e server" collapsed={isCollapsed} />
-          <NavItem to="/wallboard" icon={Tv} label="Modalità TV" collapsed={isCollapsed} />
 
-          {/* Sezione configurazione compatta e richiudibile */}
+          {/* Strumenti di gestione e resilienza separati con discrezione */}
+          <div className="my-2.5 border-t border-line/50" aria-hidden="true" />
+          {!isCollapsed && (
+            <div className="mb-1 px-3 text-[10px] font-semibold uppercase tracking-[0.14em] text-faint">
+              Gestione
+            </div>
+          )}
+          <NavItem to="/settings" icon={Server} label="Sedi e server" collapsed={isCollapsed} />
+          <NavItem to="/simulator" icon={Zap} label="Simulatore" collapsed={isCollapsed} />
+
+          {/* Sezione sistema compatta e richiudibile */}
           {isCollapsed ? (
             <>
-              <div className="my-2 border-t border-line/70" aria-hidden="true" />
+              <div className="my-2 border-t border-line/50" aria-hidden="true" />
               <NavItem to="/agents" icon={CircuitBoard} label="Agent" collapsed />
               <NavItem to="/updates" icon={Rocket} label="Aggiornamenti" collapsed />
               <NavItem to="/notifications" icon={Send} label="Notifiche" collapsed />
@@ -291,23 +280,23 @@ export default function Layout({ onLogout, demo }) {
               <NavItem to="/security" icon={ShieldCheck} label="Sicurezza" collapsed />
             </>
           ) : (
-            <div className="pt-3">
+            <div className="pt-1.5">
               <button
                 type="button"
                 onClick={() => setSystemOpen((v) => !v)}
                 aria-expanded={showSystem}
-                className="flex w-full items-center justify-between rounded-xl px-3 py-1.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-faint transition hover:bg-surface-2 hover:text-muted"
+                className="flex w-full items-center justify-between rounded-xl px-3 py-1.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-faint transition hover:bg-surface-2/80 hover:text-muted"
               >
                 <span className="inline-flex items-center gap-2">
                   <SlidersHorizontal className="h-3 w-3" />
                   Impostazioni
                 </span>
                 <ChevronDown
-                  className={`h-3.5 w-3.5 transition-transform ${showSystem ? 'rotate-180' : ''}`}
+                  className={`h-3.5 w-3.5 transition-transform duration-200 ${showSystem ? 'rotate-180' : ''}`}
                 />
               </button>
               {showSystem && (
-                <div className="mt-1 space-y-0.5">
+                <div className="mt-1 space-y-0.5 pl-1">
                   <NavItem to="/agents" icon={CircuitBoard} label="Agent" />
                   <NavItem to="/updates" icon={Rocket} label="Aggiornamenti" />
                   <NavItem to="/notifications" icon={Send} label="Notifiche" />
@@ -319,11 +308,11 @@ export default function Layout({ onLogout, demo }) {
           )}
         </nav>
 
-        {/* Sedi come schede visuali compatte e richiudibili (con mini LED dei server) */}
+        {/* Lista Sedi minimalista e silenziosa (senza riquadri rossi urlanti) */}
         {!isCollapsed && (
-          <div className="mt-4 border-t border-line/70 pt-3">
-            <div className="mb-2 flex items-center justify-between px-2">
-              <span className="text-[10px] font-semibold uppercase tracking-[0.12em] text-faint">
+          <div className="mt-4 border-t border-line/50 pt-3">
+            <div className="mb-1.5 flex items-center justify-between px-2.5">
+              <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-faint">
                 Sedi ({sites.length})
               </span>
               <div className="flex items-center gap-1">
@@ -333,7 +322,7 @@ export default function Layout({ onLogout, demo }) {
                     onClick={toggleAllSites}
                     aria-label={allSitesExpanded ? 'Comprimi tutte le sedi' : 'Espandi tutte le sedi'}
                     title={allSitesExpanded ? 'Comprimi tutte le sedi' : 'Espandi tutte le sedi'}
-                    className="grid h-5 w-5 place-items-center rounded-md border border-line bg-surface-2 text-muted transition hover:border-line-strong hover:text-fg"
+                    className="grid h-6 w-6 place-items-center rounded-lg text-muted transition hover:bg-surface-2 hover:text-fg"
                   >
                     <ChevronsUpDown className="h-3 w-3" />
                   </button>
@@ -346,16 +335,15 @@ export default function Layout({ onLogout, demo }) {
                   }}
                   aria-label="Aggiungi nuova sede"
                   title="Nuova sede"
-                  className="grid h-5 w-5 place-items-center rounded-md border border-line bg-surface-2 text-muted transition hover:border-accent hover:text-accent-text"
+                  className="grid h-6 w-6 place-items-center rounded-lg text-muted transition hover:bg-surface-2 hover:text-accent-text"
                 >
-                  <Plus className="h-3 w-3" />
+                  <Plus className="h-3.5 w-3.5" />
                 </button>
               </div>
             </div>
-            <nav aria-label="Sedi" className="space-y-2 pb-3">
+            <nav aria-label="Sedi" className="space-y-0.5 pb-3">
               {sites.map((g) => {
                 const expanded = isSiteOpen(g.name);
-                const tone = SITE_CARD_TONE[g.status] || SITE_CARD_TONE.pending;
                 const siteOnline = g.servers.filter((s) => s.reachable).length;
                 const sitePath = `/sites/${encodeURIComponent(g.name)}`;
                 const onSitePage = loc.pathname === sitePath;
@@ -364,40 +352,37 @@ export default function Layout({ onLogout, demo }) {
                     key={g.name}
                     role="group"
                     aria-label={g.name}
-                    className={`overflow-hidden rounded-xl border transition ${
-                      onSitePage ? 'border-accent/60 bg-accent/10' : tone.box
-                    }`}
+                    className={`rounded-xl transition ${onSitePage ? 'bg-accent/12' : 'hover:bg-surface-2/50'}`}
                   >
-                    <div className="flex items-center gap-1.5 p-1.5">
+                    <div className="flex items-center gap-1 px-1.5 py-1">
                       <NavLink
                         to={sitePath}
-                        className="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg px-1.5 py-1 transition hover:bg-surface/60"
+                        className="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg px-1.5 py-1 transition"
                       >
-                        <span
-                          className={`grid h-7 w-7 shrink-0 place-items-center rounded-lg border ${tone.icon}`}
-                          aria-hidden="true"
-                        >
-                          <MapPin className="h-3.5 w-3.5" />
-                        </span>
+                        <StatusDot
+                          status={g.status}
+                          size="h-2 w-2"
+                          pulse={g.status === 'critical' || g.status === 'offline'}
+                        />
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center justify-between gap-1.5">
                             <span
-                              className={`truncate text-xs font-semibold ${
-                                onSitePage ? 'text-accent-text' : 'text-fg'
+                              className={`truncate text-xs font-medium ${
+                                onSitePage ? 'font-semibold text-accent-text' : 'text-fg/90'
                               }`}
                             >
                               {g.name}
                             </span>
-                            <span className="shrink-0 font-mono text-[10px] text-muted">
+                            <span className="shrink-0 font-mono text-[10px] text-faint">
                               {siteOnline}/{g.servers.length}
                             </span>
                           </div>
-                          {/* Mini striscia LED live dei server della sede: visibile anche da chiusa */}
+                          {/* Sottile striscia LED live dei server della sede */}
                           <div className="mt-1 flex items-center gap-1" aria-hidden="true">
                             {g.servers.slice(0, 8).map((s) => (
                               <span
                                 key={s.id}
-                                className={`h-1.5 flex-1 max-w-[16px] rounded-full ${LED_BG[s.status] || 'bg-faint'}`}
+                                className={`h-1 flex-1 max-w-[14px] rounded-full ${LED_BG[s.status] || 'bg-faint'}`}
                               />
                             ))}
                             {g.servers.length > 8 && (
@@ -412,7 +397,7 @@ export default function Layout({ onLogout, demo }) {
                         aria-expanded={expanded}
                         aria-label={expanded ? `Comprimi server di ${g.name}` : `Mostra server di ${g.name}`}
                         title={expanded ? 'Comprimi server' : 'Mostra server'}
-                        className="grid h-7 w-7 shrink-0 place-items-center rounded-lg text-muted transition hover:bg-surface-2 hover:text-fg"
+                        className="grid h-6 w-6 shrink-0 place-items-center rounded-lg text-faint transition hover:bg-surface-2 hover:text-fg"
                       >
                         <ChevronDown
                           className={`h-3.5 w-3.5 transition-transform duration-150 ${expanded ? 'rotate-180' : ''}`}
@@ -421,16 +406,16 @@ export default function Layout({ onLogout, demo }) {
                     </div>
 
                     {expanded && (
-                      <div className="space-y-0.5 border-t border-line/60 bg-surface/55 p-1.5">
+                      <div className="ml-4 space-y-0.5 border-l border-line/70 pb-1.5 pl-2 pr-1.5 pt-0.5">
                         {g.servers.map((s) => (
                           <NavLink
                             key={s.id}
                             to={`/servers/${s.id}`}
                             className={({ isActive }) =>
-                              `flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs transition ${
+                              `flex items-center gap-2 rounded-lg px-2 py-1.5 text-xs transition ${
                                 isActive
-                                  ? 'bg-accent/15 font-medium text-accent-text'
-                                  : 'text-muted hover:bg-surface-2 hover:text-fg'
+                                  ? 'bg-accent/15 font-semibold text-accent-text'
+                                  : 'text-muted hover:bg-surface-2/80 hover:text-fg'
                               }`
                             }
                           >
@@ -450,53 +435,50 @@ export default function Layout({ onLogout, demo }) {
         )}
       </div>
 
-      <div className="space-y-1 border-t border-line p-2.5">
-        {demo && !isCollapsed && (
-          <div className="mb-1.5 flex items-center gap-2 rounded-xl border border-info/25 bg-info/10 px-3 py-2 text-xs text-info">
-            <FlaskConical className="h-3.5 w-3.5 shrink-0" /> Modalità demo: dati simulati
+      {/* Footer compatto e silenzioso */}
+      <div className="border-t border-line/60 px-2.5 py-2">
+        <div className={`flex items-center gap-1 ${isCollapsed ? 'flex-col' : 'justify-between'}`}>
+          <button
+            type="button"
+            onClick={toggleTheme}
+            title={theme === 'dark' ? 'Passa al tema chiaro' : 'Passa al tema scuro'}
+            className="inline-flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs text-muted transition hover:bg-surface-2 hover:text-fg"
+          >
+            {theme === 'dark' ? (
+              <Sun className="h-3.5 w-3.5 shrink-0" />
+            ) : (
+              <Moon className="h-3.5 w-3.5 shrink-0" />
+            )}
+            {!isCollapsed && <span>{theme === 'dark' ? 'Chiaro' : 'Scuro'}</span>}
+            {isCollapsed && (
+              <span className="sr-only">{theme === 'dark' ? 'Tema chiaro' : 'Tema scuro'}</span>
+            )}
+          </button>
+          <div className={`flex items-center gap-0.5 ${isCollapsed ? 'flex-col' : ''}`}>
+            <button
+              type="button"
+              onClick={() => setCollapsed((c) => !c)}
+              aria-label={isCollapsed ? 'Espandi barra laterale' : 'Comprimi barra laterale'}
+              title={isCollapsed ? 'Espandi menu' : 'Comprimi menu'}
+              className="hidden h-7 w-7 place-items-center rounded-lg text-faint transition hover:bg-surface-2 hover:text-fg lg:grid"
+            >
+              {isCollapsed ? (
+                <PanelLeftOpen className="h-3.5 w-3.5" />
+              ) : (
+                <PanelLeftClose className="h-3.5 w-3.5" />
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={onLogout}
+              aria-label="Esci"
+              title="Esci"
+              className="grid h-7 w-7 place-items-center rounded-lg text-crit/85 transition hover:bg-crit/12 hover:text-crit"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+            </button>
           </div>
-        )}
-        <button
-          type="button"
-          onClick={toggleTheme}
-          title={theme === 'dark' ? 'Passa al tema chiaro' : 'Passa al tema scuro'}
-          className={`flex w-full items-center gap-3 rounded-xl px-3 py-2 text-sm text-muted transition hover:bg-surface-2 hover:text-fg ${
-            isCollapsed ? 'justify-center px-2' : ''
-          }`}
-        >
-          {theme === 'dark' ? <Sun className="h-4 w-4 shrink-0" /> : <Moon className="h-4 w-4 shrink-0" />}
-          {!isCollapsed && <span>{theme === 'dark' ? 'Tema chiaro' : 'Tema scuro'}</span>}
-          {isCollapsed && <span className="sr-only">{theme === 'dark' ? 'Tema chiaro' : 'Tema scuro'}</span>}
-        </button>
-        <button
-          type="button"
-          onClick={onLogout}
-          title={isCollapsed ? 'Esci' : undefined}
-          className={`flex w-full items-center gap-3 rounded-xl px-3 py-2 text-sm text-crit/90 transition hover:bg-crit/10 hover:text-crit ${
-            isCollapsed ? 'justify-center px-2' : ''
-          }`}
-        >
-          <LogOut className="h-4 w-4 shrink-0" />
-          {!isCollapsed && <span>Esci</span>}
-          {isCollapsed && <span className="sr-only">Esci</span>}
-        </button>
-        <button
-          type="button"
-          onClick={() => setCollapsed((c) => !c)}
-          aria-label={isCollapsed ? 'Espandi barra laterale' : 'Comprimi barra laterale'}
-          className={`hidden w-full items-center gap-3 rounded-xl px-3 py-2 text-xs text-faint transition hover:bg-surface-2 hover:text-fg lg:flex ${
-            isCollapsed ? 'justify-center px-2' : ''
-          }`}
-        >
-          {isCollapsed ? (
-            <PanelLeftOpen className="h-4 w-4 shrink-0" />
-          ) : (
-            <>
-              <PanelLeftClose className="h-4 w-4 shrink-0" />
-              <span>Comprimi</span>
-            </>
-          )}
-        </button>
+        </div>
       </div>
     </div>
   );
@@ -504,17 +486,17 @@ export default function Layout({ onLogout, demo }) {
   return (
     <div className="flex h-full">
       <aside
-        className={`hidden shrink-0 border-r border-line bg-surface/85 backdrop-blur transition-[width] duration-200 lg:block ${
-          collapsed ? 'w-[68px]' : 'w-64'
+        className={`hidden shrink-0 border-r border-line/70 bg-surface/90 backdrop-blur-xl transition-[width] duration-200 lg:block ${
+          collapsed ? 'w-[66px]' : 'w-60'
         }`}
       >
         {renderSidebar(collapsed)}
       </aside>
       {open && <MobileMenu onClose={() => setOpen(false)}>{renderSidebar(false)}</MobileMenu>}
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-14 items-center gap-2 border-b border-line bg-surface/80 px-4 backdrop-blur lg:px-8">
+        <header className="sticky top-0 z-30 flex h-13 items-center gap-2 border-b border-line/70 bg-surface/75 px-4 backdrop-blur-xl lg:px-7">
           <button
-            className="btn-ghost px-2 lg:hidden"
+            className="grid h-8 w-8 place-items-center rounded-lg text-muted transition hover:bg-surface-2 hover:text-fg lg:hidden"
             onClick={() => setOpen(!open)}
             aria-label="Menu"
             aria-expanded={open}
@@ -534,34 +516,36 @@ export default function Layout({ onLogout, demo }) {
                 size="h-2 w-2"
                 pulse={false}
               />
+              <span className="font-medium text-fg/90">
+                {onlineCount}/{totalCount} online
+              </span>
+              <span className="text-faint">·</span>
               <span>
-                {onlineCount}/{totalCount} online · {sites.length} {sites.length === 1 ? 'sede' : 'sedi'}
+                {sites.length} {sites.length === 1 ? 'sede' : 'sedi'}
               </span>
               {live && (
-                <span className="inline-flex items-center gap-1 rounded-full border border-ok/35 bg-ok/10 px-2 py-0.5 text-[10px] font-semibold text-ok">
+                <span className="inline-flex items-center gap-1 rounded-full bg-ok/12 px-2 py-0.5 text-[10px] font-semibold text-ok">
                   <Radio className="h-2.5 w-2.5 animate-pulse" /> Live
                 </span>
               )}
-              <span className="text-faint">· aggiornato {ago(overview.generatedAt)}</span>
+              <span className="hidden text-faint xl:inline">· {ago(overview.generatedAt)}</span>
             </div>
           )}
           <div className="flex-1" />
           <button
             type="button"
             onClick={() => setCmdOpen(true)}
-            className="btn-ghost hidden items-center gap-2 px-3 py-1.5 text-xs text-muted sm:inline-flex"
+            className="hidden items-center gap-2 rounded-full border border-line/80 bg-surface-2/70 px-3 py-1.5 text-xs text-muted transition hover:border-line-strong hover:text-fg sm:inline-flex"
             aria-label="Ricerca rapida (Ctrl+K)"
             title="Cerca sede, server, seriale disco o azione (Ctrl+K)"
           >
             <Search className="h-3.5 w-3.5" />
-            <span className="hidden xl:inline">Cerca…</span>
-            <kbd className="rounded border border-line bg-surface-3 px-1.5 py-0.5 font-mono text-[10px] text-muted">
-              Ctrl+K
-            </kbd>
+            <span className="hidden xl:inline">Cerca sedi, server, dischi…</span>
+            <kbd className="rounded bg-surface-3 px-1.5 py-0.5 font-mono text-[10px] text-muted">Ctrl+K</kbd>
           </button>
           <Link
             to="/wallboard"
-            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-accent/55 bg-accent/15 px-2.5 py-1.5 text-xs font-semibold text-accent-text shadow-[0_0_16px_-6px_rgb(59_130_246/0.6)] transition hover:bg-accent/25 sm:gap-2 sm:px-3"
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-accent/45 bg-accent/12 px-3 py-1.5 text-xs font-semibold text-accent-text transition hover:bg-accent/22"
             aria-label="Apri Modalità TV / Wallboard"
             title="Apri la vista a schermo intero per monitor da ufficio / sala controllo"
           >
@@ -572,46 +556,49 @@ export default function Layout({ onLogout, demo }) {
           </Link>
           <button
             type="button"
-            className="btn-primary shrink-0 px-2.5 py-1.5 text-xs sm:px-3"
+            className="btn-primary shrink-0 rounded-full px-3 py-1.5 text-xs"
             onClick={() => setQuickAdd('choose')}
             aria-label="Aggiungi sede o server"
           >
             <Plus className="h-3.5 w-3.5" />
             <span className="hidden sm:inline">Aggiungi</span>
           </button>
-          <button
-            type="button"
-            className="btn-ghost px-2.5 py-1.5"
-            onClick={toggleTheme}
-            aria-label={theme === 'dark' ? 'Attiva tema chiaro' : 'Attiva tema scuro'}
-            title={theme === 'dark' ? 'Tema chiaro' : 'Tema scuro'}
-          >
-            {theme === 'dark' ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
-          </button>
-          <Link
-            to="/alerts"
-            aria-label={alerts ? `Vai agli avvisi (${alerts} attivi)` : 'Vai agli avvisi'}
-            className="btn-ghost relative px-2.5 py-1.5"
-          >
-            <BellRing className="h-3.5 w-3.5" />
-            {alerts > 0 && (
-              <span className="absolute -right-1 -top-1 rounded-full bg-[#dc2626] px-1.5 py-0.5 text-[10px] font-semibold leading-none text-white">
-                {alerts > 99 ? '99+' : alerts}
-              </span>
-            )}
-          </Link>
-          <button
-            className="btn-ghost px-2.5 py-1.5"
-            onClick={refresh}
-            disabled={loading}
-            aria-label="Aggiorna"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-          </button>
+          <div className="flex items-center gap-0.5 pl-1">
+            <button
+              type="button"
+              className="grid h-8 w-8 place-items-center rounded-full text-muted transition hover:bg-surface-2 hover:text-fg"
+              onClick={toggleTheme}
+              aria-label={theme === 'dark' ? 'Attiva tema chiaro' : 'Attiva tema scuro'}
+              title={theme === 'dark' ? 'Tema chiaro' : 'Tema scuro'}
+            >
+              {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+            </button>
+            <Link
+              to="/alerts"
+              aria-label={alerts ? `Vai agli avvisi (${alerts} attivi)` : 'Vai agli avvisi'}
+              className="relative grid h-8 w-8 place-items-center rounded-full text-muted transition hover:bg-surface-2 hover:text-fg"
+            >
+              <BellRing className="h-4 w-4" />
+              {alerts > 0 && (
+                <span className="absolute right-0 top-0 rounded-full bg-[#dc2626] px-1 py-0.5 text-[9px] font-bold leading-none text-white">
+                  {alerts > 99 ? '99+' : alerts}
+                </span>
+              )}
+            </Link>
+            <button
+              className="grid h-8 w-8 place-items-center rounded-full text-muted transition hover:bg-surface-2 hover:text-fg disabled:opacity-50"
+              onClick={refresh}
+              disabled={loading}
+              aria-label="Aggiorna"
+              title="Aggiorna dati adesso"
+            >
+              <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
+            </button>
+          </div>
         </header>
         {error && <StaleBanner error={error} since={overview?.generatedAt} />}
-        <main className="flex-1 overflow-y-auto px-4 py-6 lg:px-8">
-          <div className="mx-auto max-w-[1440px]">
+        <main className="flex-1 overflow-y-auto px-4 py-5 lg:px-7">
+          <div key={loc.pathname} className="pp-enter mx-auto max-w-[1480px]">
             <ErrorBoundary resetKey={loc.pathname}>
               <Outlet />
             </ErrorBoundary>

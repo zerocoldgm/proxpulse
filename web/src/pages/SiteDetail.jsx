@@ -16,7 +16,7 @@ import {
 import { api, errorText } from '../api.js';
 import { useData } from '../data.jsx';
 import { Loading } from '../useApi.jsx';
-import { Empty, Panel, StatusBadge, ViewSwitch, VisualKpi, useTitle } from '../components/ui.jsx';
+import { Empty, MetricStrip, Panel, StatusBadge, ViewSwitch, useTitle } from '../components/ui.jsx';
 import { InfraTopology } from '../components/InfraTopology.jsx';
 import { DriveBayView } from '../components/DriveBayView.jsx';
 import { StorageRaidTopology } from '../components/StorageRaidTopology.jsx';
@@ -261,64 +261,63 @@ export default function SiteDetail() {
         </div>
       )}
 
-      {/* 4 indicatori visuali della sede con anelli circolari */}
-      <div className="mb-6 grid grid-cols-2 gap-4 xl:grid-cols-4">
-        <VisualKpi
-          icon={Server}
-          label="Server online"
-          value={`${onlineServers}/${servers.length}`}
-          sub={offlineServers ? `${offlineServers} offline` : 'Tutti raggiungibili'}
-          ring={servers.length ? Math.round((onlineServers / servers.length) * 100) : 100}
-          ringInvert
-          status={offlineServers ? 'critical' : 'ok'}
-        />
-        <VisualKpi
-          icon={Cpu}
-          label="Nodi attivi"
-          value={`${onlineNodes}/${allNodes.length}`}
-          sub={
-            allNodes.length - onlineNodes
-              ? plural(allNodes.length - onlineNodes, 'nodo offline', 'nodi offline')
-              : 'Tutti operativi'
-          }
-          ring={allNodes.length ? Math.round((onlineNodes / allNodes.length) * 100) : 100}
-          ringInvert
-          status={onlineNodes < allNodes.length ? 'critical' : 'ok'}
-        />
-        <VisualKpi
-          icon={HardDrive}
-          label="Dischi fisici"
-          value={failedDisks ? plural(failedDisks, 'guasto', 'guasti') : `${totalDisks} OK`}
-          sub={
-            failedDisks
-              ? `su ${totalDisks} · apri Bay dischi`
+      {/* Unica striscia telemetrica compatta della sede */}
+      <MetricStrip
+        className="mb-4"
+        ariaLabel={`Indicatori sede ${group.name}`}
+        items={[
+          {
+            icon: Server,
+            label: 'Server online',
+            value: `${onlineServers}/${servers.length}`,
+            sub: offlineServers ? `${offlineServers} offline` : 'Tutti raggiungibili',
+            ring: servers.length ? Math.round((onlineServers / servers.length) * 100) : 100,
+            ringInvert: true,
+            status: offlineServers ? 'critical' : 'ok',
+          },
+          {
+            icon: Cpu,
+            label: 'Nodi attivi',
+            value: `${onlineNodes}/${allNodes.length}`,
+            sub:
+              allNodes.length - onlineNodes
+                ? plural(allNodes.length - onlineNodes, 'nodo offline', 'nodi offline')
+                : 'Tutti operativi',
+            ring: allNodes.length ? Math.round((onlineNodes / allNodes.length) * 100) : 100,
+            ringInvert: true,
+            status: onlineNodes < allNodes.length ? 'critical' : 'ok',
+          },
+          {
+            icon: HardDrive,
+            label: 'Dischi fisici',
+            value: failedDisks ? plural(failedDisks, 'guasto', 'guasti') : `${totalDisks} OK`,
+            sub: failedDisks
+              ? `su ${totalDisks} · apri Bay`
               : warnDisks
-                ? plural(warnDisks, 'con avviso', 'con avvisi')
-                : 'Tutti sani · clicca per Bay dischi'
-          }
-          ring={totalDisks ? Math.round(((totalDisks - failedDisks) / totalDisks) * 100) : 100}
-          ringInvert
-          status={failedDisks ? 'critical' : warnDisks ? 'warning' : 'ok'}
-          onClick={() => setView('bays')}
-        />
-        <VisualKpi
-          icon={Database}
-          label="Array RAID"
-          value={badRaid ? `${badRaid} problemi` : totalRaid ? `${totalRaid}/${totalRaid} OK` : 'Nessuno'}
-          sub={
-            totalRaid
-              ? `${allPools.length} ZFS · ${allHwArrays.length} hardware · clicca per Mappa`
-              : 'Nessun RAID rilevato'
-          }
-          ring={totalRaid ? Math.round(((totalRaid - badRaid) / totalRaid) * 100) : undefined}
-          ringInvert
-          status={badRaid ? 'critical' : 'ok'}
-          onClick={() => setView('raid')}
-        />
-      </div>
+                ? plural(warnDisks, 'avviso', 'avvisi')
+                : 'Apri Bay dischi',
+            ring: totalDisks ? Math.round(((totalDisks - failedDisks) / totalDisks) * 100) : 100,
+            ringInvert: true,
+            status: failedDisks ? 'critical' : warnDisks ? 'warning' : 'ok',
+            active: view === 'bays',
+            onClick: () => setView('bays'),
+          },
+          {
+            icon: Database,
+            label: 'Array RAID',
+            value: badRaid ? `${badRaid} problemi` : totalRaid ? `${totalRaid}/${totalRaid} OK` : 'Nessuno',
+            sub: totalRaid ? `${allPools.length} ZFS · ${allHwArrays.length} HW` : 'Nessun RAID',
+            ring: totalRaid ? Math.round(((totalRaid - badRaid) / totalRaid) * 100) : undefined,
+            ringInvert: true,
+            status: badRaid ? 'critical' : 'ok',
+            active: view === 'raid',
+            onClick: () => setView('raid'),
+          },
+        ]}
+      />
 
       {/* Selettore vista visuale della sede */}
-      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <ViewSwitch
           label="Vista della sede"
           value={view}
@@ -332,15 +331,19 @@ export default function SiteDetail() {
       </div>
 
       {view === 'bays' ? (
-        <DriveBayView servers={servers} thresholds={thresholds} />
+        <div key="site-bays" className="pp-enter">
+          <DriveBayView servers={servers} thresholds={thresholds} />
+        </div>
       ) : view === 'raid' ? (
-        <StorageRaidTopology
-          servers={servers}
-          thresholds={thresholds}
-          title={`${group.name} · Topologia Storage, RAID e Dischi`}
-        />
+        <div key="site-raid" className="pp-enter">
+          <StorageRaidTopology
+            servers={servers}
+            thresholds={thresholds}
+            title={`${group.name} · Topologia Storage, RAID e Dischi`}
+          />
+        </div>
       ) : (
-        <div className="space-y-8">
+        <div key="site-map" className="pp-enter space-y-6">
           <InfraTopology overview={scopedOverview} />
 
           <section aria-labelledby="site-servers-heading">

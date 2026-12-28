@@ -16,11 +16,11 @@ import { useData } from '../data.jsx';
 import {
   Card,
   CardHeader,
+  MetricStrip,
   PageHeader,
   Segmented,
   StatusDot,
   ViewSwitch,
-  VisualKpi,
 } from '../components/ui.jsx';
 import { Loading } from '../useApi.jsx';
 import { DiskTable, PoolCard } from '../components/health.jsx';
@@ -141,73 +141,75 @@ export default function Disks() {
         }
       />
 
-      {/* 4 KPI visuali immediati su Dischi, RAID, Temperatura e Usura SSD */}
-      <div className="mb-5 grid grid-cols-2 gap-4 xl:grid-cols-4">
-        <VisualKpi
-          icon={HardDrive}
-          label="Salute Dischi"
-          value={failed ? `${failed} guasti` : `${totalDisks} sani`}
-          sub={failed ? `Su ${totalDisks} dischi totali` : 'SMART & controller OK'}
-          ring={totalDisks ? disksPct : undefined}
-          ringInvert
-          status={failed ? 'critical' : 'ok'}
-        />
-        <VisualKpi
-          icon={Database}
-          label="Array RAID & ZFS"
-          value={badPools ? `${badPools} degradati` : totalRaids ? `${totalRaids} integri` : 'Nessuno'}
-          sub={`${pools.length} ZFS · ${hwArrays.length} hardware/mdadm`}
-          ring={totalRaids ? raidPct : undefined}
-          ringInvert
-          status={badPools ? 'critical' : 'ok'}
-          onClick={() => setView('map')}
-        />
-        <VisualKpi
-          icon={Thermometer}
-          label="Temp. massima"
-          value={maxTemp !== null ? `${maxTemp}°C` : '—'}
-          sub={
-            tempStatus === 'critical'
-              ? 'Oltre soglia critica!'
-              : tempStatus === 'warning'
-                ? 'Disco caldo da controllare'
-                : 'Temperature nella norma'
-          }
-          status={tempStatus}
-        />
-        <VisualKpi
-          icon={Gauge}
-          label="Vita SSD minima"
-          value={minWear !== null ? `${minWear}%` : '—'}
-          sub={
-            wearStatus === 'critical'
-              ? 'SSD a fine vita!'
-              : wearStatus === 'warning'
-                ? 'Pianifica sostituzione SSD'
-                : minWear !== null
-                  ? 'Usura SSD/NVMe ottima'
-                  : 'Nessun SSD rilevato'
-          }
-          ring={minWear !== null ? minWear : undefined}
-          ringInvert
-          status={wearStatus}
-        />
-      </div>
+      {/* Unica barra telemetrica compatta: i Bay fisici partono subito in primo piano */}
+      <MetricStrip
+        className="mb-4"
+        ariaLabel="Salute dischi e RAID"
+        items={[
+          {
+            icon: HardDrive,
+            label: 'Salute Dischi',
+            value: failed ? `${failed} ${failed === 1 ? 'guasto' : 'guasti'}` : `${totalDisks} sani`,
+            sub: failed ? `Su ${totalDisks} dischi` : 'SMART & controller OK',
+            ring: totalDisks ? disksPct : undefined,
+            ringInvert: true,
+            status: failed ? 'critical' : 'ok',
+          },
+          {
+            icon: Database,
+            label: 'Array RAID & ZFS',
+            value: badPools ? `${badPools} degradati` : totalRaids ? `${totalRaids} integri` : 'Nessuno',
+            sub: `${pools.length} ZFS · ${hwArrays.length} HW`,
+            ring: totalRaids ? raidPct : undefined,
+            ringInvert: true,
+            status: badPools ? 'critical' : 'ok',
+            onClick: () => setView('map'),
+          },
+          {
+            icon: Thermometer,
+            label: 'Temp. massima',
+            value: maxTemp !== null ? `${maxTemp}°C` : '—',
+            sub:
+              tempStatus === 'critical'
+                ? 'Oltre soglia critica!'
+                : tempStatus === 'warning'
+                  ? 'Disco caldo'
+                  : 'Nella norma',
+            status: tempStatus,
+          },
+          {
+            icon: Gauge,
+            label: 'Vita SSD minima',
+            value: minWear !== null ? `${minWear}%` : '—',
+            sub:
+              wearStatus === 'critical'
+                ? 'SSD a fine vita!'
+                : wearStatus === 'warning'
+                  ? 'Pianifica sostituzione'
+                  : minWear !== null
+                    ? 'Usura ottima'
+                    : 'Nessun SSD',
+            ring: minWear !== null ? minWear : undefined,
+            ringInvert: true,
+            status: wearStatus,
+          },
+        ]}
+      />
 
-      {/* Filtro rapido per server con LED di stato */}
+      {/* Filtro rapido per server compatto */}
       {overview.servers.length > 1 && (
-        <div className="mb-5 flex flex-wrap items-center gap-1.5" role="group" aria-label="Filtra per server">
+        <div className="mb-4 flex flex-wrap items-center gap-1.5" role="group" aria-label="Filtra per server">
           <button
             type="button"
             aria-pressed={serverFilter === 'all'}
             onClick={() => setServerFilter('all')}
-            className={`inline-flex items-center gap-2 rounded-xl border px-3 py-1.5 text-xs font-medium transition ${
+            className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition ${
               serverFilter === 'all'
                 ? 'border-[#2563eb] bg-[#2563eb] text-white shadow-[0_6px_16px_-6px_rgb(37_99_235/0.6)]'
-                : 'border-line bg-surface text-muted hover:border-line-strong hover:text-fg'
+                : 'border-line/80 bg-surface/80 text-muted hover:border-line-strong hover:text-fg'
             }`}
           >
-            Tutti i server ({overview.servers.length})
+            Tutti ({overview.servers.length})
           </button>
           {overview.servers.map((s) => {
             const active = serverFilter === s.id;
@@ -217,10 +219,10 @@ export default function Disks() {
                 type="button"
                 aria-pressed={active}
                 onClick={() => setServerFilter(s.id)}
-                className={`inline-flex items-center gap-2 rounded-xl border px-3 py-1.5 text-xs font-medium transition ${
+                className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition ${
                   active
                     ? 'border-[#2563eb] bg-[#2563eb] text-white shadow-[0_6px_16px_-6px_rgb(37_99_235/0.6)]'
-                    : 'border-line bg-surface text-muted hover:border-line-strong hover:text-fg'
+                    : 'border-line/80 bg-surface/80 text-muted hover:border-line-strong hover:text-fg'
                 }`}
               >
                 <StatusDot status={s.status} size="h-1.5 w-1.5" pulse={false} />
@@ -232,11 +234,15 @@ export default function Disks() {
       )}
 
       {view === 'bays' ? (
-        <DriveBayView servers={visualServers} thresholds={t} />
+        <div key="disks-bays" className="pp-enter">
+          <DriveBayView servers={visualServers} thresholds={t} />
+        </div>
       ) : view === 'map' ? (
-        <StorageRaidTopology servers={visualServers} thresholds={t} />
+        <div key="disks-map" className="pp-enter">
+          <StorageRaidTopology servers={visualServers} thresholds={t} />
+        </div>
       ) : (
-        <>
+        <div key="disks-list" className="pp-enter">
           <Card className="mb-6">
             <CardHeader
               icon={Database}
@@ -297,7 +303,7 @@ export default function Disks() {
             />
             <DiskTable disks={shown} thresholds={t} showServer />
           </Card>
-        </>
+        </div>
       )}
     </>
   );

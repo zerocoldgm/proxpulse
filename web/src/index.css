@@ -4,16 +4,16 @@
   --font-sans: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
 
-  /* Tema scuro predefinito ("Deep Obsidian" + Blu elettrico) */
-  --color-bg: #080b11;
-  --color-surface: #0f141e;
-  --color-surface-2: #151c29;
-  --color-surface-3: #1c2638;
-  --color-line: #202b3d;
-  --color-line-strong: #31425d;
-  --color-fg: #edf2f9;
-  --color-muted: #94a3b8;
-  --color-faint: #8494aa;
+  /* Tema scuro predefinito ("Obsidian Studio" + Blu elettrico) */
+  --color-bg: #06090f;
+  --color-surface: #0d121c;
+  --color-surface-2: #131a27;
+  --color-surface-3: #1a2436;
+  --color-line: #1d283b;
+  --color-line-strong: #2e3f5c;
+  --color-fg: #f0f5fc;
+  --color-muted: #a1b2c8;
+  --color-faint: #8a9bb2;
 
   --color-accent: #3b82f6;
   --color-accent-2: #2563eb;
@@ -67,8 +67,9 @@ body,
 body {
   @apply bg-bg text-fg font-sans antialiased;
   background-image:
-    radial-gradient(1100px 560px at 95% -12%, rgb(37 99 235 / 0.11), transparent 60%),
-    radial-gradient(900px 520px at -8% 110%, rgb(14 165 233 / 0.06), transparent 60%);
+    radial-gradient(1200px 620px at 88% -14%, rgb(37 99 235 / 0.14), transparent 58%),
+    radial-gradient(880px 520px at 14% -18%, rgb(14 165 233 / 0.08), transparent 55%),
+    radial-gradient(900px 520px at -8% 112%, rgb(37 99 235 / 0.07), transparent 60%);
   background-attachment: fixed;
 }
 
@@ -171,13 +172,80 @@ body {
   animation: ecg-scroll 2.2s linear infinite;
 }
 
+/* Micro-animazioni fluide commerciali: ingressi pagine, drawer, anelli e LED rack */
+@keyframes pp-enter {
+  from {
+    transform: translateY(7px);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+
+.pp-enter {
+  animation: pp-enter 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes pp-drawer-in {
+  from {
+    transform: translateX(28px);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
+.pp-drawer-in {
+  animation: pp-drawer-in 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes pp-backdrop-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.pp-backdrop-in {
+  animation: pp-backdrop-in 200ms ease-out both;
+}
+
+@keyframes pp-led-breathe {
+  0%,
+  100% {
+    opacity: 1;
+    filter: brightness(1.1);
+  }
+  50% {
+    opacity: 0.45;
+    filter: brightness(0.85);
+  }
+}
+
+.pp-led-live {
+  animation: pp-led-breathe 2.6s ease-in-out infinite;
+}
+
+.pp-ring-stroke {
+  transition: stroke-dashoffset 700ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .pulse-ring::after,
   .topo-edge-stream,
   .topo-edge-stream-fast,
   .topo-edge-stream-crit,
-  .ecg-scroll {
+  .ecg-scroll,
+  .pp-enter,
+  .pp-drawer-in,
+  .pp-backdrop-in,
+  .pp-led-live {
     animation: none;
+  }
+  .pp-ring-stroke {
+    transition: none;
   }
   .pulse-ring::after {
     opacity: 0;
@@ -186,13 +254,23 @@ body {
 
 @utility card {
   /* min-w-0: dentro una griglia la scheda si restringe con lo schermo invece di uscirne */
-  @apply min-w-0 rounded-2xl border border-line bg-surface/90 backdrop-blur-sm shadow-[0_1px_0_0_rgb(255_255_255/0.03)_inset,0_10px_28px_-14px_rgb(0_0_0/0.65)];
+  @apply min-w-0 rounded-2xl border border-line/80 bg-surface/88 backdrop-blur-md shadow-[0_1px_0_0_rgb(255_255_255/0.04)_inset,0_14px_34px_-18px_rgb(0_0_0/0.72)];
+}
+
+@utility card-interactive {
+  @apply card transition-all duration-200 hover:-translate-y-0.5 hover:border-line-strong hover:shadow-[0_1px_0_0_rgb(255_255_255/0.06)_inset,0_18px_38px_-16px_rgb(37_99_235/0.3)];
 }
 
 :root.light .card {
   box-shadow:
     0 1px 2px 0 rgb(15 23 42 / 0.04),
-    0 8px 24px -16px rgb(15 23 42 / 0.08);
+    0 10px 26px -18px rgb(15 23 42 / 0.1);
+}
+
+:root.light .card-interactive:hover {
+  box-shadow:
+    0 1px 3px 0 rgb(15 23 42 / 0.06),
+    0 14px 30px -14px rgb(37 99 235 / 0.16);
 }
 
 @utility input {

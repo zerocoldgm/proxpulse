@@ -7,10 +7,10 @@ import {
   Card,
   CardHeader,
   Empty,
+  MetricStrip,
   PageHeader,
   Panel,
   Segmented,
-  VisualKpi,
   useTitle,
 } from '../components/ui.jsx';
 import { CertRow } from './server/TlsCertCard.jsx';
@@ -65,101 +65,86 @@ export default function Certs() {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <PageHeader
         icon={FileKey2}
         iconTone={critical.length ? 'orange' : 'blue'}
         title="Certificati TLS"
-        subtitle={`Controllo automatico su tutti i nodi Proxmox VE e PBS · avviso a ${warnDays} giorni, critico a ${critDays} giorni`}
+        subtitle={`Controllo automatico su tutti i nodi Proxmox VE e PBS · avviso a ${warnDays}g, critico a ${critDays}g`}
       />
 
-      {/* 4 KPI visuali immediati */}
-      <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
-        <VisualKpi
-          icon={FileKey2}
-          label="Certificati rilevati"
-          value={`${items.length}`}
-          sub={`su ${servers.length} server monitorati`}
-          ring={items.length ? validPct : undefined}
-          ringInvert
-          status={critical.length ? 'critical' : warning.length ? 'warning' : 'ok'}
-        />
-        <VisualKpi
-          icon={ShieldCheck}
-          label="Validi (> 30g)"
-          value={`${valid.length}`}
-          sub="Nessuna azione richiesta"
-          status="ok"
-          onClick={() => setFilter('ok')}
-        />
-        <VisualKpi
-          icon={Clock}
-          label={`In scadenza (≤ ${warnDays}g)`}
-          value={`${warning.length}`}
-          sub={warning.length ? 'Rinnovo consigliato a breve' : 'Nessuno in scadenza'}
-          status={warning.length ? 'warning' : 'ok'}
-          onClick={() => setFilter('expiring')}
-        />
-        <VisualKpi
-          icon={ShieldAlert}
-          label={`Urgenti (≤ ${critDays}g)`}
-          value={`${critical.length}`}
-          sub={critical.length ? 'Da rinnovare subito' : 'Nessun certificato critico'}
-          status={critical.length ? 'critical' : 'ok'}
-          onClick={() => setFilter('expiring')}
-        />
-      </div>
+      {/* Unica striscia telemetrica compatta */}
+      <MetricStrip
+        ariaLabel="Riepilogo certificati TLS"
+        items={[
+          {
+            icon: FileKey2,
+            label: 'Certificati',
+            value: `${items.length}`,
+            sub: `su ${servers.length} server`,
+            ring: items.length ? validPct : undefined,
+            ringInvert: true,
+            status: critical.length ? 'critical' : warning.length ? 'warning' : 'ok',
+            active: filter === 'all',
+            onClick: () => setFilter('all'),
+          },
+          {
+            icon: ShieldCheck,
+            label: 'Validi (> 30g)',
+            value: `${valid.length}`,
+            sub: 'Nessuna azione',
+            status: 'ok',
+            active: filter === 'ok',
+            onClick: () => setFilter('ok'),
+          },
+          {
+            icon: Clock,
+            label: `In scadenza (≤ ${warnDays}g)`,
+            value: `${warning.length}`,
+            sub: warning.length ? 'Rinnovo consigliato' : 'Tutto regolare',
+            status: warning.length ? 'warning' : 'ok',
+            active: filter === 'expiring',
+            onClick: () => setFilter('expiring'),
+          },
+          {
+            icon: ShieldAlert,
+            label: `Urgenti (≤ ${critDays}g)`,
+            value: `${critical.length}`,
+            sub: critical.length ? 'Rinnova subito' : 'Nessun urgente',
+            status: critical.length ? 'critical' : 'ok',
+            onClick: () => setFilter('expiring'),
+          },
+        ]}
+      />
 
-      {/* Semaforo visuale stato flotta TLS + info VPS automatica */}
-      <div className="grid gap-4 lg:grid-cols-2">
-        <div
-          className={`flex items-start gap-3.5 rounded-2xl border px-4 py-3.5 text-xs ${
-            critical.length
-              ? 'border-crit/45 bg-gradient-to-r from-crit/15 via-crit/[0.06] to-surface'
-              : warning.length
-                ? 'border-warn/45 bg-gradient-to-r from-warn/12 via-warn/[0.05] to-surface'
-                : 'border-ok/35 bg-gradient-to-r from-ok/12 via-ok/[0.04] to-surface'
+      {/* Semaforo sintetico 1 riga + nota Caddy VPS */}
+      <div className="card relative flex flex-wrap items-center justify-between gap-3 overflow-hidden px-4 py-2.5 text-xs">
+        <span
+          aria-hidden="true"
+          className={`absolute inset-y-0 left-0 w-1 ${
+            critical.length ? 'bg-crit' : warning.length ? 'bg-warn' : 'bg-ok'
           }`}
-        >
-          <span
-            className={`grid h-9 w-9 shrink-0 place-items-center rounded-xl border ${
-              critical.length
-                ? 'border-crit/45 bg-crit/15 text-crit'
-                : warning.length
-                  ? 'border-warn/45 bg-warn/15 text-warn'
-                  : 'border-ok/35 bg-ok/15 text-ok'
-            }`}
-          >
-            {expiring.length ? <ShieldAlert className="h-5 w-5" /> : <ShieldCheck className="h-5 w-5" />}
-          </span>
-          <div>
-            <div className="text-sm font-bold text-fg">
+        />
+        <div className="flex items-center gap-2.5 pl-2 text-fg">
+          {expiring.length ? (
+            <ShieldAlert className={`h-4 w-4 shrink-0 ${critical.length ? 'text-crit' : 'text-warn'}`} />
+          ) : (
+            <ShieldCheck className="h-4 w-4 shrink-0 text-ok" />
+          )}
+          <span>
+            <strong>
               {critical.length
-                ? `${critical.length} ${critical.length === 1 ? 'certificato urgente' : 'certificati urgenti'} da rinnovare subito`
+                ? `${critical.length} ${critical.length === 1 ? 'certificato urgente' : 'certificati urgenti'} da rinnovare`
                 : warning.length
-                  ? `${warning.length} ${warning.length === 1 ? 'certificato in scadenza' : 'certificati in scadenza'} nei prossimi ${warnDays} giorni`
+                  ? `${warning.length} ${warning.length === 1 ? 'certificato in scadenza' : 'certificati in scadenza'}`
                   : 'Tutti i certificati Proxmox sono al sicuro'}
-            </div>
-            <p className="mt-0.5 text-muted">
-              {expiring.length
-                ? 'La guida 1-2-3 con il comando esatto da copiare è già aperta qui sotto. Zero spegnimenti.'
-                : 'ProxPulse controlla ogni nodo automaticamente e ti avvisa con 30 giorni di anticipo.'}
-            </p>
-          </div>
-        </div>
-
-        <div className="flex items-start gap-3.5 rounded-2xl border border-ok/30 bg-ok/[0.05] px-4 py-3.5 text-xs text-fg">
-          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-ok/30 bg-ok/15 text-ok">
-            <Lock className="h-4 w-4" />
+            </strong>
+            {expiring.length ? ' · guida 1-2-3 pronta qui sotto, zero spegnimenti.' : ''}
           </span>
-          <div>
-            <div className="text-sm font-bold text-fg">Dashboard ProxPulse (VPS): rinnovo automatico</div>
-            <p className="mt-0.5 text-muted">
-              Il certificato HTTPS del pannello si rinnova da solo con Caddy. Qui sotto gestisci solo i
-              certificati dei nodi Proxmox VE e PBS.
-            </p>
-          </div>
         </div>
+        <span className="inline-flex items-center gap-1.5 rounded-full bg-ok/12 px-2.5 py-0.5 text-[11px] font-medium text-ok">
+          <Lock className="h-3 w-3" /> HTTPS Pannello VPS: rinnovo automatico
+        </span>
       </div>
 
       {refreshError && (
