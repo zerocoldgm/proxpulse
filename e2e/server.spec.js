@@ -121,7 +121,7 @@ test('Proxmox Fleet Pack: link rapidi, Passaporto DMI/Bond, inventario VM/CT, Ag
   // PBS Deep-Dive: Deduplica, Verify & Garbage Collection su Backup (Milano)
   await sidebarSites(page)
     .getByRole('group', { name: 'Milano' })
-    .getByRole('link', { name: /^Backup/ })
+    .getByRole('link', { name: /Backup.*PBS/ })
     .click();
   await expect(page.getByText(/Motore PBS · Deduplica/)).toBeVisible();
   await expect(page.getByText('12.6×')).toBeVisible();
