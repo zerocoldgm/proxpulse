@@ -37,7 +37,7 @@ export function ServerTable({ servers, snapOf, onAgent, onEdit, onRemove }) {
         return (
           <div
             key={s.id}
-            className="flex flex-col justify-between gap-3.5 rounded-2xl border border-line bg-surface-2/50 p-4 transition hover:border-line-strong"
+            className="flex min-w-0 flex-col justify-between gap-3.5 rounded-2xl border border-line bg-surface-2/50 p-4 transition hover:border-line-strong"
           >
             <div className="flex items-start justify-between gap-2.5">
               <div className="flex min-w-0 items-start gap-3">
