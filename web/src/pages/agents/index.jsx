@@ -209,7 +209,14 @@ export default function Agents() {
                 </div>
                 <div className="space-y-1.5">
                   <p>
-                    <span className="font-medium text-fg">Verifica versione, configurazione e timer</span>:
+                    <span className="font-medium text-fg">Diagnosi completa sul nodo</span> (permessi,
+                    isolamento, tool RAID e connessione):
+                  </p>
+                  <CodeLine code="proxpulse-agent doctor" />
+                </div>
+                <div className="space-y-1.5">
+                  <p>
+                    <span className="font-medium text-fg">Stato rapido</span> versione, ultimo invio e timer:
                   </p>
                   <CodeLine code="proxpulse-agent status" />
                 </div>

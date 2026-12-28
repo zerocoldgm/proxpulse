@@ -16,6 +16,7 @@
 # Uso:  proxpulse-agent            invia un report (lo fa il timer systemd ogni minuto)
 #       proxpulse-agent test       invia un report fresco (senza cache) e mostra cosa è stato rilevato
 #       proxpulse-agent status     mostra versione, configurazione e stato del timer systemd
+#       proxpulse-agent doctor     esegue una diagnosi completa (permessi, isolamento, tool, rete)
 #       proxpulse-agent update     aggiorna l'agent all'ultima versione, su tutti i nodi del cluster
 #       proxpulse-agent rollback   ripristina la versione precedente salvata prima dell'ultimo aggiornamento
 #       proxpulse-agent version    stampa il numero di versione dell'agent
@@ -23,7 +24,7 @@
 set -uo pipefail
 umask 077   # report, cache e file temporanei leggibili solo da root
 
-AGENT_VERSION=11
+AGENT_VERSION=12
 ROOT="${PROXPULSE_ROOT:-}"   # cartella usata al posto di / : serve solo alle prove automatiche
 BIN="$ROOT/usr/local/bin/proxpulse-agent"
 CONF="$ROOT/etc/proxpulse-agent.conf"
@@ -74,12 +75,15 @@ case "${1:-}" in
     if [ -s "$WORKDIR/last-ok" ]; then
       echo "  Ultimo invio:  $(head -c 32 "$WORKDIR/last-ok" | tr -cd '0-9T:+-')"
     fi
+    if [ -s "$WORKDIR/last-error" ]; then
+      echo "  Errore invio:  $(head -n1 "$WORKDIR/last-error" | cut -c1-120)"
+    fi
     if [ -f "$BIN.prev" ]; then
       prev_v=$(sed -n 's/^AGENT_VERSION=\([0-9]\{1,4\}\)$/\1/p' "$BIN.prev" | head -n1)
       echo "  Rollback:      disponibile (v${prev_v:-?})"
     fi
     if [ -s "$WORKDIR/update-failed" ]; then
-      echo "  Ultimo errore: $(head -c 20 "$WORKDIR/update-failed" | tr -cd 'a-z')"
+      echo "  Errore update: $(head -c 20 "$WORKDIR/update-failed" | tr -cd 'a-z')"
     fi
     if [ -r "$UNIT.service" ]; then
       if grep -q '^OOMScoreAdjust=1000' "$UNIT.service" 2>/dev/null; then
@@ -93,6 +97,54 @@ case "${1:-}" in
       echo "  Timer systemd: $tstate"
     fi
     exit 0 ;;
+  doctor)
+    echo "=== ProxPulse Agent Doctor (v$AGENT_VERSION) ==="
+    if [ -r "$CONF" ]; then
+      perm=$(stat -c '%a' "$CONF" 2>/dev/null || echo "?")
+      echo "✓ Configurazione presente ($CONF, permessi $perm)"
+      # shellcheck disable=SC1090
+      . "$CONF"
+    else
+      echo "✗ Configurazione mancante ($CONF)"
+    fi
+    if command -v pvesh >/dev/null; then
+      echo "✓ Prodotto rilevato: Proxmox VE ($(pveversion 2>/dev/null | head -1 || echo 'PVE'))"
+    elif command -v proxmox-backup-debug >/dev/null; then
+      echo "✓ Prodotto rilevato: Proxmox Backup Server ($(proxmox-backup-manager version 2>/dev/null | head -1 || echo 'PBS'))"
+    else
+      echo "! Proxmox VE/PBS non rilevato (modalità solo RAID)"
+    fi
+    if [ -r "$UNIT.service" ] && grep -q '^OOMScoreAdjust=1000' "$UNIT.service" 2>/dev/null; then
+      echo "✓ Isolamento systemd completo (Nice=19, I/O idle, CPU 10%, RAM 96M, Tasks 32, OOM +1000)"
+    else
+      echo "! Isolamento systemd non aggiornato (esegui 'proxpulse-agent update')"
+    fi
+    if command -v systemctl >/dev/null; then
+      echo "• Timer systemd: $(systemctl is-active proxpulse-agent.timer 2>/dev/null || echo 'non attivo')"
+    fi
+    found_tools=""
+    for tool in curl gzip flock timeout smartctl zpool perl storcli64 storcli perccli64 perccli ssacli hpssacli arcconf; do
+      command -v "$tool" >/dev/null 2>&1 && found_tools="${found_tools:+$found_tools, }$tool"
+    done
+    echo "• Strumenti trovati: ${found_tools:-nessuno}"
+    if perl -MJSON::PP -e 1 2>/dev/null; then
+      echo "✓ Perl JSON::PP disponibile"
+    else
+      echo "• Perl JSON::PP assente (attivo fallback integrato per PBS/SMART)"
+    fi
+    if [ -n "${PROXPULSE_URL:-}" ] && command -v curl >/dev/null; then
+      probe=(curl -fsS --connect-timeout 5 --max-time 10 -o /dev/null -w '%{http_code} %{time_total}s')
+      [ "${PROXPULSE_INSECURE:-0}" = 1 ] && probe+=(-k)
+      res=$("${probe[@]}" "${PROXPULSE_URL%/}/agent/install.sh" 2>&1 || true)
+      if [[ "$res" == 200* ]]; then
+        echo "✓ Server ProxPulse raggiungibile ($PROXPULSE_URL → HTTP $res)"
+      else
+        echo "✗ Server ProxPulse non raggiungibile ($PROXPULSE_URL → $res)"
+      fi
+    fi
+    [ -s "$WORKDIR/last-ok" ] && echo "• Ultimo invio riuscito: $(head -c 32 "$WORKDIR/last-ok" | tr -cd '0-9T:+-')"
+    [ -s "$WORKDIR/last-error" ] && echo "! Ultimo errore invio:   $(head -n1 "$WORKDIR/last-error" | cut -c1-120)"
+    exit 0 ;;
   uninstall)
     systemctl disable --now proxpulse-agent.timer 2>/dev/null
     rm -f "$UNIT.service" "$UNIT.timer" "$BIN.prev"
@@ -103,7 +155,7 @@ case "${1:-}" in
   update) UPDATE=1 ;;
   test|-v) VERBOSE=1 ;;
   "") ;;
-  *) echo "Uso: proxpulse-agent [test|status|update|rollback|version|uninstall]" >&2; exit 2 ;;
+  *) echo "Uso: proxpulse-agent [test|status|doctor|update|rollback|version|uninstall]" >&2; exit 2 ;;
 esac
 
 [ -r "$CONF" ] || { echo "Configurazione $CONF mancante: reinstalla l'agent dal pannello ProxPulse." >&2; exit 1; }
@@ -162,7 +214,8 @@ trap cleanup EXIT
 
 TIMEOUT_KILL=(-k 5)
 if command -v timeout >/dev/null; then
-  timeout --help 2>&1 | grep -q -- '-k' || TIMEOUT_KILL=()
+  TIMEOUT_HELP=$(timeout --help 2>&1 || true)
+  [[ "$TIMEOUT_HELP" == *"-k"* ]] || TIMEOUT_KILL=()
   tcmd() { local secs=$1; shift; timeout ${TIMEOUT_KILL[@]+"${TIMEOUT_KILL[@]}"} "$secs" "$@"; }
 else
   tcmd() { shift; "$@"; }
@@ -186,21 +239,31 @@ find_tool() {
 cache_file() { printf '%s/cache-%s' "$WORKDIR" "$(printf '%s' "$1" | tr -c 'A-Za-z0-9._-' '_')"; }
 
 # Sezione riletta al massimo ogni MAXAGE secondi (sempre riletta con "test" o se manca la cache).
-# Un comando che termina con errore o stato non-zero viene comunque inviato subito ma non salvato in cache.
+# Se un comando lento fallisce (es. NAS backup spento o controller in errore), la cache di backoff
+# evita di martellare Proxmox ogni minuto: riprova dopo 5 minuti invece che ogni 60 secondi.
+FAIL_BACKOFF_SEC="${PROXPULSE_FAIL_BACKOFF:-300}"
 cached() {
-  local name=$1 maxage=$2 file age tmp
+  local name=$1 maxage=$2 file failfile age fail_age tmp now_s
   shift 2
   file=$(cache_file "$name")
-  age=$(( $(date +%s) - $(stat -c %Y "$file" 2>/dev/null || echo 0) ))
+  failfile="$file.fail"
+  now_s=$(date +%s)
+  age=$(( now_s - $(stat -c %Y "$file" 2>/dev/null || echo 0) ))
+  fail_age=$(( now_s - $(stat -c %Y "$failfile" 2>/dev/null || echo 0) ))
   section "$name"
   if [ -s "$file" ] && [ "$age" -lt "$maxage" ] && [ "$VERBOSE" = 0 ]; then
     cat "$file" >> "$OUT"
+  elif [ -f "$failfile" ] && [ "$fail_age" -lt "$FAIL_BACKOFF_SEC" ] && [ "$VERBOSE" = 0 ]; then
+    cat "$failfile" >> "$OUT"
   else
     tmp="$file.tmp.$$"
     if "$@" > "$tmp" 2>&1; then
+      rm -f "$failfile"
       mv "$tmp" "$file" && cat "$file" >> "$OUT"
     else
-      cat "$tmp" >> "$OUT"; rm -f "$tmp"
+      cat "$tmp" >> "$OUT"
+      if [ "$VERBOSE" = 0 ]; then mv "$tmp" "$failfile" 2>/dev/null || rm -f "$tmp"
+      else rm -f "$tmp"; fi
     fi
   fi
   echo >> "$OUT"
@@ -267,6 +330,7 @@ latest_backups() {
 
 # Temperature e contatori SMART pre-guasto sui dischi reali (saltando i dischi virtuali di RAID hardware
 # e senza mai svegliare dischi in standby grazie a "-n standby"). Sempre eseguito in cache lenta.
+# Funziona anche su Proxmox VE 6 (smartmontools 6.x senza -j) e su PBS minimal senza perl JSON::PP.
 collect_disk_smart() {
   local disks_cache=$1 dev devs
   command -v smartctl >/dev/null || { echo '[]'; return 0; }
@@ -283,7 +347,10 @@ collect_disk_smart() {
       print "$p\n";
       last if ++$n >= 32;
     }
-  ' < "$disks_cache" 2>/dev/null)
+  ' < "$disks_cache" 2>/dev/null || true)
+  if [ -z "$devs" ] && ! perl -MJSON::PP -e 1 2>/dev/null; then
+    devs=$(grep -oE '/dev/(sd[a-z]+|nvme[0-9]+n[0-9]+)' "$disks_cache" 2>/dev/null | sort -u | head -n 32 || true)
+  fi
   [ -n "$devs" ] || { echo '[]'; return 0; }
   local lines="" item
   while IFS= read -r dev; do
@@ -315,30 +382,36 @@ collect_disk_smart() {
         $r{reallocated} = $d->{scsi_grown_defect_list} + 0;
       }
       print encode_json(\%r), "\n" if keys(%r) > 1;
-    ' 2>/dev/null)
-    # Fallback testuale per Proxmox VE 6 / Debian 10 (smartmontools 6.x senza opzione -j)
+    ' 2>/dev/null || true)
+    # Fallback testuale puro perl-base (zero moduli esterni): copre PVE 6 / smartmontools 6.x e PBS minimal
     if [ -z "$item" ]; then
-      item=$(tcmd 10 smartctl -n standby -A "$dev" 2>/dev/null | DEV="$dev" perl -MJSON::PP -0ne '
-        my %r = (dev => $ENV{DEV});
+      item=$(tcmd 10 smartctl -n standby -A "$dev" 2>/dev/null | DEV="$dev" perl -0ne '
+        my ($temp, $real, $pend, $unc, $media);
         for my $line (split /\n/) {
           if ($line =~ /^\s*(5|190|194|197|198)\s+\S+\s+\S+\s+\d+\s+\d+\s+\d+\s+\S+\s+\S+\s+\S+\s+(\d+)/) {
             my ($id, $v) = ($1 + 0, $2 + 0);
-            $r{reallocated} = $v if $id == 5;
-            $r{temp} = $v if ($id == 194 || $id == 190) && !defined $r{temp};
-            $r{pending} = $v if $id == 197;
-            $r{uncorrectable} = $v if $id == 198;
+            $real = $v if $id == 5;
+            $temp = $v if ($id == 194 || $id == 190) && !defined $temp;
+            $pend = $v if $id == 197;
+            $unc  = $v if $id == 198;
           } elsif ($line =~ /^Temperature:\s+(\d+)\s+Celsius/i) {
-            $r{temp} = $1 + 0 unless defined $r{temp};
+            $temp = $1 + 0 unless defined $temp;
           } elsif ($line =~ /^Current Drive Temperature:\s+(\d+)\s+C/i) {
-            $r{temp} = $1 + 0 unless defined $r{temp};
+            $temp = $1 + 0 unless defined $temp;
           } elsif ($line =~ /^Media and Data Integrity Errors:\s+(\d+)/i) {
-            $r{mediaErrors} = $1 + 0;
+            $media = $1 + 0;
           } elsif ($line =~ /^Elements in grown defect list:\s+(\d+)/i) {
-            $r{reallocated} = $1 + 0;
+            $real = $1 + 0;
           }
         }
-        print encode_json(\%r), "\n" if keys(%r) > 1;
-      ' 2>/dev/null)
+        my @parts = ("\"dev\":\"$ENV{DEV}\"");
+        push @parts, "\"temp\":$temp" if defined $temp;
+        push @parts, "\"reallocated\":$real" if defined $real;
+        push @parts, "\"pending\":$pend" if defined $pend;
+        push @parts, "\"uncorrectable\":$unc" if defined $unc;
+        push @parts, "\"mediaErrors\":$media" if defined $media;
+        print "{", join(",", @parts), "}\n" if @parts > 1;
+      ' 2>/dev/null || true)
     fi
     [ -n "$item" ] && lines="${lines}${lines:+,}${item}"
   done <<< "$devs"
@@ -382,9 +455,16 @@ elif [ "$PRODUCT" = pbs ]; then
   for pool in $(zpools); do api "/nodes/localhost/disks/zfs/$pool"; done
   api_cached /nodes/localhost/disks/list "$SLOW_CACHE_SEC"
   cached disk_smart "$SLOW_CACHE_SEC" collect_disk_smart "$(cache_file "api /nodes/localhost/disks/list")"
-  PBS_STORES=$(json_names store 1 < "$STORAGE_TMP")
+  PBS_STORES=$(json_names store 1 < "$STORAGE_TMP" || true)
   if [ -z "$PBS_STORES" ]; then
-    PBS_STORES=$(tcmd "$CMD_TIMEOUT" proxmox-backup-debug api get /admin/datastore --output-format json 2>/dev/null | json_names store 1)
+    PBS_STORES=$(grep -oE '"store"[[:space:]]*:[[:space:]]*"[^"]+"' "$STORAGE_TMP" 2>/dev/null | sed 's/.*"store"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/' | sort -u || true)
+  fi
+  if [ -z "$PBS_STORES" ]; then
+    PBS_ADMIN_DS=$(tcmd "$CMD_TIMEOUT" proxmox-backup-debug api get /admin/datastore --output-format json 2>/dev/null || true)
+    PBS_STORES=$(printf '%s' "$PBS_ADMIN_DS" | json_names store 1 || true)
+    if [ -z "$PBS_STORES" ] && [ -n "$PBS_ADMIN_DS" ]; then
+      PBS_STORES=$(printf '%s' "$PBS_ADMIN_DS" | grep -oE '"store"[[:space:]]*:[[:space:]]*"[^"]+"' 2>/dev/null | sed 's/.*"store"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/' | sort -u || true)
+    fi
   fi
   while IFS= read -r store; do
     [ -n "$store" ] || continue
@@ -596,6 +676,7 @@ OFFERED=$UPDATE_TO
 case "$CODE" in
   200)
     date -Iseconds > "$WORKDIR/last-ok" 2>/dev/null || date '+%Y-%m-%dT%H:%M:%S' > "$WORKDIR/last-ok" 2>/dev/null || true
+    rm -f "$WORKDIR/last-error"
     log "$BODY"
     [ -n "$ASSIGNED_TOKEN" ] && save_enrolled_token "$ASSIGNED_TOKEN"
     if [ -n "${PROXPULSE_UPDATE_KEY:-}" ]; then log "• Aggiornamento dal pannello: attivo, solo versioni firmate con la chiave di questo nodo"
@@ -604,5 +685,16 @@ case "$CODE" in
     [ -n "$OFFERED" ] && self_update "$OFFERED"
     exit 0 ;;
   429) log "Report ignorato: troppo ravvicinato al precedente."; exit 0 ;;
-  *) echo "✗ Invio a $PROXPULSE_URL fallito (HTTP ${CODE:-?}): $BODY" >&2; exit 1 ;;
+  *)
+    ERR_MSG="HTTP ${CODE:-?}: $(printf '%s' "$BODY" | head -n1 | cut -c1-180)"
+    PREV_ERR=$(cat "$WORKDIR/last-error" 2>/dev/null || true)
+    printf '%s\n' "$ERR_MSG" > "$WORKDIR/last-error" 2>/dev/null || true
+    if [ "$VERBOSE" = 1 ]; then
+      echo "✗ Invio a $PROXPULSE_URL fallito ($ERR_MSG)" >&2
+      exit 1
+    fi
+    # In esecuzione automatica (timer systemd): registra l'errore una sola volta senza sporcare
+    # journald ogni minuto e senza segnare il servizio come FAILED su un semplice calo di rete.
+    [ "$ERR_MSG" != "$PREV_ERR" ] && echo "✗ Invio a $PROXPULSE_URL fallito ($ERR_MSG)" >&2
+    exit 0 ;;
 esac

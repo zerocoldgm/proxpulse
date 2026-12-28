@@ -573,3 +573,45 @@ test('"proxpulse-agent update" rifiuta un install.sh corrotto senza toccare l’
     listener.close();
   }
 });
+
+test('agent v12: doctor, backoff cache su comando fallito e zero rumore systemd su rete assente', async () => {
+  const own = standalone('nodo-v12');
+  const failCountFile = `${base}/storcli-fail-count`;
+  fs.writeFileSync(
+    `${base}/bin/storcli64`,
+    `#!/usr/bin/env bash\necho x >> "${failCountFile}"\necho "controller busy" >&2\nexit 1\n`,
+    { mode: 0o755 },
+  );
+  try {
+    let run = await onNode('nodo-v12', `${scripts}/install.sh`, ['--url', url, '--token', own.token]);
+    assert.equal(run.code, 0, run.output);
+
+    // doctor mostra isolamento, prodotto, strumenti e raggiungibilità ProxPulse
+    run = await onNode('nodo-v12', agentOf('nodo-v12'), ['doctor']);
+    assert.equal(run.code, 0, run.output);
+    assert.match(run.output, new RegExp(`ProxPulse Agent Doctor \\(v${AGENT_VERSION}\\)`));
+    assert.match(run.output, /Isolamento systemd completo/);
+    assert.match(run.output, /Server ProxPulse raggiungibile/);
+
+    // backoff sugli errori lenti: due giri automatici consecutivi chiamano storcli che fallisce una sola volta
+    fs.rmSync(failCountFile, { force: true });
+    run = await onNode('nodo-v12', agentOf('nodo-v12'), []);
+    assert.equal(run.code, 0, run.output);
+    const count1 = fs.readFileSync(failCountFile, 'utf8').trim().split('\n').length;
+    run = await onNode('nodo-v12', agentOf('nodo-v12'), []);
+    assert.equal(run.code, 0, run.output);
+    const count2 = fs.readFileSync(failCountFile, 'utf8').trim().split('\n').length;
+    assert.equal(count2, count1, 'un comando fallito non martella il server ogni minuto');
+
+    // rete momentaneamente assente: il timer automatico non fallisce systemd e salva last-error, "test" invece fallisce
+    pointTo('nodo-v12', 'http://127.0.0.1:1');
+    run = await onNode('nodo-v12', agentOf('nodo-v12'), []);
+    assert.equal(run.code, 0, 'in background non sporca systemctl --failed');
+    assert.ok(fs.existsSync(`${base}/nodo-v12/var/lib/proxpulse-agent/last-error`));
+    run = await onNode('nodo-v12', agentOf('nodo-v12'), ['test']);
+    assert.equal(run.code, 1, 'in modalità test segnala subito errore');
+  } finally {
+    fs.rmSync(`${base}/bin/storcli64`, { force: true });
+    fs.rmSync(failCountFile, { force: true });
+  }
+});

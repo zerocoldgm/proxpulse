@@ -150,7 +150,7 @@ exit $sent'
 install_on_cluster() {
   local name ip online updated="" failed=""
   while read -r name ip online <&3; do
-    [[ "$name" =~ ^[A-Za-z0-9-]+$ && "$ip" =~ ^[0-9A-Fa-f:.]+$ ]] || continue
+    [[ "$name" =~ ^[A-Za-z0-9._-]+$ && "$ip" =~ ^[0-9A-Fa-f:.]+$ ]] || continue
     if [ "$online" != 1 ]; then
       failed="${failed:+$failed, }$name (spento o non raggiungibile)"
       continue
@@ -266,7 +266,7 @@ main() {
   else
     echo "  Aggiornamento dal pannello: non attivo, si aggiorna solo da questo nodo."
   fi
-  echo "  Comandi utili:  proxpulse-agent status | test | update | rollback | uninstall"
+  echo "  Comandi utili:  proxpulse-agent status | doctor | test | update | rollback | uninstall"
 
   if [ "$ALL_NODES" = 1 ]; then install_on_cluster; fi
 }
