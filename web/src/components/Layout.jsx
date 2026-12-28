@@ -235,16 +235,26 @@ export default function Layout({ onLogout, demo }) {
             <nav aria-label="Sedi" className="space-y-3 pb-3">
               {sites.map((g) => (
                 <div key={g.name} role="group" aria-label={g.name}>
-                  <div className="flex items-center gap-2 px-3 py-1 text-xs font-medium text-fg/85">
+                  <NavLink
+                    to={`/sites/${encodeURIComponent(g.name)}`}
+                    className={({ isActive }) =>
+                      `flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                        isActive
+                          ? 'bg-accent/15 text-accent-text'
+                          : 'text-fg/90 hover:bg-surface-2 hover:text-fg'
+                      }`
+                    }
+                  >
                     <StatusDot
                       status={g.status}
                       size="h-2 w-2"
                       pulse={false}
                       label={STATUS_LABEL[g.status]}
                     />
-                    <span className="truncate">{g.name}</span>
-                  </div>
-                  <div className="ml-[17px] space-y-0.5 border-l border-line pl-2">
+                    <span className="flex-1 truncate">{g.name}</span>
+                    <span className="font-mono text-[10px] font-normal text-faint">{g.servers.length}</span>
+                  </NavLink>
+                  <div className="ml-[17px] mt-0.5 space-y-0.5 border-l border-line pl-2">
                     {g.servers.map((s) => (
                       <NavLink
                         key={s.id}

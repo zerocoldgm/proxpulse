@@ -138,7 +138,7 @@ test('server offline collegato con agent: consigli adatti e "Modifica" apre il s
 }) => {
   await page.goto('/');
   await sidebarSites(page)
-    .getByRole('link', { name: /Offline/ })
+    .getByRole('link', { name: /Offline.*PVE/ })
     .first()
     .click();
   await expect(page.getByRole('heading', { level: 2, name: 'Nessun dato dalla sede' })).toBeVisible();
@@ -200,4 +200,11 @@ test('accessibilità delle viste Mappa, Bay dischi e tema chiaro', async ({ page
   await page.goto('/');
   await expect(page.getByRole('heading', { level: 1, name: 'Panoramica' })).toBeVisible();
   expect(await a11yProblems(page), 'panoramica light').toEqual([]);
+
+  await page.goto('/sites/Milano');
+  await expect(page.getByRole('heading', { level: 1, name: 'Milano' })).toBeVisible();
+  expect(await a11yProblems(page), 'sede Milano light').toEqual([]);
+  await page.getByRole('button', { name: 'Attiva tema scuro' }).click();
+  await expect(page.locator('html')).toHaveClass(/\bdark\b/);
+  expect(await a11yProblems(page), 'sede Milano dark').toEqual([]);
 });

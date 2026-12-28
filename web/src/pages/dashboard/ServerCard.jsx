@@ -38,7 +38,8 @@ function diskLedsOf(s, thresholds) {
   return leds.sort((a, b) => (rank[a.status] ?? 2) - (rank[b.status] ?? 2));
 }
 
-export function ServerCard({ s, thresholds }) {
+/** @param {{ s: any, thresholds: any, headingLevel?: 'h3' | 'h4' }} props */
+export function ServerCard({ s, thresholds, headingLevel = 'h4' }) {
   const st = s.status;
   const onlineNodes = s.nodes.filter((n) => n.online).length;
   const leds = diskLedsOf(s, thresholds);
@@ -85,9 +86,15 @@ export function ServerCard({ s, thresholds }) {
           {s.type === 'pbs' ? <Database className="h-5 w-5" /> : <Server className="h-5 w-5" />}
         </span>
         <div className="min-w-0 flex-1">
-          <h4 className="truncate font-semibold" title={s.name}>
-            {s.name}
-          </h4>
+          {headingLevel === 'h3' ? (
+            <h3 className="truncate font-semibold" title={s.name}>
+              {s.name}
+            </h3>
+          ) : (
+            <h4 className="truncate font-semibold" title={s.name}>
+              {s.name}
+            </h4>
+          )}
           <div className="mt-1 flex items-center gap-2">
             <TypeBadge type={s.type} />
             <span className="truncate font-mono text-[11px] text-muted">

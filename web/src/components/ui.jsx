@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useId } from 'react';
 import { Link } from 'react-router-dom';
-import { Wrench } from 'lucide-react';
+import { ArrowUpRight, Wrench } from 'lucide-react';
 import { STATUS_LABEL, until } from '../format.js';
 
 /** @typedef {import('react').ReactNode} Node */
@@ -227,6 +227,98 @@ export function Stat({ icon: Icon, label, value, sub, status, to }) {
   ) : (
     <div className={className}>{body}</div>
   );
+}
+
+/**
+ * Riquadro KPI visuale con anello di salute circolare (RingGauge) o evidenziazione critica.
+ * @param {{
+ *   icon: Icon,
+ *   label: string,
+ *   value: Node,
+ *   sub?: Node,
+ *   ring?: number,
+ *   ringInvert?: boolean,
+ *   status?: string,
+ *   to?: string,
+ *   onClick?: () => void,
+ * }} props
+ */
+export function VisualKpi({
+  icon: Icon,
+  label,
+  value,
+  sub,
+  ring,
+  ringInvert = false,
+  status = 'ok',
+  to,
+  onClick,
+}) {
+  const t = tone(status);
+  const bad = status === 'critical' || status === 'offline';
+  const warn = status === 'warning';
+  const interactive = Boolean(to || onClick);
+  const content = (
+    <>
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted">
+            <Icon className={`h-3.5 w-3.5 shrink-0 ${t.text}`} />
+            <span className="truncate">{label}</span>
+          </div>
+          <div
+            className={`mt-2 text-2xl font-semibold tracking-tight tabular-nums ${bad ? 'text-crit' : ''}`}
+          >
+            {value}
+          </div>
+        </div>
+        {typeof ring === 'number' && (
+          <RingGauge
+            value={ring}
+            size={44}
+            stroke={3.5}
+            invert={ringInvert}
+            warn={ringInvert ? 99 : 85}
+            crit={ringInvert ? 80 : 95}
+          />
+        )}
+      </div>
+      {sub && (
+        <div className="mt-2 flex items-center justify-between gap-2 text-xs text-muted">
+          <span className="truncate">{sub}</span>
+          {interactive && (
+            <ArrowUpRight className="h-3.5 w-3.5 shrink-0 text-faint transition group-hover:text-accent-text" />
+          )}
+        </div>
+      )}
+    </>
+  );
+
+  const cls = `card group flex w-full flex-col justify-between p-4 text-left transition ${
+    bad
+      ? 'border-crit/40 bg-gradient-to-br from-crit/12 via-surface to-surface hover:border-crit/70'
+      : warn
+        ? 'border-warn/35 hover:border-warn/60'
+        : interactive
+          ? 'hover:border-line-strong'
+          : ''
+  }`;
+
+  if (to) {
+    return (
+      <Link to={to} className={cls}>
+        {content}
+      </Link>
+    );
+  }
+  if (onClick) {
+    return (
+      <button type="button" onClick={onClick} className={cls}>
+        {content}
+      </button>
+    );
+  }
+  return <div className={cls}>{content}</div>;
 }
 
 /** @param {{ icon?: Icon, title: string, children?: Node }} props */

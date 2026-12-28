@@ -1,0 +1,261 @@
+import { useMemo, useState } from 'react';
+import { Link, useParams } from 'react-router-dom';
+import {
+  ArrowLeft,
+  Cpu,
+  Database,
+  HardDrive,
+  LayoutGrid,
+  MapPin,
+  Network,
+  Plus,
+  Server,
+  Terminal,
+} from 'lucide-react';
+import { useData } from '../data.jsx';
+import { Loading } from '../useApi.jsx';
+import { Empty, Panel, StatusBadge, ViewSwitch, VisualKpi, useTitle } from '../components/ui.jsx';
+import { InfraTopology } from '../components/InfraTopology.jsx';
+import { DriveBayView } from '../components/DriveBayView.jsx';
+import { StorageRaidTopology } from '../components/StorageRaidTopology.jsx';
+import QuickAddModal from '../components/QuickAddModal.jsx';
+import { ServerCard, plural } from './dashboard/ServerCard.jsx';
+import { groupBySite } from '../sites.js';
+import { diskStatus, hwDriveStatus, poolStatus } from '../../../shared/health.js';
+
+/**
+ * Cockpit visuale dedicato a una singola Sede (/sites/:site):
+ * mappa della sede, bay dischi frontali, topologia RAID e schede server con LED live.
+ */
+export default function SiteDetail() {
+  const { site: rawSite } = useParams();
+  const siteName = decodeURIComponent(rawSite || '');
+  const { overview, error } = useData();
+  const [view, setView] = useState('map');
+  const [addMode, setAddMode] = useState(/** @type {'site' | 'server' | null} */ (null));
+
+  useTitle(siteName ? `Sede ${siteName}` : 'Sede');
+
+  const group = useMemo(() => {
+    if (!overview) return null;
+    const groups = groupBySite(overview.servers);
+    return groups.find((g) => g.name.toLowerCase() === siteName.toLowerCase()) || null;
+  }, [overview, siteName]);
+
+  if (!overview) return <Loading error={error} />;
+
+  if (!group) {
+    return (
+      <Panel className="mx-auto mt-10 max-w-lg p-6 text-center">
+        <Empty icon={MapPin} title={`Sede “${siteName}” non trovata`}>
+          La sede non esiste o non ha ancora server collegati.
+          <div className="mt-5 flex justify-center gap-2">
+            <Link to="/" className="btn-ghost">
+              <ArrowLeft className="h-4 w-4" /> Torna alla panoramica
+            </Link>
+            <button type="button" className="btn-primary" onClick={() => setAddMode('site')}>
+              <MapPin className="h-4 w-4" /> Collega sede
+            </button>
+          </div>
+        </Empty>
+        {addMode && (
+          <QuickAddModal initialMode={addMode} initialSite={siteName} onClose={() => setAddMode(null)} />
+        )}
+      </Panel>
+    );
+  }
+
+  const servers = group.servers;
+  const thresholds = overview.thresholds;
+
+  const onlineServers = servers.filter((s) => s.reachable).length;
+  const offlineServers = servers.filter((s) => s.status === 'offline').length;
+  const allNodes = servers.flatMap((s) => s.nodes || []);
+  const onlineNodes = allNodes.filter((n) => n.online).length;
+
+  const allDisks = servers.flatMap((s) => s.disks || []);
+  const allHwDrives = servers.flatMap((s) => (s.hwraid || []).flatMap((h) => h.drives || []));
+  const hwSerials = new Set(allHwDrives.map((d) => d.serial).filter(Boolean));
+  const uniqueDisks = allDisks.filter((d) => !d.serial || !hwSerials.has(d.serial));
+  const totalDisks = uniqueDisks.length + allHwDrives.length;
+  const failedDisks =
+    uniqueDisks.filter((d) => diskStatus(d, thresholds) === 'critical').length +
+    allHwDrives.filter((d) => hwDriveStatus(d, thresholds) === 'critical').length;
+  const warnDisks =
+    uniqueDisks.filter((d) => diskStatus(d, thresholds) === 'warning').length +
+    allHwDrives.filter((d) => hwDriveStatus(d, thresholds) === 'warning').length;
+
+  const allPools = servers.flatMap((s) => s.pools || []);
+  const allHwArrays = servers.flatMap((s) => (s.hwraid || []).flatMap((h) => h.arrays || []));
+  const totalRaid = allPools.length + allHwArrays.length;
+  const badRaid =
+    allPools.filter((p) => poolStatus(p) !== 'ok').length +
+    allHwArrays.filter((a) => a.health !== 'ok').length;
+
+  const scopedOverview = {
+    ...overview,
+    servers,
+    summary: {
+      ...overview.summary,
+      servers: {
+        ...overview.summary.servers,
+        total: servers.length,
+        online: onlineServers,
+        offline: offlineServers,
+      },
+      disks: {
+        ...overview.summary.disks,
+        total: totalDisks,
+        failed: failedDisks,
+      },
+    },
+  };
+
+  return (
+    <>
+      {/* Intestazione sede */}
+      <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
+        <div className="flex items-start gap-3.5">
+          <span
+            className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-gradient-to-br from-[#3b82f6] to-[#1d4ed8] text-white shadow-[0_8px_20px_-6px_rgb(37_99_235/0.6)]"
+            aria-hidden="true"
+          >
+            <MapPin className="h-6 w-6" />
+          </span>
+          <div>
+            <Link
+              to="/"
+              className="mb-1 inline-flex items-center gap-1 text-xs font-medium text-muted hover:text-accent-text"
+            >
+              <ArrowLeft className="h-3 w-3" /> Panoramica
+            </Link>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <h1 className="text-xl font-semibold tracking-tight">{group.name}</h1>
+              <StatusBadge status={group.status} />
+            </div>
+            <p className="mt-0.5 text-sm text-muted">
+              {servers.length} server · {allNodes.length} nodi · {totalDisks} dischi fisici
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {!group.unassigned && (
+            <button type="button" className="btn-primary py-1.5 text-xs" onClick={() => setAddMode('site')}>
+              <Terminal className="h-3.5 w-3.5" /> Comando sede
+            </button>
+          )}
+          <button type="button" className="btn-ghost py-1.5 text-xs" onClick={() => setAddMode('server')}>
+            <Plus className="h-3.5 w-3.5" /> Server
+          </button>
+        </div>
+      </div>
+
+      {/* 4 indicatori visuali della sede con anelli circolari */}
+      <div className="mb-6 grid grid-cols-2 gap-4 xl:grid-cols-4">
+        <VisualKpi
+          icon={Server}
+          label="Server online"
+          value={`${onlineServers}/${servers.length}`}
+          sub={offlineServers ? `${offlineServers} offline` : 'Tutti raggiungibili'}
+          ring={servers.length ? Math.round((onlineServers / servers.length) * 100) : 100}
+          ringInvert
+          status={offlineServers ? 'critical' : 'ok'}
+        />
+        <VisualKpi
+          icon={Cpu}
+          label="Nodi attivi"
+          value={`${onlineNodes}/${allNodes.length}`}
+          sub={
+            allNodes.length - onlineNodes
+              ? plural(allNodes.length - onlineNodes, 'nodo offline', 'nodi offline')
+              : 'Tutti operativi'
+          }
+          ring={allNodes.length ? Math.round((onlineNodes / allNodes.length) * 100) : 100}
+          ringInvert
+          status={onlineNodes < allNodes.length ? 'critical' : 'ok'}
+        />
+        <VisualKpi
+          icon={HardDrive}
+          label="Dischi fisici"
+          value={failedDisks ? plural(failedDisks, 'guasto', 'guasti') : `${totalDisks} OK`}
+          sub={
+            failedDisks
+              ? `su ${totalDisks} · apri Bay dischi`
+              : warnDisks
+                ? plural(warnDisks, 'con avviso', 'con avvisi')
+                : 'Tutti sani · clicca per Bay dischi'
+          }
+          ring={totalDisks ? Math.round(((totalDisks - failedDisks) / totalDisks) * 100) : 100}
+          ringInvert
+          status={failedDisks ? 'critical' : warnDisks ? 'warning' : 'ok'}
+          onClick={() => setView('bays')}
+        />
+        <VisualKpi
+          icon={Database}
+          label="Array RAID"
+          value={badRaid ? `${badRaid} problemi` : totalRaid ? `${totalRaid}/${totalRaid} OK` : 'Nessuno'}
+          sub={
+            totalRaid
+              ? `${allPools.length} ZFS · ${allHwArrays.length} hardware · clicca per Mappa`
+              : 'Nessun RAID rilevato'
+          }
+          ring={totalRaid ? Math.round(((totalRaid - badRaid) / totalRaid) * 100) : undefined}
+          ringInvert
+          status={badRaid ? 'critical' : 'ok'}
+          onClick={() => setView('raid')}
+        />
+      </div>
+
+      {/* Selettore vista visuale della sede */}
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+        <ViewSwitch
+          label="Vista della sede"
+          value={view}
+          onChange={setView}
+          options={[
+            { id: 'map', label: 'Mappa sede', icon: Network },
+            { id: 'bays', label: 'Bay dischi', icon: LayoutGrid },
+            { id: 'raid', label: 'Mappa RAID', icon: Database },
+          ]}
+        />
+      </div>
+
+      {view === 'bays' ? (
+        <DriveBayView servers={servers} thresholds={thresholds} />
+      ) : view === 'raid' ? (
+        <StorageRaidTopology
+          servers={servers}
+          thresholds={thresholds}
+          title={`${group.name} · Topologia Storage, RAID e Dischi`}
+        />
+      ) : (
+        <div className="space-y-8">
+          <InfraTopology overview={scopedOverview} />
+
+          <section aria-labelledby="site-servers-heading">
+            <div className="mb-3 flex items-center justify-between">
+              <h2 id="site-servers-heading" className="text-base font-semibold">
+                Server nella sede {group.name}
+              </h2>
+              <span className="text-xs text-muted">Clicca un server per la vista dettagliata</span>
+            </div>
+            <div className="grid gap-4 md:grid-cols-2 2xl:grid-cols-3">
+              {servers.map((s) => (
+                <ServerCard key={s.id} s={s} thresholds={thresholds} headingLevel="h3" />
+              ))}
+            </div>
+          </section>
+        </div>
+      )}
+
+      {addMode && (
+        <QuickAddModal
+          initialMode={addMode}
+          initialSite={group.unassigned ? '' : group.name}
+          onClose={() => setAddMode(null)}
+        />
+      )}
+    </>
+  );
+}

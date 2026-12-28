@@ -10,25 +10,14 @@ import {
   CircuitBoard,
   Wrench,
   MapPin,
-  List,
-  LayoutGrid,
 } from 'lucide-react';
 import AgentModal from '../../components/AgentModal.jsx';
 import { BackupsCard } from '../../components/backups.jsx';
 import { TrendsCard } from '../../components/trends.jsx';
-import { StorageRaidTopology } from '../../components/StorageRaidTopology.jsx';
-import { DriveBayView } from '../../components/DriveBayView.jsx';
 import { api, errorText } from '../../api.js';
 import { useData } from '../../data.jsx';
 import { Loading, useApi } from '../../useApi.jsx';
-import {
-  Panel,
-  StatusBadge,
-  TypeBadge,
-  MaintenanceBadge,
-  ViewSwitch,
-  useTitle,
-} from '../../components/ui.jsx';
+import { Panel, StatusBadge, TypeBadge, MaintenanceBadge, useTitle } from '../../components/ui.jsx';
 import { ago, until } from '../../format.js';
 import { MaintenanceButton } from './MaintenanceButton.jsx';
 import { HwCard } from './HwCard.jsx';
@@ -37,12 +26,10 @@ import { Details } from './Details.jsx';
 export default function ServerDetail() {
   const { id } = useParams();
   const { overview, refresh: refreshAll } = useData();
-  // si aggiorna insieme alla panoramica; cambiando server non si mostra il vecchio
   const { data, error, reload: load } = useApi(`/servers/${id}`, { refreshOn: overview });
   const [busy, setBusy] = useState(false);
   const [refreshError, setRefreshError] = useState('');
   const [agentOpen, setAgentOpen] = useState(false);
-  const [view, setView] = useState('list');
   useTitle(data?.server.name);
 
   const forceRefresh = async () => {
@@ -89,9 +76,12 @@ export default function ServerDetail() {
           </span>
           <div>
             {server.site && (
-              <p className="mb-0.5 flex items-center gap-1 text-xs text-muted">
+              <Link
+                to={`/sites/${encodeURIComponent(server.site)}`}
+                className="mb-1 inline-flex items-center gap-1 text-xs font-medium text-muted hover:text-accent-text"
+              >
                 <MapPin className="h-3 w-3" /> {server.site}
-              </p>
+              </Link>
             )}
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-xl font-semibold tracking-tight">{server.name}</h1>
@@ -182,37 +172,13 @@ export default function ServerDetail() {
           )}
         </div>
       ) : (
-        <>
-          <div className="mb-5">
-            <ViewSwitch
-              label="Modalità pagina server"
-              value={view}
-              onChange={setView}
-              options={[
-                { id: 'list', label: 'Dettagli', icon: List },
-                { id: 'bays', label: 'Bay dischi', icon: LayoutGrid },
-                { id: 'map', label: 'Mappa RAID', icon: Network },
-              ]}
-            />
-          </div>
-          {view === 'map' ? (
-            <StorageRaidTopology
-              servers={[s]}
-              thresholds={thresholds}
-              title={`${server.name} · Topologia Storage, RAID e Dischi`}
-            />
-          ) : view === 'bays' ? (
-            <DriveBayView servers={[s]} thresholds={thresholds} showServerLink={false} />
-          ) : (
-            <Details
-              s={s}
-              thresholds={thresholds}
-              hwCard={<HwCard s={s} thresholds={thresholds} onAgent={() => setAgentOpen(true)} />}
-              backupsCard={<BackupsCard s={s} server={server} thresholds={thresholds} onChange={load} />}
-              trendsCard={<TrendsCard serverId={server.id} />}
-            />
-          )}
-        </>
+        <Details
+          s={s}
+          thresholds={thresholds}
+          hwCard={<HwCard s={s} thresholds={thresholds} onAgent={() => setAgentOpen(true)} />}
+          backupsCard={<BackupsCard s={s} server={server} thresholds={thresholds} onChange={load} />}
+          trendsCard={<TrendsCard serverId={server.id} />}
+        />
       )}
       {agentOpen && (
         <AgentModal

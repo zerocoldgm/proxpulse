@@ -1,6 +1,6 @@
 import { useId, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
-import { Plus, Pencil, Server, MapPin, Terminal, Trash2, X } from 'lucide-react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { Plus, Pencil, Server, MapPin, Terminal, Trash2, X, ArrowUpRight } from 'lucide-react';
 import AgentModal from '../../components/AgentModal.jsx';
 import SiteEnrollModal from '../../components/SiteEnrollModal.jsx';
 import { ActionResult, useAction } from '../../components/feedback.jsx';
@@ -234,6 +234,12 @@ export default function Settings() {
                   <div className="flex min-w-0 flex-wrap gap-1.5">
                     {!g.unassigned && (
                       <>
+                        <Link
+                          to={`/sites/${encodeURIComponent(g.name)}`}
+                          className="btn-ghost px-2.5 py-1.5 text-xs"
+                        >
+                          Apri <ArrowUpRight className="h-3.5 w-3.5" />
+                        </Link>
                         <button
                           className="btn-primary px-3 py-1.5 text-xs"
                           onClick={() => setEnrollSite(g.name)}

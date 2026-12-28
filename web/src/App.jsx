@@ -7,6 +7,7 @@ import Layout from './components/Layout.jsx';
 import Logo from './components/Logo.jsx';
 import Login from './pages/Login.jsx';
 import Dashboard from './pages/dashboard/index.jsx';
+import SiteDetail from './pages/SiteDetail.jsx';
 import ServerDetail from './pages/server/index.jsx';
 import Disks from './pages/Disks.jsx';
 import Alerts from './pages/Alerts.jsx';
@@ -73,6 +74,7 @@ export default function App() {
         <Routes>
           <Route element={<Layout onLogout={logout} demo={auth.demo} />}>
             <Route index element={<Dashboard />} />
+            <Route path="sites/:site" element={<SiteDetail />} />
             <Route path="servers/:id" element={<ServerDetail />} />
             <Route path="disks" element={<Disks />} />
             <Route path="alerts" element={<Alerts />} />

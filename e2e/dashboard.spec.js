@@ -30,7 +30,18 @@ test('barra laterale con le sedi e i loro server', async ({ page }) => {
   const nav = sidebarSites(page);
   for (const site of ['Milano', 'Napoli', 'Roma'])
     await expect(nav.getByRole('group', { name: site })).toBeVisible();
-  await expect(nav.getByRole('group', { name: 'Milano' }).getByRole('link')).toHaveCount(2);
+  // 1 link alla pagina visuale della sede + 2 link ai server di Milano
+  await expect(nav.getByRole('group', { name: 'Milano' }).getByRole('link')).toHaveCount(3);
+
+  // Clic sulla sede apre il cockpit visuale dedicato (/sites/Milano)
+  await nav
+    .getByRole('group', { name: 'Milano' })
+    .getByRole('link', { name: /Milano/ })
+    .click();
+  await expect(page).toHaveURL(/\/sites\/Milano$/);
+  await expect(page.getByRole('heading', { level: 1, name: 'Milano' })).toBeVisible();
+  await expect(page.getByRole('region', { name: "Topologia dell'infrastruttura" })).toBeVisible();
+
   await nav
     .getByRole('group', { name: 'Roma' })
     .getByRole('link', { name: /PVE laboratorio/ })
@@ -38,6 +49,8 @@ test('barra laterale con le sedi e i loro server', async ({ page }) => {
   await expect(page).toHaveURL(/\/servers\//);
   await expect(page.getByRole('main')).toContainText('Roma');
   await expect(page.getByRole('main')).toContainText('PVE laboratorio');
+  // Anche sul singolo server Bay dischi è subito visibile a colpo d'occhio
+  await expect(page.getByRole('complementary', { name: 'Disco selezionato' })).toBeVisible();
 });
 
 test('pagina Dischi e RAID indica la sede di ogni disco', async ({ page }) => {

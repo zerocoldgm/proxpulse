@@ -1,77 +1,464 @@
-import { Cpu, HardDrive, Database, Archive, ListChecks, Boxes, TriangleAlert } from 'lucide-react';
-import { Card, CardHeader, ScrollX, StatusBadge, StatusDot, Bar, Stat } from '../../components/ui.jsx';
+import { useState } from 'react';
+import {
+  Cpu,
+  HardDrive,
+  Database,
+  Archive,
+  ListChecks,
+  Boxes,
+  TriangleAlert,
+  Clock,
+  PowerOff,
+  LayoutGrid,
+  Network,
+  List,
+  CircleCheck,
+} from 'lucide-react';
+import {
+  Card,
+  CardHeader,
+  RingGauge,
+  StatusBadge,
+  StatusDot,
+  ViewSwitch,
+  VisualKpi,
+  tone,
+} from '../../components/ui.jsx';
 import { DiskTable, PoolCard, IssueList } from '../../components/health.jsx';
+import { DriveBayView } from '../../components/DriveBayView.jsx';
+import { StorageRaidTopology } from '../../components/StorageRaidTopology.jsx';
 import { diskStatus, hwDriveStatus, poolStatus, storageStatus } from '../../../../shared/health.js';
 import { bytes, pct, uptime, dateTime } from '../../format.js';
 
+/** LED dei dischi appartenenti a uno specifico nodo del server. */
+function nodeDiskLeds(s, nodeName, thresholds) {
+  const leds = [];
+  const hwSerials = new Set();
+  const nodeHw = (s.hwraid || []).find((h) => h.node === nodeName);
+  if (nodeHw) {
+    for (const d of nodeHw.drives || []) {
+      if (d.serial) hwSerials.add(d.serial);
+      const st = hwDriveStatus(d, thresholds);
+      leds.push({
+        key: `hw:${d.controller}:${d.slot}`,
+        status: st,
+        tip: `Slot ${d.slot} · ${d.model || 'RAID'} · ${d.state || st}`,
+      });
+    }
+  }
+  for (const d of (s.disks || []).filter((x) => x.node === nodeName)) {
+    if (d.serial && hwSerials.has(d.serial)) continue;
+    const st = diskStatus(d, thresholds);
+    leds.push({
+      key: `pve:${d.devpath}`,
+      status: st,
+      tip: `${d.devpath.replace(/^\/dev\//, '')} · ${d.model || 'Disco'} · ${d.health || st}`,
+    });
+  }
+  const rank = { critical: 0, warning: 1, pending: 2, ok: 3 };
+  return leds.sort((a, b) => (rank[a.status] ?? 2) - (rank[b.status] ?? 2));
+}
+
 export function Details({ s, thresholds, hwCard, backupsCard, trendsCard }) {
+  // Vista visuale integrata per dischi & RAID direttamente dentro la pagina del server
+  const [storageView, setStorageView] = useState('bays');
+  const [showAllIssues, setShowAllIssues] = useState(false);
+
+  const hwDrives = (s.hwraid || []).flatMap((h) => h.drives || []);
+  const hwSerials = new Set(hwDrives.map((d) => d.serial).filter(Boolean));
+  const uniqueDisks = (s.disks || []).filter((d) => !d.serial || !hwSerials.has(d.serial));
+  const totalDisks = uniqueDisks.length + hwDrives.length;
   const failed =
-    s.disks.filter((d) => diskStatus(d, thresholds) === 'critical').length +
-    (s.hwraid || []).reduce(
-      (n, h) => n + h.drives.filter((d) => hwDriveStatus(d, thresholds) === 'critical').length,
-      0,
-    );
+    uniqueDisks.filter((d) => diskStatus(d, thresholds) === 'critical').length +
+    hwDrives.filter((d) => hwDriveStatus(d, thresholds) === 'critical').length;
+  const diskWarn =
+    uniqueDisks.filter((d) => diskStatus(d, thresholds) === 'warning').length +
+    hwDrives.filter((d) => hwDriveStatus(d, thresholds) === 'warning').length;
+
+  const hwArrays = (s.hwraid || []).reduce((n, h) => n + h.arrays.length, 0);
+  const totalRaid = s.pools.length + hwArrays;
   const badPools =
     s.pools.filter((p) => poolStatus(p) !== 'ok').length +
     (s.hwraid || []).reduce((n, h) => n + h.arrays.filter((a) => a.health !== 'ok').length, 0);
-  const hwArrays = (s.hwraid || []).reduce((n, h) => n + h.arrays.length, 0);
+
   const onlineNodes = s.nodes.filter((n) => n.online).length;
   const issues = s.issues.filter((i) => i.severity !== 'info');
   const infos = s.issues.filter((i) => i.severity === 'info' && i.category === 'collector');
 
+  const nodesPct = s.nodes.length ? Math.round((onlineNodes / s.nodes.length) * 100) : 100;
+  const disksPct = totalDisks ? Math.round(((totalDisks - failed) / totalDisks) * 100) : 100;
+  const raidPct = totalRaid ? Math.round(((totalRaid - badPools) / totalRaid) * 100) : 100;
+
+  const totalStorUsed = (s.storages || []).reduce((a, x) => a + (x.used || 0), 0);
+  const totalStorCap = (s.storages || []).reduce((a, x) => a + (x.total || 0), 0);
+  const storPct = totalStorCap ? Math.round((totalStorUsed / totalStorCap) * 100) : 0;
+
   return (
     <div className="space-y-6">
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-        <Stat
+      {/* 4 KPI visuali con anelli circolari di salute */}
+      <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
+        <VisualKpi
           icon={Cpu}
           label="Nodi online"
           value={`${onlineNodes}/${s.nodes.length}`}
+          sub={
+            onlineNodes < s.nodes.length
+              ? `${s.nodes.length - onlineNodes} offline`
+              : s.cluster
+                ? `Cluster ${s.cluster.name}`
+                : 'Tutti operativi'
+          }
+          ring={nodesPct}
+          ringInvert
           status={onlineNodes < s.nodes.length ? 'critical' : 'ok'}
         />
-        <Stat
+        <VisualKpi
           icon={HardDrive}
-          label="Dischi"
-          value={failed ? `${failed} ${failed === 1 ? 'guasto' : 'guasti'}` : `${s.disks.length}`}
-          sub={failed ? `su ${s.disks.length}` : 'SMART OK'}
-          status={failed ? 'critical' : 'ok'}
-        />
-        <Stat
-          icon={Database}
-          label="RAID (ZFS + hardware)"
-          value={
-            s.pools.length + hwArrays
-              ? badPools
-                ? `${badPools} con problemi`
-                : `${s.pools.length + hwArrays} OK`
-              : '—'
+          label="Dischi fisici"
+          value={failed ? `${failed} ${failed === 1 ? 'guasto' : 'guasti'}` : `${totalDisks} OK`}
+          sub={
+            failed
+              ? `su ${totalDisks} · vedi Bay dischi sotto`
+              : diskWarn
+                ? `${diskWarn} con avvisi`
+                : 'Tutti sani'
           }
-          sub={`${s.pools.length} pool ZFS · ${hwArrays} array hardware`}
+          ring={totalDisks ? disksPct : undefined}
+          ringInvert
+          status={failed ? 'critical' : diskWarn ? 'warning' : 'ok'}
+          onClick={() => setStorageView('bays')}
+        />
+        <VisualKpi
+          icon={Database}
+          label="Array RAID"
+          value={totalRaid ? (badPools ? `${badPools} problemi` : `${totalRaid}/${totalRaid} OK`) : 'Nessuno'}
+          sub={totalRaid ? `${s.pools.length} ZFS · ${hwArrays} hardware` : 'Nessun RAID rilevato'}
+          ring={totalRaid ? raidPct : undefined}
+          ringInvert
           status={badPools ? 'critical' : 'ok'}
+          onClick={() => setStorageView('map')}
         />
         {s.guests ? (
-          <Stat
+          <VisualKpi
             icon={Boxes}
             label="VM / CT attivi"
             value={`${s.guests.vmRunning + s.guests.ctRunning}`}
             sub={`${s.guests.vmRunning}/${s.guests.vmTotal} VM · ${s.guests.ctRunning}/${s.guests.ctTotal} CT`}
+            ring={
+              s.guests.vmTotal + s.guests.ctTotal
+                ? Math.round(
+                    ((s.guests.vmRunning + s.guests.ctRunning) / (s.guests.vmTotal + s.guests.ctTotal)) * 100,
+                  )
+                : undefined
+            }
           />
         ) : (
-          <Stat
+          <VisualKpi
             icon={Archive}
             label="Datastore"
-            value={s.storages.length}
-            sub={bytes(s.storages.reduce((a, x) => a + (x.used || 0), 0)) + ' utilizzati'}
+            value={`${s.storages.length}`}
+            sub={`${bytes(totalStorUsed)} / ${bytes(totalStorCap)}`}
+            ring={totalStorCap ? storPct : undefined}
+            status={
+              storPct >= thresholds.storageCrit
+                ? 'critical'
+                : storPct >= thresholds.storageWarn
+                  ? 'warning'
+                  : 'ok'
+            }
           />
         )}
       </div>
 
+      {/* Schede visuali dei Nodi subito in primo piano (anelli CPU/RAM + LED dischi per nodo) */}
+      <section aria-labelledby="server-nodes-heading">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Cpu className="h-4 w-4 text-accent-text" />
+            <h2 id="server-nodes-heading" className="text-base font-semibold">
+              Nodi {s.cluster ? `· Cluster ${s.cluster.name}` : ''}
+            </h2>
+          </div>
+          <span className="text-xs text-muted">
+            {onlineNodes}/{s.nodes.length} online
+          </span>
+        </div>
+
+        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+          {s.nodes.map((n) => {
+            const st = n.online ? 'ok' : 'critical';
+            const cpuVal = n.online && n.cpu !== null ? n.cpu * 100 : null;
+            const memVal = n.online && n.maxmem ? pct(n.mem, n.maxmem) : null;
+            const leds = nodeDiskLeds(s, n.name, thresholds);
+            const nodeFailed = leds.filter((l) => l.status === 'critical').length;
+            const nodeWarn = leds.filter((l) => l.status === 'warning').length;
+
+            return (
+              <div
+                key={n.name}
+                className={`card relative flex flex-col overflow-hidden p-5 ${!n.online ? 'border-crit/40' : ''}`}
+              >
+                <div
+                  className={`absolute inset-x-0 top-0 h-1 ${tone(st).bg} ${n.online ? 'opacity-65' : ''}`}
+                />
+                <div className="mb-4 flex items-center justify-between gap-2">
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <StatusDot status={st} size="h-2.5 w-2.5" pulse={!n.online} />
+                    <h3 className="truncate font-semibold">{n.name}</h3>
+                  </div>
+                  <StatusBadge status={st} label={n.online ? 'Online' : 'Offline'} />
+                </div>
+
+                {n.online ? (
+                  <div className="flex flex-1 flex-col gap-3.5">
+                    <div className="grid grid-cols-2 gap-3">
+                      <div className="flex items-center justify-between rounded-xl border border-line bg-surface-2/60 p-3">
+                        <div className="min-w-0">
+                          <div className="text-[10px] font-semibold uppercase tracking-wider text-faint">
+                            CPU
+                          </div>
+                          <div className="mt-0.5 text-base font-semibold tabular-nums">
+                            {cpuVal !== null ? `${cpuVal.toFixed(0)}%` : '—'}
+                          </div>
+                          {n.maxcpu && <div className="text-[11px] text-muted">{n.maxcpu} core</div>}
+                        </div>
+                        {cpuVal !== null && (
+                          <RingGauge
+                            value={cpuVal}
+                            size={40}
+                            stroke={3.5}
+                            warn={80}
+                            crit={95}
+                            showLabel={false}
+                          />
+                        )}
+                      </div>
+                      <div className="flex items-center justify-between rounded-xl border border-line bg-surface-2/60 p-3">
+                        <div className="min-w-0">
+                          <div className="text-[10px] font-semibold uppercase tracking-wider text-faint">
+                            RAM
+                          </div>
+                          <div className="mt-0.5 text-base font-semibold tabular-nums">
+                            {memVal !== null ? `${memVal.toFixed(0)}%` : '—'}
+                          </div>
+                          {n.maxmem ? (
+                            <div className="truncate text-[11px] text-muted">
+                              {bytes(n.mem)} / {bytes(n.maxmem)}
+                            </div>
+                          ) : null}
+                        </div>
+                        {memVal !== null && (
+                          <RingGauge
+                            value={memVal}
+                            size={40}
+                            stroke={3.5}
+                            warn={85}
+                            crit={95}
+                            showLabel={false}
+                          />
+                        )}
+                      </div>
+                    </div>
+
+                    {leds.length > 0 && (
+                      <div className="rounded-xl border border-line bg-surface-2/40 p-3">
+                        <div className="mb-1.5 flex items-center justify-between text-[11px]">
+                          <span className="text-muted">Dischi del nodo</span>
+                          <span
+                            className={`font-medium ${nodeFailed ? 'text-crit' : nodeWarn ? 'text-warn' : 'text-ok'}`}
+                          >
+                            {nodeFailed
+                              ? `${nodeFailed} guasti / ${leds.length}`
+                              : nodeWarn
+                                ? `${nodeWarn} avvisi / ${leds.length}`
+                                : `${leds.length} OK`}
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap gap-1" aria-hidden="true">
+                          {leds.slice(0, 16).map((l) => (
+                            <span
+                              key={l.key}
+                              title={l.tip}
+                              className={`h-2.5 min-w-[10px] flex-1 rounded-[3px] ${
+                                l.status === 'critical'
+                                  ? 'bg-crit shadow-[0_0_8px_rgb(242_84_73/0.8)]'
+                                  : l.status === 'warning'
+                                    ? 'bg-warn'
+                                    : l.status === 'ok'
+                                      ? 'bg-ok/80'
+                                      : 'bg-surface-3'
+                              }`}
+                            />
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="mt-auto flex items-center gap-1.5 text-xs text-muted">
+                      <Clock className="h-3.5 w-3.5 text-faint" />
+                      <span>Uptime {uptime(n.uptime)}</span>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex flex-1 flex-col items-center justify-center rounded-xl border border-dashed border-crit/35 bg-crit/[0.04] px-4 py-6 text-center">
+                    <PowerOff className="mb-2 h-6 w-6 text-crit" />
+                    <div className="text-sm font-medium text-fg">Nodo non raggiungibile</div>
+                    <div className="mt-0.5 text-xs text-muted">Spento o disconnesso dal cluster</div>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* Sezione visuale integrata Storage, RAID e Dischi (Bay dischi | Mappa RAID | Dettagli tecnici) */}
+      <section aria-labelledby="server-storage-raid-heading" className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <HardDrive className="h-4 w-4 text-pve" />
+            <h2 id="server-storage-raid-heading" className="text-base font-semibold">
+              Dischi fisici e RAID
+            </h2>
+          </div>
+          <ViewSwitch
+            label="Vista dischi e RAID del server"
+            value={storageView}
+            onChange={setStorageView}
+            options={[
+              { id: 'bays', label: 'Bay dischi', icon: LayoutGrid },
+              { id: 'map', label: 'Mappa RAID', icon: Network },
+              { id: 'tech', label: 'Dettagli', icon: List },
+            ]}
+          />
+        </div>
+
+        {storageView === 'bays' ? (
+          <DriveBayView servers={[s]} thresholds={thresholds} showServerLink={false} />
+        ) : storageView === 'map' ? (
+          <StorageRaidTopology
+            servers={[s]}
+            thresholds={thresholds}
+            title={`${s.name} · Topologia Storage, RAID e Dischi`}
+          />
+        ) : (
+          <div className="space-y-6">
+            <Card>
+              <CardHeader
+                icon={Database}
+                title="RAID / Pool ZFS"
+                subtitle="Stato dei pool e di ogni disco che li compone (zpool status)"
+              />
+              <div className="space-y-4 p-5">
+                {s.pools.length ? (
+                  s.pools.map((p) => <PoolCard key={p.node + p.name} pool={p} />)
+                ) : (
+                  <p className="text-sm text-muted">Nessun pool ZFS rilevato su questo server.</p>
+                )}
+                {s.ceph && (
+                  <div className="flex items-center gap-3 rounded-xl border border-line bg-surface-2/40 px-4 py-3 text-sm">
+                    <span className="font-semibold">Ceph</span>
+                    <StatusBadge
+                      status={
+                        s.ceph.health === 'HEALTH_OK'
+                          ? 'ok'
+                          : s.ceph.health === 'HEALTH_ERR'
+                            ? 'critical'
+                            : 'warning'
+                      }
+                      label={s.ceph.health}
+                    />
+                    {s.ceph.checks.length > 0 && (
+                      <span className="text-xs text-muted">{s.ceph.checks.join(', ')}</span>
+                    )}
+                  </div>
+                )}
+              </div>
+            </Card>
+            {hwCard}
+            <Card>
+              <CardHeader
+                icon={HardDrive}
+                title="Tabella SMART dischi"
+                subtitle="Valori dettagliati SMART e usura per ogni disco visto da Proxmox"
+              />
+              <DiskTable disks={s.disks} thresholds={thresholds} />
+            </Card>
+          </div>
+        )}
+      </section>
+
+      {/* Schede visuali Storage / Datastore con anelli circolari */}
+      <Card>
+        <CardHeader icon={Archive} title={s.type === 'pbs' ? 'Datastore' : 'Storage'} />
+        <div className="grid gap-3.5 p-5 sm:grid-cols-2 lg:grid-cols-3">
+          {s.storages.map((x) => {
+            const v = pct(x.used, x.total);
+            const st = storageStatus(x, thresholds);
+            const fc = (s.forecasts || []).find((f) => f.name === x.name && (!f.node || f.node === x.node));
+            const forecastNote =
+              fc && fc.key.startsWith('st|') && fc.daysToFull <= 90
+                ? `Pieno tra ~${fc.daysToFull} giorni`
+                : x.estimatedFull
+                  ? `Pieno stimato ${dateTime(x.estimatedFull).split(',')[0]}`
+                  : '';
+            return (
+              <div
+                key={x.node + x.name}
+                className={`flex items-center gap-4 rounded-2xl border bg-surface-2/50 p-4 ${
+                  st === 'critical' ? 'border-crit/40' : st === 'warning' ? 'border-warn/35' : 'border-line'
+                }`}
+              >
+                <RingGauge
+                  value={v}
+                  size={50}
+                  stroke={4}
+                  warn={thresholds.storageWarn}
+                  crit={thresholds.storageCrit}
+                />
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2">
+                    <StatusDot status={st} size="h-2 w-2" pulse={false} />
+                    <span className="truncate font-semibold">{x.name}</span>
+                    <span className="rounded bg-surface-3 px-1.5 py-0.5 font-mono text-[10px] text-muted">
+                      {x.type}
+                    </span>
+                  </div>
+                  <div className="mt-1 font-mono text-xs text-muted">
+                    {bytes(x.used)} / {bytes(x.total)}
+                  </div>
+                  <div className="mt-1 truncate text-[11px] text-faint">
+                    {x.shared ? 'condiviso' : `nodo ${x.node}`}
+                    {forecastNote && <span className="text-warn"> · {forecastNote}</span>}
+                    {x.error && <span className="text-crit"> · {x.error}</span>}
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+          {!s.storages.length && <p className="text-sm text-muted">Nessuno storage rilevato.</p>}
+        </div>
+      </Card>
+
+      {/* Problemi rilevati (compatti: primi 3 di default con espansione in 1 clic) */}
       <Card>
         <CardHeader
-          icon={TriangleAlert}
+          icon={issues.length ? TriangleAlert : CircleCheck}
           title="Problemi rilevati"
-          subtitle={issues.length ? `${issues.length} segnalazioni` : undefined}
+          subtitle={issues.length ? `${issues.length} segnalazioni attive` : 'Nessuna anomalia rilevata'}
+          right={
+            issues.length > 3 ? (
+              <button
+                type="button"
+                className="btn-ghost py-1 text-xs"
+                onClick={() => setShowAllIssues((v) => !v)}
+              >
+                {showAllIssues ? 'Mostra meno' : `Mostra tutti (${issues.length})`}
+              </button>
+            ) : undefined
+          }
         />
-        <IssueList issues={issues} showServer={false} />
+        <IssueList issues={showAllIssues ? issues : issues.slice(0, 3)} showServer={false} />
         {infos.length > 0 && (
           <div className="border-t border-line px-5 py-3 text-xs text-muted">
             {infos.map((i, k) => (
@@ -82,166 +469,19 @@ export function Details({ s, thresholds, hwCard, backupsCard, trendsCard }) {
       </Card>
 
       {backupsCard}
-
-      <Card>
-        <CardHeader icon={Cpu} title="Nodi" subtitle={s.cluster ? `Cluster ${s.cluster.name}` : undefined} />
-        <ScrollX label="Nodi">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-line text-left text-[11px] uppercase tracking-wider text-faint">
-                <th className="px-5 py-2.5 font-medium">Nodo</th>
-                <th className="px-3 py-2.5 font-medium">Stato</th>
-                <th className="px-3 py-2.5 font-medium">CPU</th>
-                <th className="px-3 py-2.5 font-medium">Memoria</th>
-                <th className="px-5 py-2.5 font-medium">Uptime</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-line/70">
-              {s.nodes.map((n) => (
-                <tr key={n.name}>
-                  <td className="px-5 py-3 font-medium">
-                    <div className="flex items-center gap-2.5">
-                      <StatusDot status={n.online ? 'ok' : 'critical'} pulse={false} />
-                      {n.name}
-                    </div>
-                  </td>
-                  <td className="px-3 py-3">
-                    <StatusBadge
-                      status={n.online ? 'ok' : 'critical'}
-                      label={n.online ? 'Online' : 'Offline'}
-                    />
-                  </td>
-                  <td className="px-3 py-3">
-                    {n.online && n.cpu !== null ? (
-                      <div className="flex w-40 items-center gap-2">
-                        <Bar value={n.cpu * 100} />
-                        <span className="w-24 text-right text-xs tabular-nums text-muted">
-                          {(n.cpu * 100).toFixed(0)}% · {n.maxcpu} core
-                        </span>
-                      </div>
-                    ) : (
-                      <span className="text-faint">—</span>
-                    )}
-                  </td>
-                  <td className="px-3 py-3">
-                    {n.online && n.maxmem ? (
-                      <div className="flex w-56 items-center gap-2">
-                        <Bar value={pct(n.mem, n.maxmem)} />
-                        <span className="w-32 text-right text-xs tabular-nums text-muted">
-                          {bytes(n.mem)} / {bytes(n.maxmem)}
-                        </span>
-                      </div>
-                    ) : (
-                      <span className="text-faint">—</span>
-                    )}
-                  </td>
-                  <td className="px-5 py-3 text-muted">{n.online ? uptime(n.uptime) : '—'}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </ScrollX>
-      </Card>
-
-      <Card>
-        <CardHeader
-          icon={Database}
-          title="RAID / Pool ZFS"
-          subtitle="Stato dei pool e di ogni disco che li compone (zpool status)"
-        />
-        <div className="space-y-4 p-5">
-          {s.pools.length ? (
-            s.pools.map((p) => <PoolCard key={p.node + p.name} pool={p} />)
-          ) : (
-            <p className="text-sm text-muted">
-              Nessun pool ZFS rilevato. Se usi un controller RAID hardware, collega l'agent: trovi lo stato
-              nella sezione “RAID hardware” qui sotto.
-            </p>
-          )}
-          {s.ceph && (
-            <div className="flex items-center gap-3 rounded-xl border border-line bg-surface-2/40 px-4 py-3 text-sm">
-              <span className="font-semibold">Ceph</span>
-              <StatusBadge
-                status={
-                  s.ceph.health === 'HEALTH_OK'
-                    ? 'ok'
-                    : s.ceph.health === 'HEALTH_ERR'
-                      ? 'critical'
-                      : 'warning'
-                }
-                label={s.ceph.health}
-              />
-              {s.ceph.checks.length > 0 && (
-                <span className="text-xs text-muted">{s.ceph.checks.join(', ')}</span>
-              )}
-            </div>
-          )}
-        </div>
-      </Card>
-
-      {hwCard}
-
-      <Card>
-        <CardHeader
-          icon={HardDrive}
-          title="Dischi fisici"
-          subtitle="Stato SMART e usura per ogni disco visto da Proxmox"
-        />
-        <DiskTable disks={s.disks} thresholds={thresholds} />
-      </Card>
-
-      <Card>
-        <CardHeader icon={Archive} title={s.type === 'pbs' ? 'Datastore' : 'Storage'} />
-        <div className="grid gap-3 p-5 sm:grid-cols-2 lg:grid-cols-3">
-          {s.storages.map((x) => {
-            const v = pct(x.used, x.total);
-            const st = storageStatus(x, thresholds);
-            const fc = (s.forecasts || []).find((f) => f.name === x.name && (!f.node || f.node === x.node));
-            return (
-              <div key={x.node + x.name} className="rounded-xl border border-line bg-surface-2/40 p-4">
-                <div className="mb-2 flex items-center gap-2">
-                  <StatusDot status={st} pulse={false} />
-                  <span className="flex-1 truncate font-medium">{x.name}</span>
-                  <span className="rounded bg-surface-3 px-1.5 py-0.5 font-mono text-[10px] text-muted">
-                    {x.type}
-                  </span>
-                </div>
-                <Bar value={v} warn={thresholds.storageWarn} crit={thresholds.storageCrit} />
-                <div className="mt-1.5 flex justify-between text-xs text-muted">
-                  <span>
-                    {bytes(x.used)} / {bytes(x.total)}
-                  </span>
-                  <span className="tabular-nums">{v.toFixed(0)}%</span>
-                </div>
-                <p className="mt-1 text-[11px] text-faint">
-                  {x.shared ? 'condiviso' : `nodo ${x.node}`}
-                  {fc && fc.key.startsWith('st|') && fc.daysToFull <= 90
-                    ? ` · pieno tra ~${fc.daysToFull} giorni`
-                    : x.estimatedFull
-                      ? ` · pieno stimato ${dateTime(x.estimatedFull).split(',')[0]}`
-                      : ''}
-                  {x.error ? ` · ${x.error}` : ''}
-                </p>
-              </div>
-            );
-          })}
-          {!s.storages.length && <p className="text-sm text-muted">Nessuno storage.</p>}
-        </div>
-      </Card>
-
       {trendsCard}
 
-      <Card>
-        <CardHeader
-          icon={ListChecks}
-          title="Task falliti recenti"
-          subtitle={
-            s.type === 'pbs'
-              ? 'Backup, verifiche, sync, garbage collection'
-              : 'Backup (vzdump) e altre operazioni del cluster'
-          }
-        />
-        {s.failedTasks.length ? (
+      {s.failedTasks.length > 0 && (
+        <Card>
+          <CardHeader
+            icon={ListChecks}
+            title="Task falliti recenti"
+            subtitle={
+              s.type === 'pbs'
+                ? 'Backup, verifiche, sync, garbage collection'
+                : 'Backup (vzdump) e altre operazioni del cluster'
+            }
+          />
           <ul className="divide-y divide-line/70">
             {s.failedTasks.slice(0, 15).map((t, i) => (
               <li key={i} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-5 py-2.5 text-sm">
@@ -254,10 +494,8 @@ export function Details({ s, thresholds, hwCard, backupsCard, trendsCard }) {
               </li>
             ))}
           </ul>
-        ) : (
-          <p className="px-5 py-6 text-sm text-muted">Nessun task fallito.</p>
-        )}
-      </Card>
+        </Card>
+      )}
     </div>
   );
 }

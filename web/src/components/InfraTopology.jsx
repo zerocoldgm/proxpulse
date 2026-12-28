@@ -65,6 +65,8 @@ export function InfraTopology({ overview }) {
             : g.status === 'warning'
               ? 'amber'
               : 'violet',
+        link: `/sites/${encodeURIComponent(g.name)}`,
+        linkLabel: 'Apri sede',
         details: [
           { label: 'Server nella sede', value: String(g.servers.length) },
           { label: 'Online', value: `${onlineInSite}/${g.servers.length}` },
@@ -199,10 +201,12 @@ export function InfraTopology({ overview }) {
       }
     }
 
+    const siteLabel = `${siteNodes.length} ${siteNodes.length === 1 ? 'sede' : 'sedi'}`;
+    const nodeLabel = `${leafNodes.length} ${leafNodes.length === 1 ? 'nodo' : 'nodi'}`;
     return {
       columns: [
         { id: 'hub', title: 'Monitoraggio', subtitle: 'Centrale', width: 210, nodes: hubNodes },
-        { id: 'sites', title: 'Sedi', subtitle: `${siteNodes.length} sedi`, width: 210, nodes: siteNodes },
+        { id: 'sites', title: 'Sedi', subtitle: siteLabel, width: 210, nodes: siteNodes },
         {
           id: 'servers',
           title: 'Server',
@@ -213,13 +217,13 @@ export function InfraTopology({ overview }) {
         {
           id: 'nodes',
           title: 'Nodi & Dischi',
-          subtitle: `${leafNodes.length} nodi`,
+          subtitle: nodeLabel,
           width: 230,
           nodes: leafNodes,
         },
       ],
       edges: edgesOut,
-      summary: `${siteNodes.length} sedi · ${serverNodes.length} server · ${leafNodes.length} nodi`,
+      summary: `${siteLabel} · ${serverNodes.length} server · ${nodeLabel}`,
     };
   }, [overview]);
 

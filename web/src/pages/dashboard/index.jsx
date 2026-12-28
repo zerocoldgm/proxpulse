@@ -18,11 +18,10 @@ import {
   Panel,
   Segmented,
   StatusBadge,
-  RingGauge,
   Empty,
   PageHeader,
   ViewSwitch,
-  tone,
+  VisualKpi,
 } from '../../components/ui.jsx';
 import { InfraTopology } from '../../components/InfraTopology.jsx';
 import QuickAddModal from '../../components/QuickAddModal.jsx';
@@ -32,74 +31,6 @@ import { groupBySite } from '../../sites.js';
 import { ServerCard, plural } from './ServerCard.jsx';
 import { FillingUp } from './FillingUp.jsx';
 import { useSitesFilter } from './SitesFilter.jsx';
-
-/**
- * Riquadro KPI visuale con anello di salute circolare (RingGauge) o stato critico evidenziato.
- * @param {{
- *   icon: import('react').ElementType,
- *   label: string,
- *   value: string,
- *   sub: string,
- *   ring?: number,
- *   ringInvert?: boolean,
- *   status?: string,
- *   to?: string,
- * }} props
- */
-function VisualKpi({ icon: Icon, label, value, sub, ring, ringInvert = false, status = 'ok', to }) {
-  const t = tone(status);
-  const bad = status === 'critical' || status === 'offline';
-  const warn = status === 'warning';
-  const content = (
-    <>
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted">
-            <Icon className={`h-3.5 w-3.5 shrink-0 ${t.text}`} />
-            <span className="truncate">{label}</span>
-          </div>
-          <div
-            className={`mt-2 text-2xl font-semibold tracking-tight tabular-nums ${bad ? 'text-crit' : ''}`}
-          >
-            {value}
-          </div>
-        </div>
-        {typeof ring === 'number' && (
-          <RingGauge
-            value={ring}
-            size={44}
-            stroke={3.5}
-            invert={ringInvert}
-            warn={ringInvert ? 99 : 85}
-            crit={ringInvert ? 80 : 95}
-          />
-        )}
-      </div>
-      <div className="mt-2 flex items-center justify-between gap-2 text-xs text-muted">
-        <span className="truncate">{sub}</span>
-        {to && (
-          <ArrowUpRight className="h-3.5 w-3.5 shrink-0 text-faint transition group-hover:text-accent-text" />
-        )}
-      </div>
-    </>
-  );
-
-  const cls = `card group flex flex-col justify-between p-4 transition ${
-    bad
-      ? 'border-crit/40 bg-gradient-to-br from-crit/12 via-surface to-surface hover:border-crit/70'
-      : warn
-        ? 'border-warn/35 hover:border-warn/60'
-        : 'hover:border-line-strong'
-  }`;
-
-  return to ? (
-    <Link to={to} className={cls}>
-      {content}
-    </Link>
-  ) : (
-    <div className={cls}>{content}</div>
-  );
-}
 
 export default function Dashboard() {
   const { overview, error } = useData();
@@ -312,10 +243,16 @@ export default function Dashboard() {
               <div key={g.name}>
                 <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2 text-sm">
-                    <span className="grid h-6 w-6 place-items-center rounded-lg border border-line bg-surface-2 text-accent-text">
-                      <MapPin className="h-3.5 w-3.5" />
-                    </span>
-                    <h3 className="font-semibold">{g.name}</h3>
+                    <Link
+                      to={`/sites/${encodeURIComponent(g.name)}`}
+                      className="group inline-flex items-center gap-2 hover:text-accent-text"
+                    >
+                      <span className="grid h-6 w-6 place-items-center rounded-lg border border-line bg-surface-2 text-accent-text">
+                        <MapPin className="h-3.5 w-3.5" />
+                      </span>
+                      <h3 className="font-semibold">{g.name}</h3>
+                      <ArrowUpRight className="h-3.5 w-3.5 text-faint transition group-hover:text-accent-text" />
+                    </Link>
                     <StatusBadge status={g.status} />
                     <span className="text-xs text-muted">{g.servers.length} server</span>
                   </div>
