@@ -64,6 +64,8 @@ export const config = {
     wearoutCrit: num('WEAROUT_CRIT_PCT', 5, pct),
     diskTempWarn: num('DISK_TEMP_WARN', 55, { min: 20, max: 120 }), // temperatura dischi °C
     diskTempCrit: num('DISK_TEMP_CRIT', 65, { min: 20, max: 120 }),
+    certWarnDays: num('CERT_WARN_DAYS', 30, { min: 1, max: 365 }), // scadenza certificato TLS del nodo (giorni)
+    certCritDays: num('CERT_CRIT_DAYS', 7, { min: 0, max: 365 }),
     failedTaskHours: num('FAILED_TASK_HOURS', 24),
     agentStaleMin: num('AGENT_STALE_MIN', 3, { min: 2, max: 24 * 60 }), // minuti senza report prima di considerare offline
     guestBackupWarnHours: num('GUEST_BACKUP_WARN_HOURS', 48, { min: 1 }), // VM/CT senza backup da più di…

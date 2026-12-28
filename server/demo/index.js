@@ -131,6 +131,27 @@ const milanoCluster = () => ({
 
 const milanoPve01 = () => ({
   ...milanoCluster(),
+  '/nodes/pve01/certificates/info': [
+    {
+      filename: 'pve-ssl.pem',
+      subject: '/OU=PVE Cluster Node/O=Proxmox Virtual Environment/CN=pve01.milano.lan',
+      issuer: '/CN=Proxmox Virtual Environment/OU=milano',
+      notbefore: now() - 180 * 86400,
+      notafter: now() + 550 * 86400,
+      fingerprint:
+        '11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:01',
+    },
+    {
+      filename: 'pveproxy-ssl.pem',
+      subject: '/CN=pve01.milano.azienda.it',
+      issuer: "/C=US/O=Let's Encrypt/CN=R11",
+      notbefore: now() - 72 * 86400,
+      notafter: now() + 18 * 86400 + 3600,
+      san: ['pve01.milano.azienda.it'],
+      fingerprint:
+        'A4:7F:12:9C:8B:41:0E:5D:33:2A:19:F0:6C:E8:44:91:7B:D2:5E:30:8A:1F:4C:62:9D:0B:E3:77:51:2C:8F:14',
+    },
+  ],
   '/nodes/pve01/disks/list': [
     pveDisk('/dev/nvme0n1', 'Samsung PM9A3 1.92TB', 'S64HNE0R512345', 1.92 * TB, 'nvme', 'PASSED', 96),
     pveDisk('/dev/nvme1n1', 'Samsung PM9A3 1.92TB', 'S64HNE0R512346', 1.92 * TB, 'nvme', 'PASSED', 95),
@@ -167,6 +188,18 @@ const milanoPve01 = () => ({
 
 const milanoPve02 = () => ({
   ...milanoCluster(),
+  '/nodes/pve02/certificates/info': [
+    {
+      filename: 'pveproxy-ssl.pem',
+      subject: '/CN=pve02.milano.azienda.it',
+      issuer: "/C=US/O=Let's Encrypt/CN=R11",
+      notbefore: now() - 22 * 86400,
+      notafter: now() + 68 * 86400 + 3600,
+      san: ['pve02.milano.azienda.it'],
+      fingerprint:
+        'B8:19:4E:7A:02:5C:9F:3D:61:4B:88:E0:15:A9:73:2F:C4:06:9B:5E:21:8D:3A:70:F5:12:49:6E:C0:38:7D:A2',
+    },
+  ],
   '/nodes/pve02/disks/list': [
     pveDisk('/dev/nvme0n1', 'Intel D7-P5520 3.84TB', 'PHAX1234005', 3.84 * TB, 'nvme', 'PASSED', 88),
     pveDisk('/dev/nvme1n1', 'Intel D7-P5520 3.84TB', 'PHAX1234006', 3.84 * TB, 'nvme', 'PASSED', 17),
@@ -192,6 +225,18 @@ const ROMA_GUESTS = [...guests('qemu', 100, 8, ['pve-roma'], 3), ...guests('lxc'
 
 const romaLab = () => ({
   '/version': { version: '8.3.2', release: '8.3' },
+  '/nodes/pve-roma/certificates/info': [
+    {
+      filename: 'pve-ssl.pem',
+      subject: '/OU=PVE Cluster Node/O=Proxmox Virtual Environment/CN=pve-roma.lan',
+      issuer: '/CN=Proxmox Virtual Environment/OU=roma',
+      notbefore: now() - 120 * 86400,
+      notafter: now() + 245 * 86400 + 3600,
+      san: ['127.0.0.1', 'pve-roma', 'pve-roma.lan'],
+      fingerprint:
+        '5D:8A:31:C4:90:E2:47:1B:6F:03:AA:58:2E:79:14:BD:8C:60:42:F1:95:3D:7A:0E:B6:21:84:C9:53:1F:68:E0',
+    },
+  ],
   '/nodes': [
     {
       node: 'pve-roma',
@@ -235,6 +280,18 @@ const romaLab = () => ({
 const SERIALS = ['A1', 'A2', 'A3', 'A4', 'A5', 'A6'];
 const pbsMilano = () => ({
   '/version': { version: '3.3', release: '2' },
+  '/nodes/localhost/certificates/info': [
+    {
+      filename: 'proxy.pem',
+      subject: '/OU=PVE Cluster Node/O=Proxmox Backup Server/CN=pbs-milano.lan',
+      issuer: '/OU=PVE Cluster Node/O=Proxmox Backup Server/CN=pbs-milano.lan',
+      notbefore: now() - 725 * 86400,
+      notafter: now() + 5 * 86400 + 3600,
+      san: ['pbs-milano.lan', '10.10.0.20'],
+      fingerprint:
+        'E9:42:7C:10:A5:3B:8F:64:1D:C2:90:58:7E:04:B3:6A:2F:81:D5:49:0C:73:E6:18:5A:92:3F:B0:64:1E:8D:C7',
+    },
+  ],
   '/nodes/localhost/status': {
     cpu: jitter(0.12),
     memory: { total: 64 * GB, used: 22 * GB },
@@ -311,6 +368,18 @@ const pbsMilano = () => ({
 
 const pbsRoma = () => ({
   '/version': { version: '3.3', release: '2' },
+  '/nodes/localhost/certificates/info': [
+    {
+      filename: 'proxy.pem',
+      subject: '/CN=pbs-roma.azienda.it',
+      issuer: "/C=US/O=Let's Encrypt/CN=E6",
+      notbefore: now() - 15 * 86400,
+      notafter: now() + 75 * 86400 + 3600,
+      san: ['pbs-roma.azienda.it'],
+      fingerprint:
+        '3A:91:0F:E4:72:5B:8C:16:D0:4E:29:A7:63:F8:15:C2:94:0B:5D:38:7E:A1:46:B9:02:8F:C5:31:6A:E7:20:4D',
+    },
+  ],
   '/nodes/localhost/status': {
     cpu: jitter(0.05),
     memory: { total: 32 * GB, used: 9 * GB },

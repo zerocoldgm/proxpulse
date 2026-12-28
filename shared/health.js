@@ -17,6 +17,8 @@ import { isWorse } from './severity.js';
  *   guestBackupCritHours: number,
  *   diskTempWarn?: number,
  *   diskTempCrit?: number,
+ *   certWarnDays?: number,
+ *   certCritDays?: number,
  * }} Thresholds
  */
 /** @typedef {{ severity: 'warning' | 'critical', kind: string, [extra: string]: any }} Problem */
@@ -236,4 +238,43 @@ export function newestByStore(groups) {
   const newest = new Map();
   for (const g of groups || []) newest.set(g.store, Math.max(newest.get(g.store) || 0, g.last || 0));
   return newest;
+}
+
+/* ---------------- certificati TLS dei nodi ---------------- */
+
+const certWarn = (/** @type {Thresholds | undefined} */ t) => t?.certWarnDays ?? 30;
+const certCrit = (/** @type {Thresholds | undefined} */ t) => t?.certCritDays ?? 7;
+
+/**
+ * Giorni interi rimanenti prima della scadenza del certificato TLS (negativo se già scaduto).
+ * @param {{ notAfter?: number | null }} cert
+ * @param {number} [nowSec]
+ * @returns {number | null}
+ */
+export function certDaysLeft(cert, nowSec = Date.now() / 1000) {
+  if (!cert || typeof cert.notAfter !== 'number' || !Number.isFinite(cert.notAfter) || cert.notAfter <= 0)
+    return null;
+  return Math.floor((cert.notAfter - nowSec) / 86400);
+}
+
+/**
+ * Problemi del certificato TLS di un nodo rispetto alle soglie (default 30 giorni attenzione, 7 giorni critico).
+ * @param {{ notAfter?: number | null }} cert
+ * @param {Thresholds | undefined} t
+ * @param {number} [nowSec]
+ * @returns {Problem[]}
+ */
+export function certProblems(cert, t, nowSec = Date.now() / 1000) {
+  const daysLeft = certDaysLeft(cert, nowSec);
+  if (daysLeft === null || typeof cert.notAfter !== 'number') return [];
+  if (cert.notAfter <= nowSec) return [{ severity: 'critical', kind: 'expired', daysLeft }];
+  if (daysLeft <= certCrit(t)) return [{ severity: 'critical', kind: 'expiring', daysLeft }];
+  if (daysLeft <= certWarn(t)) return [{ severity: 'warning', kind: 'expiring', daysLeft }];
+  return [];
+}
+
+/** Stato complessivo del certificato TLS (`ok`, `warning`, `critical`, oppure `pending` se assente). */
+export function certStatus(cert, t, nowSec = Date.now() / 1000) {
+  if (!cert || typeof cert.notAfter !== 'number') return 'pending';
+  return worst(certProblems(cert, t, nowSec));
 }

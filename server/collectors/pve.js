@@ -1,5 +1,5 @@
 import { list, num, record, text } from '../lib/clean.js';
-import { failedTasks, isErr, normalizeDisk, normalizePool, settle } from './normalize.js';
+import { failedTasks, isErr, normalizeDisk, normalizeNodeCert, normalizePool, settle } from './normalize.js';
 import { collectPveBackups } from './backups.js';
 
 /**
@@ -40,17 +40,24 @@ export async function collectPve(_server, { api }) {
   const disks = [];
   const pools = [];
   const storages = [];
+  const certs = [];
 
   await Promise.all(
     nodes
       .filter((n) => n.online)
       .map(async (n) => {
         const node = encodeURIComponent(n.name);
-        const [diskList, zfsList, storageList] = await Promise.all([
+        const [diskList, zfsList, storageList, certInfo] = await Promise.all([
           settle(api.get(`/nodes/${node}/disks/list`)),
           settle(api.get(`/nodes/${node}/disks/zfs`)),
           settle(api.get(`/nodes/${node}/storage`)),
+          settle(api.get(`/nodes/${node}/certificates/info`)),
         ]);
+
+        if (!isErr(certInfo)) {
+          const cert = normalizeNodeCert(n.name, certInfo);
+          if (cert) certs.push(cert);
+        }
 
         if (isErr(diskList)) warnings.push(`${n.name}: impossibile leggere i dischi (${diskList.__error})`);
         else for (const d of list(diskList)) disks.push(normalizeDisk(n.name, d));
@@ -116,6 +123,7 @@ export async function collectPve(_server, { api }) {
       ? { name: text(clusterInfo.name), quorate: Boolean(clusterInfo.quorate), nodes: num(clusterInfo.nodes) }
       : null,
     nodes,
+    certs: certs.sort((a, b) => a.node.localeCompare(b.node)),
     disks: disks.sort((a, b) => a.node.localeCompare(b.node) || a.devpath.localeCompare(b.devpath)),
     pools,
     storages: dedupStorages,

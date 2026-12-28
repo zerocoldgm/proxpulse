@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { config } from '../config.js';
 import { evaluate as evaluateWith } from './health.js';
 import { findBadDevices } from '../../shared/health.js';
+import { normalizeNodeCert } from '../collectors/normalize.js';
 
 const evaluate = (snapshot) => evaluateWith(snapshot, config.thresholds);
 
@@ -178,4 +179,45 @@ test('profilo essenziale: controlla online, dischi e RAID ma ignora avvisi di ba
   // ma un disco guasto o RAID degradato continua a scattare subito
   s.disks.push({ node: 'pve1', devpath: '/dev/sdb', health: 'FAILED', wearout: null });
   assert.equal(evaluate(s).status, 'critical');
+});
+
+test('certificati TLS: normalizzazione priorità pveproxy-ssl.pem e soglie 30g/7g/scaduto', () => {
+  const nowSec = Math.floor(Date.now() / 1000);
+  // su PVE vince pveproxy-ssl.pem (ACME) rispetto a pve-ssl.pem e viene ignorata la root CA
+  const chosen = normalizeNodeCert('pve1', [
+    { filename: 'pve-root-ca.pem', issuer: '/CN=Proxmox', notafter: nowSec + 3650 * 86400 },
+    { filename: 'pve-ssl.pem', issuer: '/CN=Proxmox', notafter: nowSec + 400 * 86400 },
+    {
+      filename: 'pveproxy-ssl.pem',
+      issuer: "/C=US/O=Let's Encrypt/CN=R11",
+      subject: '/CN=pve1.example.it',
+      notafter: nowSec + 20 * 86400 + 3600,
+    },
+  ]);
+  assert.equal(chosen.filename, 'pveproxy-ssl.pem');
+  assert.equal(chosen.kind, 'acme');
+
+  // > 30 giorni: ok
+  const okSnap = { ...base(), certs: [{ ...chosen, notAfter: nowSec + 60 * 86400 }] };
+  assert.deepEqual(evaluate(okSnap), { status: 'ok', issues: [] });
+
+  // <= 30 giorni: warning
+  const warnSnap = { ...base(), certs: [chosen] };
+  const warnRes = evaluate(warnSnap);
+  assert.equal(warnRes.status, 'warning');
+  assert.equal(warnRes.issues[0].category, 'cert');
+  assert.equal(warnRes.issues[0].id, 'tls-cert|pve1');
+  assert.match(warnRes.issues[0].message, /in scadenza tra 20 giorni/);
+
+  // <= 7 giorni: critical
+  const critSnap = { ...base(), certs: [{ ...chosen, notAfter: nowSec + 5 * 86400 + 3600 }] };
+  const critRes = evaluate(critSnap);
+  assert.equal(critRes.status, 'critical');
+  assert.match(critRes.issues[0].message, /in scadenza tra 5 giorni/);
+
+  // già scaduto: critical con SCADUTO
+  const expSnap = { ...base(), certs: [{ ...chosen, notAfter: nowSec - 2 * 86400 - 3600 }] };
+  const expRes = evaluate(expSnap);
+  assert.equal(expRes.status, 'critical');
+  assert.match(expRes.issues[0].message, /SCADUTO/);
 });

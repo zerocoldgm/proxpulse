@@ -39,3 +39,10 @@ test('grafici di andamento: tooltip, periodo e tabella', async ({ page }) => {
   await trends.getByRole('button', { name: /Tabella/ }).click();
   await expect(trends.getByRole('table').first()).toBeVisible();
 });
+
+test('certificati TLS dei nodi: scadenza in evidenza e guida al rinnovo pronta', async ({ page }) => {
+  const tls = card(page, 'Certificati TLS dei nodi');
+  await expect(tls).toBeVisible();
+  await expect(tls).toContainText('pveproxy-ssl.pem');
+  await expect(tls).toContainText('pvenode acme cert renew --force');
+});

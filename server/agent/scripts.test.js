@@ -615,3 +615,38 @@ test('agent v12: doctor, backoff cache su comando fallito e zero rumore systemd 
     fs.rmSync(failCountFile, { force: true });
   }
 });
+
+test('agent v13: raccoglie la scadenza del certificato TLS anche via fallback openssl', async () => {
+  const own = standalone('nodo-v13');
+  const certDir = `${base}/nodo-v13/etc/pve/local`;
+  fs.mkdirSync(certDir, { recursive: true });
+  execFileSync(
+    'openssl',
+    [
+      'req',
+      '-x509',
+      '-newkey',
+      'rsa:2048',
+      '-nodes',
+      '-days',
+      '20',
+      '-subj',
+      '/CN=nodo-v13.lan',
+      '-keyout',
+      `${certDir}/pve-ssl.key`,
+      '-out',
+      `${certDir}/pve-ssl.pem`,
+    ],
+    { stdio: 'ignore' },
+  );
+  const run = await onNode('nodo-v13', `${scripts}/install.sh`, ['--url', url, '--token', own.token]);
+  assert.equal(run.code, 0, run.output);
+  const report = services.reports.getNodeReports(own.id)[0];
+  const certSection = report?.api?.['/nodes/nodo-v13/certificates/info']?.data;
+  assert.ok(
+    Array.isArray(certSection) && certSection.length === 1,
+    'certificato inviato dal fallback openssl',
+  );
+  assert.equal(certSection[0].filename, 'pve-ssl.pem');
+  assert.ok(certSection[0].notafter > Math.floor(Date.now() / 1000) + 15 * 86400);
+});

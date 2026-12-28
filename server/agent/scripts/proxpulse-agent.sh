@@ -24,7 +24,7 @@
 set -uo pipefail
 umask 077   # report, cache e file temporanei leggibili solo da root
 
-AGENT_VERSION=12
+AGENT_VERSION=13
 ROOT="${PROXPULSE_ROOT:-}"   # cartella usata al posto di / : serve solo alle prove automatiche
 BIN="$ROOT/usr/local/bin/proxpulse-agent"
 CONF="$ROOT/etc/proxpulse-agent.conf"
@@ -123,7 +123,7 @@ case "${1:-}" in
       echo "• Timer systemd: $(systemctl is-active proxpulse-agent.timer 2>/dev/null || echo 'non attivo')"
     fi
     found_tools=""
-    for tool in curl gzip flock timeout smartctl zpool perl storcli64 storcli perccli64 perccli ssacli hpssacli arcconf; do
+    for tool in curl gzip flock timeout openssl smartctl zpool perl storcli64 storcli perccli64 perccli ssacli hpssacli arcconf; do
       command -v "$tool" >/dev/null 2>&1 && found_tools="${found_tools:+$found_tools, }$tool"
     done
     echo "• Strumenti trovati: ${found_tools:-nessuno}"
@@ -164,6 +164,7 @@ esac
 
 SLOW_CACHE_SEC="${PROXPULSE_SLOW_CACHE:-600}"
 BACKUP_CACHE_SEC="${PROXPULSE_BACKUP_CACHE:-1800}"
+CERT_CACHE_SEC="${PROXPULSE_CERT_CACHE:-21600}"
 CMD_TIMEOUT="${PROXPULSE_TIMEOUT:-45}"
 AUTH_TOKEN="${PROXPULSE_TOKEN:-${PROXPULSE_SITE_TOKEN:-}}"
 [ -n "$AUTH_TOKEN" ] || { echo "Token mancante in $CONF: reinstalla l'agent dal pannello ProxPulse." >&2; exit 1; }
@@ -418,9 +419,46 @@ collect_disk_smart() {
   printf '[%s]\n' "$lines"
 }
 
+# Certificato TLS attivo del nodo (scadenza, emittente, fingerprint). Cache 6 ore, 100% sola lettura.
+# Usa l'API nativa Proxmox e ripiega su openssl in sola lettura (PVE 6 o CLI minimali).
+collect_tls_cert() {
+  local raw="" f="" cand="" fname="" end_str="" start_str="" not_after="" not_before="" issuer="" subject="" fp=""
+  if [ "$PRODUCT" = pve ]; then
+    raw=$(tcmd "$CMD_TIMEOUT" pvesh get "/nodes/$NODE/certificates/info" --output-format json 2>/dev/null || true)
+  elif [ "$PRODUCT" = pbs ]; then
+    raw=$(tcmd "$CMD_TIMEOUT" proxmox-backup-debug api get /nodes/localhost/certificates/info --output-format json 2>/dev/null || true)
+  fi
+  if [[ "$raw" == *"\"notafter\""* ]]; then
+    printf '%s\n' "$raw"
+    return 0
+  fi
+  command -v openssl >/dev/null || { echo '[]'; return 0; }
+  if [ "$PRODUCT" = pve ]; then
+    for cand in "$ROOT/etc/pve/nodes/$NODE/pveproxy-ssl.pem" "$ROOT/etc/pve/nodes/$NODE/pve-ssl.pem" "$ROOT/etc/pve/local/pve-ssl.pem"; do
+      if [ -r "$cand" ]; then f="$cand"; break; fi
+    done
+  elif [ "$PRODUCT" = pbs ]; then
+    [ -r "$ROOT/etc/proxmox-backup/proxy.pem" ] && f="$ROOT/etc/proxmox-backup/proxy.pem"
+  fi
+  [ -n "$f" ] || { echo '[]'; return 0; }
+  fname=$(basename "$f")
+  end_str=$(tcmd 5 openssl x509 -in "$f" -noout -enddate 2>/dev/null | sed 's/^notAfter=//' || true)
+  start_str=$(tcmd 5 openssl x509 -in "$f" -noout -startdate 2>/dev/null | sed 's/^notBefore=//' || true)
+  [ -n "$end_str" ] && not_after=$(date -d "$end_str" +%s 2>/dev/null || true)
+  [ -n "$start_str" ] && not_before=$(date -d "$start_str" +%s 2>/dev/null || true)
+  [[ "$not_after" =~ ^[0-9]+$ ]] || { echo '[]'; return 0; }
+  [[ "$not_before" =~ ^[0-9]+$ ]] || not_before=0
+  issuer=$(tcmd 5 openssl x509 -in "$f" -noout -issuer 2>/dev/null | sed 's/^issuer= *//' | tr -d '"\\\r\n' || true)
+  subject=$(tcmd 5 openssl x509 -in "$f" -noout -subject 2>/dev/null | sed 's/^subject= *//' | tr -d '"\\\r\n' || true)
+  fp=$(tcmd 5 openssl x509 -in "$f" -noout -fingerprint -sha256 2>/dev/null | sed 's/^.*=//' | tr -d '"\\\r\n ' || true)
+  printf '[{"filename":"%s","notbefore":%s,"notafter":%s,"issuer":"%s","subject":"%s","fingerprint":"%s"}]\n' \
+    "$fname" "$not_before" "$not_after" "$issuer" "$subject" "$fp"
+}
+
 if [ "$PRODUCT" = pve ]; then
   log "• Agent versione $AGENT_VERSION su Proxmox VE, nodo $NODE"
   api_cached /version "$SLOW_CACHE_SEC"
+  cached "api /nodes/$NODE/certificates/info" "$CERT_CACHE_SEC" collect_tls_cert
   section "api /cluster/status"
   cat "$CLUSTER_STATUS_TMP" >> "$OUT"
   echo >> "$OUT"
@@ -443,6 +481,7 @@ if [ "$PRODUCT" = pve ]; then
 elif [ "$PRODUCT" = pbs ]; then
   log "• Agent versione $AGENT_VERSION su Proxmox Backup Server, nodo $NODE"
   api_cached /version "$SLOW_CACHE_SEC"
+  cached "api /nodes/localhost/certificates/info" "$CERT_CACHE_SEC" collect_tls_cert
   for p in /nodes/localhost/status /nodes/localhost/disks/zfs; do
     api "$p"
   done

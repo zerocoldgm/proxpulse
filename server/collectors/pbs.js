@@ -1,5 +1,5 @@
 import { list, num, record, text } from '../lib/clean.js';
-import { failedTasks, isErr, normalizeDisk, normalizePool, settle } from './normalize.js';
+import { failedTasks, isErr, normalizeDisk, normalizeNodeCert, normalizePool, settle } from './normalize.js';
 import { collectPbsBackups } from './backups.js';
 
 /** Raccoglie lo stato di un Proxmox Backup Server (vedi collectPve per `api`). */
@@ -10,13 +10,16 @@ export async function collectPbs(server, { api, nodeName = server.name }) {
   const node = 'localhost';
   const warnings = [];
 
-  const [statusRaw, diskList, zfsList, usage, tasks] = await Promise.all([
+  const [statusRaw, diskList, zfsList, usage, tasks, certInfo] = await Promise.all([
     settle(api.get(`/nodes/${node}/status`)),
     settle(api.get(`/nodes/${node}/disks/list`)),
     settle(api.get(`/nodes/${node}/disks/zfs`)),
     settle(api.get('/status/datastore-usage')),
     settle(api.get(`/nodes/${node}/tasks`, { errors: 'true', limit: '50' })),
+    settle(api.get(`/nodes/${node}/certificates/info`)),
   ]);
+  const cert = isErr(certInfo) ? null : normalizeNodeCert(nodeName, certInfo);
+  const certs = cert ? [cert] : [];
 
   const status = isErr(statusRaw) ? {} : record(statusRaw);
   if (isErr(statusRaw)) warnings.push(`Stato nodo non disponibile (${statusRaw.__error})`);
@@ -71,6 +74,7 @@ export async function collectPbs(server, { api, nodeName = server.name }) {
     latencyMs,
     cluster: null,
     nodes,
+    certs,
     disks,
     pools,
     storages,

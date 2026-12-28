@@ -97,3 +97,57 @@ export function failedTasks(tasks, node) {
       endtime: num(t.endtime),
     }));
 }
+
+/**
+ * Seleziona e normalizza il certificato TLS attivo di un nodo PVE o PBS da `/nodes/{node}/certificates/info`.
+ * Su PVE dà priorità a `pveproxy-ssl.pem` (ACME / custom) rispetto a `pve-ssl.pem` (default del nodo),
+ * ignorando la CA di cluster `pve-root-ca.pem`. Su PBS usa `proxy.pem`.
+ */
+export function normalizeNodeCert(node, rawList) {
+  const entries = list(rawList, 32).filter((c) => {
+    const na = num(c?.notafter);
+    return na !== null && na > 0;
+  });
+  if (!entries.length) return null;
+
+  const byFile = (name) => entries.find((c) => text(c.filename, 64) === name);
+  const chosen =
+    byFile('pveproxy-ssl.pem') ||
+    byFile('proxy.pem') ||
+    byFile('pve-ssl.pem') ||
+    entries.find((c) => !/root-ca|ca\.pem/i.test(text(c.filename, 64)));
+  if (!chosen) return null;
+
+  const filename = text(chosen.filename, 64) || 'cert.pem';
+  const subject = text(chosen.subject, 240);
+  const issuer = text(chosen.issuer, 240);
+  const notBefore = num(chosen.notbefore);
+  const notAfter = num(chosen.notafter);
+  const fingerprint = text(chosen.fingerprint, 128);
+  const san = list(chosen.san, 16)
+    .map((x) => text(x, 120))
+    .filter(Boolean);
+
+  let kind = 'custom';
+  if (/let'?s encrypt|zerossl|buypass|google trust services|acme/i.test(issuer)) {
+    kind = 'acme';
+  } else if (
+    /proxmox/i.test(issuer) ||
+    (subject && issuer && subject === issuer) ||
+    (filename === 'pve-ssl.pem' && !issuer)
+  ) {
+    kind = 'self-signed';
+  }
+
+  return {
+    node,
+    filename,
+    subject,
+    issuer,
+    kind,
+    notBefore,
+    notAfter,
+    fingerprint,
+    san,
+  };
+}

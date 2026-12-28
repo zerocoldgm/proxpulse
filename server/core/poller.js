@@ -29,6 +29,7 @@ function emptySnapshot(server) {
     version: null,
     cluster: null,
     nodes: [],
+    certs: [],
     disks: [],
     pools: [],
     storages: [],

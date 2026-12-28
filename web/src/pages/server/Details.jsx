@@ -13,6 +13,8 @@ import {
   Network,
   List,
   CircleCheck,
+  ShieldCheck,
+  ShieldAlert,
 } from 'lucide-react';
 import {
   Card,
@@ -27,7 +29,15 @@ import {
 import { DiskTable, PoolCard, IssueList } from '../../components/health.jsx';
 import { DriveBayView } from '../../components/DriveBayView.jsx';
 import { StorageRaidTopology } from '../../components/StorageRaidTopology.jsx';
-import { diskStatus, hwDriveStatus, poolStatus, storageStatus } from '../../../../shared/health.js';
+import { TlsCertCard } from './TlsCertCard.jsx';
+import {
+  certDaysLeft,
+  certStatus,
+  diskStatus,
+  hwDriveStatus,
+  poolStatus,
+  storageStatus,
+} from '../../../../shared/health.js';
 import { bytes, pct, uptime, dateTime } from '../../format.js';
 
 /** LED dei dischi appartenenti a uno specifico nodo del server. */
@@ -92,6 +102,13 @@ export function Details({ s, thresholds, hwCard, backupsCard, trendsCard }) {
   const totalStorUsed = (s.storages || []).reduce((a, x) => a + (x.used || 0), 0);
   const totalStorCap = (s.storages || []).reduce((a, x) => a + (x.total || 0), 0);
   const storPct = totalStorCap ? Math.round((totalStorUsed / totalStorCap) * 100) : 0;
+
+  const certs = s.certs || [];
+  const certByNode = new Map(certs.map((c) => [c.node, c]));
+  const hasCertAlert = certs.some((c) => {
+    const st = certStatus(c, thresholds);
+    return st === 'warning' || st === 'critical';
+  });
 
   return (
     <div className="space-y-6">
@@ -192,6 +209,9 @@ export function Details({ s, thresholds, hwCard, backupsCard, trendsCard }) {
             const leds = nodeDiskLeds(s, n.name, thresholds);
             const nodeFailed = leds.filter((l) => l.status === 'critical').length;
             const nodeWarn = leds.filter((l) => l.status === 'warning').length;
+            const nodeCert = certByNode.get(n.name);
+            const nodeCertSt = nodeCert ? certStatus(nodeCert, thresholds) : null;
+            const nodeCertDays = nodeCert ? certDaysLeft(nodeCert) : null;
 
             return (
               <div
@@ -294,9 +314,31 @@ export function Details({ s, thresholds, hwCard, backupsCard, trendsCard }) {
                       </div>
                     )}
 
-                    <div className="mt-auto flex items-center gap-1.5 text-xs text-muted">
-                      <Clock className="h-3.5 w-3.5 text-faint" />
-                      <span>Uptime {uptime(n.uptime)}</span>
+                    <div className="mt-auto flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
+                      <span className="inline-flex items-center gap-1.5">
+                        <Clock className="h-3.5 w-3.5 text-faint" />
+                        <span>Uptime {uptime(n.uptime)}</span>
+                      </span>
+                      {nodeCert && nodeCertDays !== null && (
+                        <a
+                          href="#server-tls-certs"
+                          className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium transition-opacity hover:opacity-85 ${
+                            nodeCertSt === 'critical'
+                              ? 'border-crit/40 bg-crit/10 text-crit'
+                              : nodeCertSt === 'warning'
+                                ? 'border-warn/40 bg-warn/10 text-warn'
+                                : 'border-ok/30 bg-ok/10 text-ok'
+                          }`}
+                          title="Stato certificato TLS e guida al rinnovo"
+                        >
+                          {nodeCertSt === 'ok' ? (
+                            <ShieldCheck className="h-3 w-3" />
+                          ) : (
+                            <ShieldAlert className="h-3 w-3" />
+                          )}
+                          <span>{nodeCertDays < 0 ? 'TLS SCADUTO' : `TLS ${nodeCertDays}g`}</span>
+                        </a>
+                      )}
                     </div>
                   </div>
                 ) : (
@@ -311,6 +353,8 @@ export function Details({ s, thresholds, hwCard, backupsCard, trendsCard }) {
           })}
         </div>
       </section>
+
+      {hasCertAlert && <TlsCertCard certs={certs} serverType={s.type} thresholds={thresholds} />}
 
       {/* Sezione visuale integrata Storage, RAID e Dischi (Bay dischi | Mappa RAID | Dettagli tecnici) */}
       <section aria-labelledby="server-storage-raid-heading" className="space-y-4">
@@ -469,6 +513,9 @@ export function Details({ s, thresholds, hwCard, backupsCard, trendsCard }) {
       </Card>
 
       {backupsCard}
+      {!hasCertAlert && certs.length > 0 && (
+        <TlsCertCard certs={certs} serverType={s.type} thresholds={thresholds} />
+      )}
       {trendsCard}
 
       {s.failedTasks.length > 0 && (

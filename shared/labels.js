@@ -26,5 +26,6 @@ export const CATEGORY_LABEL = {
   agent: 'Agent RAID',
   proxpulse: 'Backup di ProxPulse',
   backup: 'Backup VM/CT',
+  cert: 'Certificato TLS',
   maintenance: 'Manutenzione',
 };
