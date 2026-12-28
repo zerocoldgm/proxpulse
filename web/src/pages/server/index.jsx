@@ -14,6 +14,7 @@ import {
   ExternalLink,
   Cpu,
   StickyNote,
+  ChevronRight,
 } from 'lucide-react';
 import AgentModal from '../../components/AgentModal.jsx';
 import { BackupsCard } from '../../components/backups.jsx';
@@ -88,14 +89,24 @@ export default function ServerDetail() {
             {server.type === 'pbs' ? <Archive className="h-6 w-6" /> : <Network className="h-6 w-6" />}
           </span>
           <div>
-            {server.site && (
-              <Link
-                to={`/sites/${encodeURIComponent(server.site)}`}
-                className="mb-1 inline-flex items-center gap-1 text-xs font-medium text-muted hover:text-accent-text"
-              >
-                <MapPin className="h-3 w-3" /> {server.site}
+            <nav aria-label="Percorso" className="mb-1 flex flex-wrap items-center gap-1 text-xs text-muted">
+              <Link to="/" className="transition hover:text-accent-text">
+                Panoramica
               </Link>
-            )}
+              {server.site && (
+                <>
+                  <ChevronRight className="h-3 w-3 text-faint" aria-hidden="true" />
+                  <Link
+                    to={`/sites/${encodeURIComponent(server.site)}`}
+                    className="inline-flex items-center gap-1 font-medium transition hover:text-accent-text"
+                  >
+                    <MapPin className="h-3 w-3" /> {server.site}
+                  </Link>
+                </>
+              )}
+              <ChevronRight className="h-3 w-3 text-faint" aria-hidden="true" />
+              <span className="font-medium text-fg">{server.name}</span>
+            </nav>
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-xl font-semibold tracking-tight">{server.name}</h1>
               <TypeBadge type={server.type} />
@@ -221,9 +232,22 @@ export default function ServerDetail() {
           hwCard={<HwCard s={s} thresholds={thresholds} onAgent={() => setAgentOpen(true)} />}
           backupsCard={<BackupsCard s={s} server={server} thresholds={thresholds} onChange={load} />}
           trendsCard={<TrendsCard serverId={server.id} />}
+          eventsCard={
+            events.length > 0 ? (
+              <Card>
+                <CardHeader
+                  icon={History}
+                  title="Cronologia recente del server"
+                  subtitle="Problemi, sostituzioni disco e manutenzioni registrate"
+                />
+                <EventTimeline events={events} showServer={false} />
+              </Card>
+            ) : null
+          }
+          eventsCount={events.length}
         />
       )}
-      {events.length > 0 && (
+      {!s?.reachable && events.length > 0 && (
         <Card className="mt-6">
           <CardHeader
             icon={History}

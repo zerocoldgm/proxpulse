@@ -1,7 +1,8 @@
-import { DatabaseBackup, Info, ShieldCheck } from 'lucide-react';
+import { useState } from 'react';
+import { ChevronDown, Cloud, DatabaseBackup, Info, Lock, MoveRight, ShieldCheck } from 'lucide-react';
 import { useData } from '../../data.jsx';
 import { Loading, useApi } from '../../useApi.jsx';
-import { Card, CardHeader, PageHeader } from '../../components/ui.jsx';
+import { Card, CardHeader, MetricStrip, PageHeader } from '../../components/ui.jsx';
 import { ExportCard } from './ExportCard.jsx';
 import { AutoCard } from './AutoCard.jsx';
 import { OffsiteCard } from './OffsiteCard.jsx';
@@ -19,34 +20,92 @@ const STEPS = [
 export default function Backup() {
   const { refresh } = useData();
   const { data: info, error, reload: load } = useApi('/backup');
+  const [showGuide, setShowGuide] = useState(false);
 
   return (
-    <>
+    <div className="space-y-4">
       <PageHeader
         icon={DatabaseBackup}
         iconTone="cyan"
         title="Backup e migrazione"
-        subtitle="Per cambiare server senza ricollegare i nodi delle sedi"
+        subtitle="Backup cifrati AES-256 e migrazione server senza ricollegare i nodi delle sedi"
       />
-      <Card className="mb-6">
-        <CardHeader icon={Info} title="Come passare a un nuovo server" />
-        <ol className="space-y-2 p-5 text-sm text-muted">
-          {STEPS.map((step, i) => (
-            <li key={step} className="flex gap-3">
-              <span className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-surface-3 text-[11px] font-semibold text-fg">
-                {i + 1}
-              </span>
-              <span>{step}</span>
-            </li>
-          ))}
-        </ol>
-        <p className="flex items-center gap-2 border-t border-line px-5 py-3 text-xs text-faint">
-          <ShieldCheck className="h-3.5 w-3.5" /> Il backup contiene i token delle sedi: è cifrato
-          (AES-256-GCM) e non si apre senza la passphrase.
-        </p>
+
+      {info && (
+        <MetricStrip
+          ariaLabel="Stato backup ProxPulse"
+          items={[
+            {
+              icon: DatabaseBackup,
+              label: 'Backup automatici',
+              value: info.auto?.enabled ? `${info.auto.count || 0} file` : 'Spenti',
+              sub: info.auto?.enabled ? 'Cifrati automaticamente' : 'Imposta BACKUP_PASSPHRASE',
+              status: info.auto?.enabled ? 'ok' : 'warning',
+            },
+            {
+              icon: Cloud,
+              label: 'Copia offsite',
+              value: info.offsite?.webdav?.enabled || info.offsite?.email?.enabled ? 'Attiva' : 'Spenta',
+              sub: 'WebDAV / Storage Box / Email',
+              status: info.offsite?.webdav?.enabled || info.offsite?.email?.enabled ? 'ok' : 'pending',
+            },
+            {
+              icon: Lock,
+              label: 'Cifratura',
+              value: 'AES-256-GCM',
+              sub: 'Protetti da passphrase',
+              status: 'ok',
+            },
+            {
+              icon: MoveRight,
+              label: 'Migrazione agent',
+              value: info.agentMoveTo ? 'Attiva' : 'Pronta',
+              sub: info.agentMoveTo ? info.agentMoveTo : 'Zero riconfigurazioni',
+              status: info.agentMoveTo ? 'info' : 'ok',
+            },
+          ]}
+        />
+      )}
+
+      {/* Guida migrazione richiudibile così Export e Ripristino sono subito in alto */}
+      <Card>
+        <CardHeader
+          icon={Info}
+          title="Come passare a un nuovo server (5 passi)"
+          subtitle="Il backup contiene i token delle sedi cifrati AES-256-GCM"
+          right={
+            <button
+              type="button"
+              onClick={() => setShowGuide((v) => !v)}
+              aria-expanded={showGuide}
+              className="btn-ghost px-2.5 py-1 text-xs"
+            >
+              <span>{showGuide ? 'Nascondi guida' : 'Mostra passi'}</span>
+              <ChevronDown className={`h-3.5 w-3.5 transition-transform ${showGuide ? 'rotate-180' : ''}`} />
+            </button>
+          }
+        />
+        {showGuide && (
+          <>
+            <ol className="pp-enter space-y-2 p-5 text-sm text-muted">
+              {STEPS.map((step, i) => (
+                <li key={step} className="flex gap-3">
+                  <span className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-surface-3 text-[11px] font-semibold text-fg">
+                    {i + 1}
+                  </span>
+                  <span>{step}</span>
+                </li>
+              ))}
+            </ol>
+            <p className="flex items-center gap-2 border-t border-line/70 px-5 py-3 text-xs text-faint">
+              <ShieldCheck className="h-3.5 w-3.5" /> Il backup non si apre senza la passphrase.
+            </p>
+          </>
+        )}
       </Card>
-      {error && <Loading error={error} className="mb-6" />}
-      <div className="grid gap-6 xl:grid-cols-2">
+
+      {error && <Loading error={error} />}
+      <div className="grid gap-5 xl:grid-cols-2">
         <ExportCard />
         <AutoCard auto={info?.auto} />
         {info?.offsite && (
@@ -60,6 +119,6 @@ export default function Backup() {
         />
         <MoveCard current={info?.agentMoveTo} onChange={load} />
       </div>
-    </>
+    </div>
   );
 }

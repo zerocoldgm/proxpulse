@@ -15,7 +15,7 @@ import { api } from '../../api.js';
 import { ActionResult, useAction } from '../../components/feedback.jsx';
 import { useData } from '../../data.jsx';
 import { Loading, useApi } from '../../useApi.jsx';
-import { Card, CardHeader, PageHeader, Panel, RingGauge, StatusDot } from '../../components/ui.jsx';
+import { Card, CardHeader, MetricStrip, PageHeader } from '../../components/ui.jsx';
 import { groupBySite } from '../../sites.js';
 import { AgentTable } from './AgentTable.jsx';
 import { SigningCard } from './SigningCard.jsx';
@@ -39,48 +39,60 @@ function FleetSummary({ fleet, readyServers, inProgress, busy, onCanary, onUpdat
   ].filter(Boolean);
 
   return (
-    <Panel className="space-y-4 p-5">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div className="flex min-w-0 items-center gap-4">
-          <StatusDot status={todo.length ? 'warning' : 'ok'} size="h-3 w-3" />
-          <div className="min-w-0">
-            <div className="text-lg font-semibold leading-snug">
-              {todo.length
-                ? `${plural(nodes.length - okCount, 'nodo', 'nodi')} da sistemare su ${nodes.length}`
-                : `Agent aggiornato su ${plural(nodes.length, 'nodo', 'nodi')}`}
-            </div>
-            <div className="mt-0.5 text-xs text-muted">
-              {todo.length ? `${todo.join(' · ')} · ` : ''}ultima versione dell'agent: {fleet.latest}
-            </div>
-          </div>
-        </div>
-        <div className="flex items-center gap-3">
-          {missingToolsNodes > 0 && (
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-warn/35 bg-warn/10 px-3 py-1 text-xs font-medium text-warn">
-              <Wrench className="h-3.5 w-3.5" />
-              {plural(missingToolsNodes, 'nodo', 'nodi')} con tool RAID da installare
-            </span>
-          )}
-          {nodes.length > 0 && <RingGauge value={pctOk} size={48} stroke={3.5} invert warn={99} crit={70} />}
-        </div>
-      </div>
+    <div className="space-y-3">
+      <MetricStrip
+        ariaLabel="Stato flotta agent"
+        items={[
+          {
+            icon: CircuitBoard,
+            label: 'Nodi allineati',
+            value: `${okCount}/${nodes.length}`,
+            sub: todo.length ? todo.join(' · ') : `Tutti alla v${fleet.latest}`,
+            ring: nodes.length ? pctOk : undefined,
+            ringInvert: true,
+            status: todo.length ? 'warning' : 'ok',
+          },
+          {
+            icon: ShieldCheck,
+            label: 'Versione Agent',
+            value: `v${fleet.latest}`,
+            sub: 'Firma Ed25519 + rollback .prev',
+            status: 'ok',
+          },
+          {
+            icon: Download,
+            label: 'Pronti da aggiornare',
+            value: `${readyServers.length}`,
+            sub: readyServers.length ? 'Aggiornabili in 1 clic' : 'Nessuno in coda',
+            status: readyServers.length ? 'info' : 'ok',
+          },
+          {
+            icon: Wrench,
+            label: 'Tool RAID sui nodi',
+            value: missingToolsNodes ? `${missingToolsNodes} da installare` : 'Completi',
+            sub: missingToolsNodes ? 'Vedi comando nella tabella' : 'Tutti i controller rilevati',
+            status: missingToolsNodes ? 'warning' : 'ok',
+          },
+        ]}
+      />
 
       {inProgress.length > 0 && (
-        <div className="flex items-center gap-3 rounded-xl border border-info/35 bg-info/10 px-4 py-3 text-xs text-info">
-          <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
+        <div className="card relative flex items-center gap-3 overflow-hidden px-4 py-2.5 text-xs text-info">
+          <span aria-hidden="true" className="absolute inset-y-0 left-0 w-1 bg-info" />
+          <Loader2 className="ml-2 h-4 w-4 shrink-0 animate-spin" />
           <span>
             <span className="font-semibold">
               Aggiornamento in corso su {plural(inProgress.length, 'server', 'server')}
             </span>{' '}
-            ({inProgress.map((s) => s.name).join(', ')}): i nodi installano la v{fleet.latest} al prossimo
-            invio, entro 60 secondi.
+            ({inProgress.map((s) => s.name).join(', ')}): i nodi installano la v{fleet.latest} entro 60s.
           </span>
         </div>
       )}
 
-      {readyServers.length > 0 ? (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-accent/35 bg-accent/10 px-4 py-3">
-          <span className="text-xs text-fg">
+      {readyServers.length > 0 && (
+        <div className="card relative flex flex-wrap items-center justify-between gap-3 overflow-hidden px-4 py-2.5">
+          <span aria-hidden="true" className="absolute inset-y-0 left-0 w-1 bg-accent" />
+          <span className="pl-2 text-xs text-fg">
             <span className="font-semibold">
               {plural(readyServers.length, 'server pronto', 'server pronti')}
             </span>{' '}
@@ -109,16 +121,8 @@ function FleetSummary({ fleet, readyServers, inProgress, busy, onCanary, onUpdat
             </button>
           </div>
         </div>
-      ) : (
-        <div className="flex items-center gap-2 text-xs text-muted">
-          <ShieldCheck className="h-4 w-4 shrink-0 text-ok" />
-          <span>
-            Ogni aggiornamento degli agent verifica firma Ed25519, sintassi bash e avvio, salvando
-            automaticamente la copia precedente in <span className="font-mono">.prev</span> per rollback.
-          </span>
-        </div>
       )}
-    </Panel>
+    </div>
   );
 }
 

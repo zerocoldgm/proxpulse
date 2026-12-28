@@ -45,15 +45,44 @@ export function useApi(path, { refreshMs = 0, refreshOn } = {}) {
 }
 
 /**
- * Messaggio mostrato finché una pagina (o una scheda) non ha i suoi dati.
+ * Skeleton animato commerciale mostrato finché una pagina (o una scheda) non ha i suoi dati.
  * @param {{ error?: string, className?: string }} props
  */
 export function Loading({ error, className = '' }) {
-  return error ? (
-    <p role="alert" className={`text-sm text-crit ${className}`}>
-      {error}
-    </p>
-  ) : (
-    <p className={`text-sm text-muted ${className}`}>Caricamento…</p>
+  if (error) {
+    return (
+      <p
+        role="alert"
+        className={`rounded-xl border border-crit/35 bg-crit/10 px-4 py-3 text-sm text-crit ${className}`}
+      >
+        {error}
+      </p>
+    );
+  }
+  return (
+    <div role="status" aria-label="Caricamento in corso" className={`space-y-4 ${className}`}>
+      <span className="sr-only">Caricamento…</span>
+      <div className="flex items-center justify-between gap-4">
+        <div className="flex items-center gap-3">
+          <div className="pp-skeleton h-10 w-10 rounded-2xl" />
+          <div className="space-y-2">
+            <div className="pp-skeleton h-5 w-40 rounded-lg" />
+            <div className="pp-skeleton h-3 w-56 rounded-md" />
+          </div>
+        </div>
+        <div className="pp-skeleton hidden h-9 w-44 rounded-xl sm:block" />
+      </div>
+      <div className="card grid grid-cols-2 gap-4 p-4 sm:grid-cols-4">
+        <div className="pp-skeleton h-12 rounded-xl" />
+        <div className="pp-skeleton h-12 rounded-xl" />
+        <div className="pp-skeleton h-12 rounded-xl" />
+        <div className="pp-skeleton h-12 rounded-xl" />
+      </div>
+      <div className="grid gap-4 md:grid-cols-3">
+        <div className="pp-skeleton h-48 rounded-2xl" />
+        <div className="pp-skeleton h-48 rounded-2xl" />
+        <div className="pp-skeleton h-48 rounded-2xl" />
+      </div>
+    </div>
   );
 }

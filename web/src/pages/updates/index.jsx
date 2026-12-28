@@ -17,7 +17,7 @@ import {
 } from 'lucide-react';
 import { api } from '../../api.js';
 import { Loading, useApi } from '../../useApi.jsx';
-import { Card, CardHeader, PageHeader, Panel, StatusBadge } from '../../components/ui.jsx';
+import { Card, CardHeader, MetricStrip, PageHeader, Panel, StatusBadge } from '../../components/ui.jsx';
 import { CodeLine } from '../../components/CodeLine.jsx';
 import { ago, dateTime, uptime } from '../../format.js';
 import { ProxmoxNodesCard } from './ProxmoxNodesCard.jsx';
@@ -94,15 +94,54 @@ export default function Updates() {
         }
       />
 
-      <div className="space-y-6">
+      <div className="space-y-5">
+        <MetricStrip
+          ariaLabel="Stato versioni ProxPulse"
+          items={[
+            {
+              icon: Rocket,
+              label: 'Versione VPS',
+              value: `v${release.currentVersion}`,
+              sub: release.currentCommit ? `commit ${release.currentCommit}` : 'Installazione attiva',
+              status: 'ok',
+            },
+            {
+              icon: CheckCircle2,
+              label: 'Stato release',
+              value: release.updateAvailable ? latestLabel || 'Aggiornamento' : 'Aggiornato',
+              sub: release.updateAvailable
+                ? `+${release.behindCount || 1} novità disponibili`
+                : 'Ultima versione installata',
+              status: release.updateAvailable ? 'info' : 'ok',
+            },
+            {
+              icon: ShieldCheck,
+              label: 'Agent incluso',
+              value: `v${release.agentVersion}`,
+              sub:
+                preflight.agents.outdatedNodes > 0
+                  ? `${preflight.agents.outdatedNodes} nodi da allineare`
+                  : `${preflight.agents.totalNodes} nodi allineati`,
+              status: preflight.agents.outdatedNodes > 0 ? 'warning' : 'ok',
+              to: '/agents',
+            },
+            {
+              icon: Clock,
+              label: 'Uptime VPS',
+              value: uptime(preflight.uptimeSec),
+              sub: preflight.autoBackup.enabled ? 'Backup cifrato attivo' : 'Attiva backup cifrato',
+              status: preflight.autoBackup.enabled ? 'ok' : 'warning',
+              to: '/backup',
+            },
+          ]}
+        />
+
         {/* Hero stato versione corrente + pipeline di protezione automatica */}
-        <Panel
-          className={`p-6 ${
-            release.updateAvailable
-              ? 'border-accent/45 bg-gradient-to-br from-accent/12 via-surface to-surface'
-              : ''
-          }`}
-        >
+        <Panel className="relative overflow-hidden p-5">
+          <span
+            aria-hidden="true"
+            className={`absolute inset-x-0 top-0 h-[2px] ${release.updateAvailable ? 'bg-accent' : 'bg-ok'}`}
+          />
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div>
               <div className="flex flex-wrap items-center gap-2.5">

@@ -16,6 +16,7 @@ import {
   Webhook,
 } from 'lucide-react';
 import { api, errorText } from '../../api.js';
+import { notifyToast } from '../../toast.jsx';
 import { Card, CardHeader, Field, PageHeader, StatusDot, Toggle } from '../../components/ui.jsx';
 import { ActionResult } from '../../components/feedback.jsx';
 import { Loading, useApi } from '../../useApi.jsx';
@@ -81,6 +82,7 @@ export default function Notifications() {
       setForm(null);
       setSecrets({ email: '', telegram: '' });
       setSave({ ok: true, text: 'Impostazioni notifiche salvate con successo.' });
+      notifyToast('Impostazioni notifiche salvate');
       await reload();
       if (!settings) return;
     } catch (err) {

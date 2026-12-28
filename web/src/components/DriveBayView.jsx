@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { Bar, RingGauge, Segmented, StatusBadge, StatusDot } from './ui.jsx';
 import { IssueRunbookModal } from './IssueRunbookModal.jsx';
+import { notifyToast } from '../toast.jsx';
 import { diskStatus, hwDriveStatus, poolStatus } from '../../../shared/health.js';
 import { bytes } from '../format.js';
 import { fullName } from '../../../shared/servers.js';
@@ -396,6 +397,7 @@ export function DriveBayView({ servers, thresholds, showServerLink = true }) {
     try {
       await navigator.clipboard.writeText(serial);
       setCopied(true);
+      notifyToast(`Seriale ${serial} copiato negli appunti`);
       setTimeout(() => setCopied(false), 1800);
     } catch {
       /* ignore */
@@ -406,6 +408,7 @@ export function DriveBayView({ servers, thresholds, showServerLink = true }) {
     try {
       await navigator.clipboard.writeText(buildReplacementSheet(disk));
       setSheetCopied(true);
+      notifyToast('Scheda sostituzione disco copiata per il tecnico');
       setTimeout(() => setSheetCopied(false), 2200);
     } catch {
       /* ignore */

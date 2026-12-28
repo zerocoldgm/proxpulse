@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { api, errorText } from '../api.js';
 import { useData } from '../data.jsx';
+import { notifyToast } from '../toast.jsx';
 import { Loading, useApi } from '../useApi.jsx';
 import { Card, CardHeader, MetricStrip, PageHeader, Segmented } from '../components/ui.jsx';
 import { IssueList } from '../components/health.jsx';
@@ -72,6 +73,10 @@ export default function Alerts() {
       .then(() => {
         setError('');
         setFeedback('');
+        notifyToast(
+          issue.ackedAt ? 'Promemoria riattivati per questo avviso' : 'Avviso segnato come preso in carico',
+          'info',
+        );
       })
       .catch((err) => setError(err.message))
       .finally(reload);
@@ -82,7 +87,9 @@ export default function Alerts() {
     setError('');
     try {
       await Promise.all(unackedShown.map((i) => api.post('/alerts/ack', { key: i.key, on: true })));
-      setFeedback(`${unackedShown.length} problemi segnati come gestiti: promemoria in pausa.`);
+      const msg = `${unackedShown.length} problemi segnati come gestiti: promemoria in pausa.`;
+      setFeedback(msg);
+      notifyToast(msg);
     } catch (err) {
       setError(errorText(err));
     } finally {
@@ -97,7 +104,9 @@ export default function Alerts() {
     setError('');
     try {
       await api.post(`/servers/${issue.serverId}/maintenance`, { minutes: 120 });
-      setFeedback(`Manutenzione di 2 ore attivata su ${issue.server || 'server'}: notifiche silenziate.`);
+      const msg = `Manutenzione di 2 ore attivata su ${issue.server || 'server'}: notifiche silenziate.`;
+      setFeedback(msg);
+      notifyToast(msg, 'info');
       await Promise.all([reload(), refreshOverview()]);
     } catch (err) {
       setError(errorText(err));

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
   ArrowLeft,
+  ChevronRight,
   Cpu,
   Database,
   HardDrive,
@@ -219,12 +220,13 @@ export default function SiteDetail() {
             <MapPin className="h-6 w-6" />
           </span>
           <div>
-            <Link
-              to="/"
-              className="mb-1 inline-flex items-center gap-1 text-xs font-medium text-muted hover:text-accent-text"
-            >
-              <ArrowLeft className="h-3 w-3" /> Panoramica
-            </Link>
+            <nav aria-label="Percorso" className="mb-1 flex items-center gap-1 text-xs text-muted">
+              <Link to="/" className="transition hover:text-accent-text">
+                Panoramica
+              </Link>
+              <ChevronRight className="h-3 w-3 text-faint" aria-hidden="true" />
+              <span className="font-medium text-fg">{group.name}</span>
+            </nav>
             <div className="flex flex-wrap items-center gap-2.5">
               <h1 className="text-xl font-semibold tracking-tight">{group.name}</h1>
               <StatusBadge status={group.status} />

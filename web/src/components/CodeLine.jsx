@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Check, Copy } from 'lucide-react';
+import { notifyToast } from '../toast.jsx';
 
 async function copyText(/** @type {string} */ text) {
   if (navigator.clipboard && window.isSecureContext) {
@@ -29,6 +30,7 @@ export function CodeLine({ code }) {
   const copy = async () => {
     await copyText(code);
     setCopied(true);
+    notifyToast('Comando copiato negli appunti');
     setTimeout(() => setCopied(false), 1800);
   };
   return (

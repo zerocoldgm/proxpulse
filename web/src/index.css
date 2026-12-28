@@ -199,6 +199,39 @@ body {
   animation: pp-drawer-in 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
+@keyframes pp-toast-in {
+  from {
+    transform: translateY(10px) scale(0.97);
+  }
+  to {
+    transform: translateY(0) scale(1);
+  }
+}
+
+.pp-toast-in {
+  animation: pp-toast-in 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes pp-shimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+.pp-skeleton {
+  background: linear-gradient(
+    90deg,
+    var(--color-surface-2) 25%,
+    var(--color-surface-3) 50%,
+    var(--color-surface-2) 75%
+  );
+  background-size: 200% 100%;
+  animation: pp-shimmer 1.5s ease-in-out infinite;
+}
+
 @keyframes pp-backdrop-in {
   from {
     opacity: 0;
@@ -240,6 +273,8 @@ body {
   .ecg-scroll,
   .pp-enter,
   .pp-drawer-in,
+  .pp-toast-in,
+  .pp-skeleton,
   .pp-backdrop-in,
   .pp-led-live {
     animation: none;

@@ -10,6 +10,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 test('backup delle VM/CT: escludere e ricontrollare una macchina', async ({ page }) => {
+  await page.getByRole('button', { name: /Storage, Backup & TLS/ }).click();
   const backups = card(page, 'Backup delle VM/CT');
   const row = backups.getByRole('row').filter({ hasText: 'web03' });
   await expect(row).toContainText('Nessun job');
@@ -24,6 +25,7 @@ test('backup delle VM/CT: escludere e ricontrollare una macchina', async ({ page
 });
 
 test('grafici di andamento: tooltip, periodo e tabella', async ({ page }) => {
+  await page.getByRole('button', { name: /Andamento & Eventi/ }).click();
   const trends = card(page, 'Andamento e previsioni');
   const chart = trends.getByRole('img').first();
   await chart.scrollIntoViewIfNeeded();
@@ -41,6 +43,7 @@ test('grafici di andamento: tooltip, periodo e tabella', async ({ page }) => {
 });
 
 test('certificati TLS dei nodi: scadenza in evidenza e guida al rinnovo pronta', async ({ page }) => {
+  await page.getByRole('button', { name: /Apri guida rinnovo/ }).click();
   const tls = card(page, 'Certificati TLS dei nodi');
   await expect(tls).toBeVisible();
   await expect(tls).toContainText('pveproxy-ssl.pem');

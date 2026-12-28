@@ -3,6 +3,7 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { WifiOff } from 'lucide-react';
 import { api, NetworkError } from './api.js';
 import { DataProvider } from './data.jsx';
+import { ToastViewport } from './toast.jsx';
 import Layout from './components/Layout.jsx';
 import Logo from './components/Logo.jsx';
 import Login from './pages/Login.jsx';
@@ -101,6 +102,7 @@ export default function App() {
             </Route>
           </Routes>
         </Suspense>
+        <ToastViewport />
       </DataProvider>
     </BrowserRouter>
   );

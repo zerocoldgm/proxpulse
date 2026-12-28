@@ -7,8 +7,18 @@ import { ActionResult, useAction } from '../../components/feedback.jsx';
 import { useDialog } from '../../components/useDialog.js';
 import { api } from '../../api.js';
 import { useData } from '../../data.jsx';
+import { notifyToast } from '../../toast.jsx';
 import { Loading, useApi } from '../../useApi.jsx';
-import { Card, CardHeader, Field, PageHeader, Panel, Empty, StatusBadge } from '../../components/ui.jsx';
+import {
+  Card,
+  CardHeader,
+  Field,
+  MetricStrip,
+  PageHeader,
+  Panel,
+  Empty,
+  StatusBadge,
+} from '../../components/ui.jsx';
 import { groupBySite, siteNames } from '../../sites.js';
 import { ServerForm } from './ServerForm.jsx';
 import { ServerTable } from './ServerTable.jsx';
@@ -161,7 +171,9 @@ export default function Settings() {
     run(async () => {
       await api.del(`/servers/${target.id}`);
       await changed();
-      return `"${target.name}" rimosso dal monitoraggio.`;
+      const msg = `"${target.name}" rimosso dal monitoraggio.`;
+      notifyToast(msg, 'info');
+      return msg;
     });
   };
 
@@ -172,7 +184,9 @@ export default function Settings() {
     run(async () => {
       await api.put('/sites', { from, to });
       await changed();
-      return `Sede "${from}" rinominata in "${to}".`;
+      const msg = `Sede "${from}" rinominata in "${to}".`;
+      notifyToast(msg);
+      return msg;
     });
   };
 
@@ -190,8 +204,11 @@ export default function Settings() {
     })),
   );
 
+  const onlineServers = (servers || []).filter((s) => snapOf(s.id)?.reachable).length;
+  const namedSites = grouped.filter((g) => !g.unassigned).length;
+
   return (
-    <>
+    <div className="space-y-4">
       <PageHeader
         icon={Server}
         iconTone="blue"
@@ -199,30 +216,74 @@ export default function Settings() {
         subtitle="Organizza le tue sedi e collega nuovi server Proxmox VE o Backup Server in pochi secondi"
         right={
           <div className="flex flex-wrap gap-2">
-            <button className="btn-primary" onClick={() => setEnrollSite('')}>
-              <MapPin className="h-4 w-4" /> Nuova sede
+            <button className="btn-primary py-1.5 text-xs" onClick={() => setEnrollSite('')}>
+              <MapPin className="h-3.5 w-3.5" /> Nuova sede
             </button>
-            <button className="btn-ghost" onClick={() => setEditing({})}>
-              <Plus className="h-4 w-4" /> Aggiungi server
+            <button className="btn-ghost py-1.5 text-xs" onClick={() => setEditing({})}>
+              <Plus className="h-3.5 w-3.5" /> Aggiungi server
             </button>
           </div>
         }
       />
 
-      {result && (
-        <div className="mb-6">
-          <ActionResult result={result} />
-        </div>
+      {servers && servers.length > 0 && (
+        <MetricStrip
+          ariaLabel="Riepilogo sedi e server"
+          items={[
+            {
+              icon: MapPin,
+              label: 'Sedi attive',
+              value: `${namedSites}`,
+              sub: grouped.length > namedSites ? '+ server senza sede' : 'Tutte organizzate',
+              status: 'ok',
+            },
+            {
+              icon: Server,
+              label: 'Server collegati',
+              value: `${servers.length}`,
+              sub: `${servers.filter((s) => s.type === 'pve').length} PVE · ${servers.filter((s) => s.type === 'pbs').length} PBS`,
+              status: 'ok',
+            },
+            {
+              icon: Server,
+              label: 'Online ora',
+              value: `${onlineServers}/${servers.length}`,
+              sub:
+                onlineServers < servers.length ? `${servers.length - onlineServers} offline` : 'Tutti online',
+              ring: Math.round((onlineServers / servers.length) * 100),
+              ringInvert: true,
+              status: onlineServers < servers.length ? 'critical' : 'ok',
+            },
+            {
+              icon: Terminal,
+              label: 'Comandi sede',
+              value: `${activeEnrollSites.size}`,
+              sub: activeEnrollSites.size ? 'Auto-registrazione attiva' : 'Generabili in 1 clic',
+              status: 'ok',
+              onClick: () => setEnrollSite(''),
+            },
+          ]}
+        />
       )}
+
+      {result && <ActionResult result={result} />}
 
       {!servers ? (
         <Loading error={error} />
       ) : servers.length ? (
-        <div className="space-y-6">
+        <div className="space-y-4">
           {grouped.map((g) => {
             const folded = foldedSites.includes(g.name);
+            const isCrit = g.status === 'critical' || g.status === 'offline';
+            const isWarn = g.status === 'warning';
             return (
-              <Card key={g.name}>
+              <Card key={g.name} className="relative overflow-hidden">
+                <span
+                  aria-hidden="true"
+                  className={`absolute inset-x-0 top-0 h-[2px] ${
+                    isCrit ? 'bg-crit' : isWarn ? 'bg-warn' : 'bg-ok/75'
+                  }`}
+                />
                 <CardHeader
                   icon={MapPin}
                   title={g.name}
@@ -352,6 +413,6 @@ export default function Settings() {
           onConfirm={confirmRemove}
         />
       )}
-    </>
+    </div>
   );
 }

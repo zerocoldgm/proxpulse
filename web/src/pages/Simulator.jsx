@@ -112,10 +112,12 @@ export default function Simulator() {
       />
 
       {tab === 'ecg' ? (
-        <PulseEcgBoard overview={overview} />
+        <div key="sim-ecg" className="pp-enter">
+          <PulseEcgBoard overview={overview} />
+        </div>
       ) : tab === 'b321' ? (
         /* TAB 3: SCUDO BACKUP 3-2-1 ANTI-RANSOMWARE */
-        <div className="space-y-5">
+        <div key="sim-b321" className="pp-enter space-y-5">
           <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-accent/35 bg-accent/[0.06] px-4 py-3.5 text-xs text-fg">
             <ShieldCheck className="h-5 w-5 shrink-0 text-accent-text" />
             <span>
@@ -247,7 +249,7 @@ export default function Simulator() {
         </div>
       ) : (
         /* TAB 1: SIMULATORE INTERATTIVO "COSA SUCCEDE SE…?" (BLAST RADIUS) */
-        <div className="space-y-6">
+        <div key="sim-main" className="pp-enter space-y-5">
           {/* Radar automatico dei punti fragili REALI già presenti nella flotta */}
           {fragilePoints.length > 0 && (
             <Card>
