@@ -333,9 +333,7 @@ export function IssueList({
           return (
             <li
               key={(i.key || i.message) + idx}
-              className={`rounded-2xl border border-line border-l-4 p-4 transition-colors ${leftCls} ${
-                isAcked ? 'opacity-80' : ''
-              }`}
+              className={`rounded-2xl border border-line border-l-4 p-4 transition-colors ${leftCls}`}
             >
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="flex min-w-0 flex-1 items-start gap-3">

@@ -557,9 +557,8 @@ export function DriveBayView({ servers, thresholds, showServerLink = true }) {
                         >
                           <StatusDot status={r.status} size="h-1.5 w-1.5" pulse={r.status === 'critical'} />
                           <span>
-                            {r.kind} {r.name}
+                            {r.kind} {r.name} · {r.label}
                           </span>
-                          <span className="opacity-75">· {r.label}</span>
                         </span>
                       ))}
                     </div>

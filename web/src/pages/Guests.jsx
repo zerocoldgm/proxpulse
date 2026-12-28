@@ -474,7 +474,7 @@ export default function Guests() {
                             className={`group flex flex-col justify-between gap-3 rounded-2xl border p-4 text-left transition-all ${
                               isOn
                                 ? 'border-line bg-surface/95 hover:-translate-y-0.5 hover:border-accent/60 hover:shadow-[0_10px_28px_-12px_rgb(59_130_246/0.55)]'
-                                : 'border-line/70 bg-surface/60 opacity-80 hover:border-line-strong hover:opacity-100'
+                                : 'border-line/80 bg-surface-2/40 hover:border-line-strong'
                             }`}
                           >
                             {/* Riga 1: Icona VM/CT + Nome + VMID + LED */}
@@ -539,7 +539,7 @@ export default function Guests() {
                               </div>
                             ) : (
                               <div className="flex items-center justify-between rounded-xl border border-line/60 bg-surface-2/40 px-3 py-2.5 text-xs text-muted">
-                                <span className="font-medium text-faint">Macchina spenta</span>
+                                <span className="font-medium text-muted">Macchina spenta</span>
                                 <span className="font-mono text-[11px]">
                                   {g.maxcpu || '?'} vCPU · {g.maxmem ? bytes(g.maxmem) : '—'}
                                 </span>

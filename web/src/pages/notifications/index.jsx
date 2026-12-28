@@ -165,7 +165,7 @@ export default function Notifications() {
                 </span>
                 <span
                   className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase ${
-                    tile.enabled ? 'border-ok/35 bg-ok/15 text-ok' : 'border-line bg-surface-2 text-faint'
+                    tile.enabled ? 'border-ok/35 bg-ok/15 text-ok' : 'border-line bg-surface-2 text-muted'
                   }`}
                 >
                   <StatusDot status={tile.enabled ? 'ok' : 'disabled'} size="h-1.5 w-1.5" pulse={false} />
@@ -425,7 +425,7 @@ export default function Notifications() {
               <div>
                 <div className="flex items-center gap-2 font-bold text-fg">
                   <span>Emergenze critiche</span>
-                  <span className="rounded-full bg-crit/20 px-2 py-0.5 text-[10px] font-bold uppercase text-crit">
+                  <span className="rounded-full border border-crit/35 bg-crit/10 px-2 py-0.5 text-[10px] font-bold uppercase text-crit">
                     Sempre attive
                   </span>
                 </div>

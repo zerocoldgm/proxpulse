@@ -76,7 +76,7 @@ export function GuestTopologyMap({ nodeGroups, onSelectGuest }) {
                   {ng.site ? `${ng.site} · ` : ''}
                   {ng.node}
                 </span>
-                <span className="opacity-75">({ng.guests.length})</span>
+                <span>({ng.guests.length})</span>
               </button>
             );
           })}
@@ -210,7 +210,7 @@ export function GuestTopologyMap({ nodeGroups, onSelectGuest }) {
                         ? 'border-accent bg-accent/[0.1] shadow-[0_0_16px_-6px_rgb(59_130_246/0.6)]'
                         : isOn
                           ? 'border-line bg-surface/95 hover:border-line-strong'
-                          : 'border-line/60 bg-surface/50 opacity-75 hover:opacity-100'
+                          : 'border-line/80 bg-surface-2/40 hover:border-line-strong'
                     }`}
                   >
                     <div className="flex min-w-0 items-center gap-2.5">
@@ -248,7 +248,7 @@ export function GuestTopologyMap({ nodeGroups, onSelectGuest }) {
                           </span>
                         </>
                       ) : (
-                        <span className="rounded bg-surface-3 px-2 py-0.5 text-[10px] text-faint">
+                        <span className="rounded bg-surface-3 px-2 py-0.5 text-[10px] text-muted">
                           Spenta
                         </span>
                       )}
