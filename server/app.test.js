@@ -96,7 +96,7 @@ test('login: password errata e corretta, cookie sicuro', async () => {
 
 test("avvisi: l'API dice se ProxPulse è ancora nell'attesa iniziale", async () => {
   const body = await (await req('/api/alerts')).json();
-  assert.deepEqual(body, { active: [], history: [], starting: false });
+  assert.deepEqual(body, { active: [], history: [], starting: false, activeChannels: [] });
   assert.equal(services.alerts.inStartupGrace(), false);
   // appena avviato (non nei test) gli avvisi restano in attesa dei dati di tutte le sedi
   assert.equal(testServices({ startedAt: Date.now() }).alerts.inStartupGrace(), true);
