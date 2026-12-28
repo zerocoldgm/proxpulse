@@ -24,7 +24,7 @@
 set -uo pipefail
 umask 077   # report, cache e file temporanei leggibili solo da root
 
-AGENT_VERSION=13
+AGENT_VERSION=14
 ROOT="${PROXPULSE_ROOT:-}"   # cartella usata al posto di / : serve solo alle prove automatiche
 BIN="$ROOT/usr/local/bin/proxpulse-agent"
 CONF="$ROOT/etc/proxpulse-agent.conf"
@@ -123,7 +123,7 @@ case "${1:-}" in
       echo "• Timer systemd: $(systemctl is-active proxpulse-agent.timer 2>/dev/null || echo 'non attivo')"
     fi
     found_tools=""
-    for tool in curl gzip flock timeout openssl smartctl zpool perl storcli64 storcli perccli64 perccli ssacli hpssacli arcconf; do
+    for tool in curl gzip flock timeout openssl smartctl zpool perl upsc apcaccess storcli64 storcli perccli64 perccli ssacli hpssacli arcconf; do
       command -v "$tool" >/dev/null 2>&1 && found_tools="${found_tools:+$found_tools, }$tool"
     done
     echo "• Strumenti trovati: ${found_tools:-nessuno}"
@@ -547,6 +547,27 @@ if [ -r /proc/mdstat ] && grep -q '^md' /proc/mdstat; then
   section mdstat
   cat /proc/mdstat >> "$OUT"
 fi
+
+# ---------------- UPS locale (NUT / apcupsd, 100% sola lettura, opzionale) ----------------
+if command -v upsc >/dev/null 2>&1; then
+  UPS_NAME=$(tcmd 5 upsc -l 2>/dev/null | head -n1 | tr -d '\r' || true)
+  if [ -n "$UPS_NAME" ]; then
+    UPS_OUT=$(tcmd 5 upsc "$UPS_NAME" 2>/dev/null || true)
+    if [ -n "$UPS_OUT" ]; then
+      log "• Trovato UPS NUT ($UPS_NAME)"
+      section ups
+      printf 'driver=nut\n%s\n' "$UPS_OUT" >> "$OUT"
+    fi
+  fi
+elif command -v apcaccess >/dev/null 2>&1; then
+  UPS_OUT=$(tcmd 5 apcaccess status 2>/dev/null || true)
+  if [ -n "$UPS_OUT" ]; then
+    log "• Trovato UPS apcupsd"
+    section ups
+    printf 'driver=apcupsd\n%s\n' "$UPS_OUT" >> "$OUT"
+  fi
+fi
+
 section tools
 echo "$TOOLS" >> "$OUT"
 

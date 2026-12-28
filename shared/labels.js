@@ -27,5 +27,6 @@ export const CATEGORY_LABEL = {
   proxpulse: 'Backup di ProxPulse',
   backup: 'Backup VM/CT',
   cert: 'Certificato TLS',
+  ups: 'UPS / Alimentazione',
   maintenance: 'Manutenzione',
 };

@@ -78,6 +78,30 @@ export function evaluate(snapshot, thresholds) {
     }
   }
 
+  for (const u of snapshot.ups || []) {
+    const where = { node: u.node, target: u.model || 'UPS' };
+    if (u.onBattery) {
+      add(
+        'critical',
+        'ups',
+        `UPS ${u.model || ''} su ${u.node} in modalità BATTERIA (corrente assente${
+          typeof u.chargePct === 'number' ? `, carica ${u.chargePct}%` : ''
+        }${typeof u.runtimeMin === 'number' ? `, ~${u.runtimeMin} min residui` : ''})`.replace(/\s+/g, ' '),
+        { ...where, id: `ups|${u.node}` },
+      );
+    } else if (u.lowBattery || (typeof u.chargePct === 'number' && u.chargePct <= 25)) {
+      add('critical', 'ups', `Batteria UPS scarica su ${u.node} (${u.chargePct ?? '?'}%)`, {
+        ...where,
+        id: `ups|${u.node}`,
+      });
+    } else if (typeof u.loadPct === 'number' && u.loadPct >= 85) {
+      add('warning', 'ups', `Carico UPS elevato su ${u.node} (${u.loadPct}%)`, {
+        ...where,
+        id: `ups|${u.node}`,
+      });
+    }
+  }
+
   for (const d of snapshot.disks) {
     const label = `${d.devpath} (${[d.vendor, d.model].filter(Boolean).join(' ') || 'disco'}${d.serial ? `, S/N ${d.serial}` : ''})`;
     const where = { node: d.node, target: d.devpath };

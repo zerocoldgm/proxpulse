@@ -16,6 +16,7 @@ import {
   ShieldCheck,
   ShieldAlert,
   FileKey2,
+  CircuitBoard,
 } from 'lucide-react';
 import {
   Card,
@@ -30,6 +31,7 @@ import {
 import { DiskTable, PoolCard, IssueList } from '../../components/health.jsx';
 import { DriveBayView } from '../../components/DriveBayView.jsx';
 import { StorageRaidTopology } from '../../components/StorageRaidTopology.jsx';
+import { ServerHardwareView } from '../../components/ServerHardwareView.jsx';
 import { TlsCertCard } from './TlsCertCard.jsx';
 import {
   certDaysLeft,
@@ -420,6 +422,7 @@ export function Details({ s, thresholds, hwCard, backupsCard, trendsCard, onRefr
             onChange={setStorageView}
             options={[
               { id: 'bays', label: 'Bay dischi', icon: LayoutGrid },
+              { id: 'hw', label: 'Hardware Rack', icon: CircuitBoard },
               { id: 'map', label: 'Mappa RAID', icon: Network },
               { id: 'tech', label: 'Dettagli', icon: List },
             ]}
@@ -428,6 +431,8 @@ export function Details({ s, thresholds, hwCard, backupsCard, trendsCard, onRefr
 
         {storageView === 'bays' ? (
           <DriveBayView servers={[s]} thresholds={thresholds} showServerLink={false} />
+        ) : storageView === 'hw' ? (
+          <ServerHardwareView server={s} thresholds={thresholds} />
         ) : storageView === 'map' ? (
           <StorageRaidTopology
             servers={[s]}

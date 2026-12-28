@@ -278,3 +278,80 @@ export function certStatus(cert, t, nowSec = Date.now() / 1000) {
   if (!cert || typeof cert.notAfter !== 'number') return 'pending';
   return worst(certProblems(cert, t, nowSec));
 }
+
+/* ---------------- indice di salute globale / per sede (0..100) ---------------- */
+
+/**
+ * Calcola l'indice sintetico di salute 0..100 per un insieme di server (tutta la flotta o una sede).
+ * Penalizza server/nodi offline, dischi guasti, RAID degradati, certificati critici e UPS su batteria.
+ * @param {any[]} servers
+ * @param {Thresholds | undefined} thresholds
+ * @returns {{ score: number, status: 'ok' | 'warning' | 'critical', label: string, criticalCount: number, warningCount: number }}
+ */
+export function computeHealthScore(servers, thresholds) {
+  const active = (servers || []).filter((s) => s && s.enabled !== false && !s.pending);
+  if (!active.length)
+    return { score: 100, status: 'ok', label: 'In attesa', criticalCount: 0, warningCount: 0 };
+
+  let penalty = 0;
+  let offlineServers = 0;
+  let offlineNodes = 0;
+  let criticalCount = 0;
+  let warningCount = 0;
+
+  for (const s of active) {
+    if (!s.reachable) {
+      offlineServers++;
+      criticalCount++;
+      continue;
+    }
+    for (const n of s.nodes || []) {
+      if (!n.online) {
+        offlineNodes++;
+        criticalCount++;
+      }
+    }
+    for (const d of s.disks || []) {
+      const st = diskStatus(d, thresholds);
+      if (st === 'critical') criticalCount++;
+      else if (st === 'warning') warningCount++;
+    }
+    for (const p of s.pools || []) {
+      const st = poolStatus(p);
+      if (st === 'critical') criticalCount++;
+      else if (st === 'warning') warningCount++;
+    }
+    for (const h of s.hwraid || []) {
+      for (const a of h.arrays || []) {
+        if (a.health === 'critical') criticalCount++;
+        else if (a.health === 'warning') warningCount++;
+      }
+      for (const d of h.drives || []) {
+        const st = hwDriveStatus(d, thresholds);
+        if (st === 'critical') criticalCount++;
+        else if (st === 'warning') warningCount++;
+      }
+    }
+    for (const c of s.certs || []) {
+      const st = certStatus(c, thresholds);
+      if (st === 'critical') criticalCount++;
+      else if (st === 'warning') warningCount++;
+    }
+    for (const u of s.ups || []) {
+      if (u.health === 'critical') criticalCount++;
+      else if (u.health === 'warning') warningCount++;
+    }
+  }
+
+  const nonOfflineCrit = Math.max(0, criticalCount - offlineServers - offlineNodes);
+  penalty += Math.min(45, offlineServers * 18);
+  penalty += Math.min(24, offlineNodes * 10);
+  penalty += Math.min(35, nonOfflineCrit * 9);
+  penalty += Math.min(18, warningCount * 3);
+
+  const score = Math.max(0, Math.min(100, Math.round(100 - penalty)));
+  const status =
+    score < 60 || offlineServers > 0 ? 'critical' : score < 88 || criticalCount > 0 ? 'warning' : 'ok';
+  const label = score >= 92 ? 'Eccellente' : score >= 78 ? 'Buono' : score >= 55 ? 'Attenzione' : 'Critico';
+  return { score, status, label, criticalCount, warningCount };
+}

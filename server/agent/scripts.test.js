@@ -650,3 +650,32 @@ test('agent v13: raccoglie la scadenza del certificato TLS anche via fallback op
   assert.equal(certSection[0].filename, 'pve-ssl.pem');
   assert.ok(certSection[0].notafter > Math.floor(Date.now() / 1000) + 15 * 86400);
 });
+
+test('agent v14: legge lo stato UPS locale (NUT upsc) in sola lettura', async () => {
+  const own = standalone('nodo-v14');
+  fs.writeFileSync(
+    `${base}/bin/upsc`,
+    `#!/usr/bin/env bash
+if [ "$1" = "-l" ]; then echo "myups"; exit 0; fi
+cat <<'EOF'
+ups.model: Eaton 5PX 1500
+ups.status: OB
+battery.charge: 62
+ups.load: 35
+battery.runtime: 1080
+EOF
+`,
+    { mode: 0o755 },
+  );
+  try {
+    const run = await onNode('nodo-v14', `${scripts}/install.sh`, ['--url', url, '--token', own.token]);
+    assert.equal(run.code, 0, run.output);
+    const report = services.reports.getNodeReports(own.id)[0];
+    assert.equal(report?.ups?.driver, 'nut');
+    assert.equal(report?.ups?.onBattery, true);
+    assert.equal(report?.ups?.chargePct, 62);
+    assert.equal(report?.ups?.runtimeMin, 18);
+  } finally {
+    fs.rmSync(`${base}/bin/upsc`, { force: true });
+  }
+});

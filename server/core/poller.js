@@ -30,6 +30,7 @@ function emptySnapshot(server) {
     cluster: null,
     nodes: [],
     certs: [],
+    ups: [],
     disks: [],
     pools: [],
     storages: [],
@@ -206,6 +207,7 @@ export function createPoller({
     snap.lastCheck = new Date().toISOString();
     const nodeReports = reports.getNodeReports(server.id);
     if (snap.disks.length && nodeReports.length) attachDiskSmart(snap.disks, nodeReports);
+    snap.ups = nodeReports.filter((r) => r.ups && !r.stale).map((r) => ({ node: r.node, ...r.ups }));
     snap.hwraid = enrichMdadm(reports.getHwRaid(server.id), snap.disks);
     snap.backupIgnore = server.backupIgnore || [];
     if (history && snap.reachable) {

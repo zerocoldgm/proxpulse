@@ -53,3 +53,10 @@ test('certificati TLS dei nodi: scadenza in evidenza e guida al rinnovo pronta',
   await expect(page.getByRole('main')).toContainText('pbs-milano');
   await expect(page.getByRole('main')).toContainText('proxmox-backup-manager cert update --force');
 });
+
+test('vista Hardware Rack 2U e Motherboard live con UPS sul server', async ({ page }) => {
+  await page.getByRole('button', { name: 'Hardware Rack' }).click();
+  await expect(page.getByText(/2U CHASSIS/i)).toBeVisible();
+  await expect(page.getByText('Mappa Hardware Interna')).toBeVisible();
+  await expect(page.getByText('APC Smart-UPS 1500')).toBeVisible();
+});

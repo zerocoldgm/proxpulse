@@ -442,6 +442,7 @@ const SERVERS = [
             { dev: '/dev/sda', temp: 33, reallocated: 0, pending: 0, uncorrectable: 0 },
             { dev: '/dev/sdb', temp: 47, reallocated: 18, pending: 4, uncorrectable: 2 },
           ]),
+          ups: 'driver=nut\nups.model: APC Smart-UPS 1500\nups.status: OL\nbattery.charge: 100\nups.load: 34\nbattery.runtime: 2520',
         },
       },
       {

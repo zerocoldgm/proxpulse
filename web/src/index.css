@@ -198,3 +198,31 @@ body {
 @utility btn-danger {
   @apply btn border border-crit/40 bg-crit/10 text-crit hover:bg-crit/20;
 }
+
+/* Stampa / salvataggio PDF pulito per il Report Salute Infrastruttura */
+@media print {
+  body * {
+    visibility: hidden;
+  }
+  .pp-report-sheet,
+  .pp-report-sheet * {
+    visibility: visible;
+  }
+  .pp-report-backdrop {
+    position: static !important;
+    background: #ffffff !important;
+    padding: 0 !important;
+  }
+  .pp-report-sheet {
+    position: absolute;
+    inset: 0;
+    max-width: 100% !important;
+    border: none !important;
+    box-shadow: none !important;
+    background: #ffffff !important;
+    color: #0f172a !important;
+  }
+  .pp-no-print {
+    display: none !important;
+  }
+}

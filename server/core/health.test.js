@@ -2,8 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { config } from '../config.js';
 import { evaluate as evaluateWith } from './health.js';
-import { findBadDevices } from '../../shared/health.js';
+import { computeHealthScore, findBadDevices } from '../../shared/health.js';
 import { normalizeNodeCert } from '../collectors/normalize.js';
+import { parseAgentReport } from '../agent/report.js';
 
 const evaluate = (snapshot) => evaluateWith(snapshot, config.thresholds);
 
@@ -220,4 +221,41 @@ test('certificati TLS: normalizzazione priorità pveproxy-ssl.pem e soglie 30g/7
   const expRes = evaluate(expSnap);
   assert.equal(expRes.status, 'critical');
   assert.match(expRes.issues[0].message, /SCADUTO/);
+});
+
+test('UPS (NUT e apcupsd) e Health Score globale 0..100', () => {
+  const nutReport = parseAgentReport(
+    '===PP:meta===\nagent_version=14\nhostname=pve1\nproduct=pve\n' +
+      '===PP:ups===\ndriver=nut\nups.model: APC Smart-UPS\nups.status: OB\nbattery.charge: 48\nups.load: 40\nbattery.runtime: 1200\n',
+  );
+  assert.equal(nutReport.ups.driver, 'nut');
+  assert.equal(nutReport.ups.onBattery, true);
+  assert.equal(nutReport.ups.chargePct, 48);
+  assert.equal(nutReport.ups.runtimeMin, 20);
+  assert.equal(nutReport.ups.health, 'critical');
+
+  const apcReport = parseAgentReport(
+    '===PP:meta===\nagent_version=14\nhostname=pve2\nproduct=pve\n' +
+      '===PP:ups===\ndriver=apcupsd\nMODEL : Back-UPS RS 1500\nSTATUS : ONLINE\nBCHARGE : 100.0 Percent\nLOADPCT : 90.0 Percent\nTIMELEFT : 31.2 Minutes\n',
+  );
+  assert.equal(apcReport.ups.driver, 'apcupsd');
+  assert.equal(apcReport.ups.onBattery, false);
+  assert.equal(apcReport.ups.loadPct, 90);
+  assert.equal(apcReport.ups.health, 'warning');
+
+  const critRes = evaluate({ ...base(), ups: [{ node: 'pve1', ...nutReport.ups }] });
+  assert.equal(critRes.status, 'critical');
+  assert.equal(critRes.issues[0].category, 'ups');
+  assert.match(critRes.issues[0].message, /BATTERIA.*48%.*20 min/);
+
+  const warnRes = evaluate({ ...base(), ups: [{ node: 'pve2', ...apcReport.ups }] });
+  assert.equal(warnRes.status, 'warning');
+  assert.match(warnRes.issues[0].message, /Carico UPS elevato.*90%/);
+
+  // Health Score: server sano = 100, con UPS critico scende sotto 100
+  assert.equal(computeHealthScore([base()], config.thresholds).score, 100);
+  assert.ok(
+    computeHealthScore([{ ...base(), ups: [{ node: 'pve1', ...nutReport.ups }] }], config.thresholds).score <
+      100,
+  );
 });

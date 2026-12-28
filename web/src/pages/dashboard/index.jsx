@@ -13,6 +13,9 @@ import {
   Network,
   Cpu,
   FileKey2,
+  Globe,
+  FileText,
+  Tv,
 } from 'lucide-react';
 import { useData } from '../../data.jsx';
 import {
@@ -25,6 +28,8 @@ import {
   VisualKpi,
 } from '../../components/ui.jsx';
 import { InfraTopology } from '../../components/InfraTopology.jsx';
+import { ItalyGeoMap } from '../../components/ItalyGeoMap.jsx';
+import { HealthReportModal } from '../../components/HealthReportModal.jsx';
 import QuickAddModal from '../../components/QuickAddModal.jsx';
 import { Loading } from '../../useApi.jsx';
 import { ProblemServers, hasProblems } from '../../components/ProblemServers.jsx';
@@ -32,7 +37,7 @@ import { groupBySite } from '../../sites.js';
 import { ServerCard, plural } from './ServerCard.jsx';
 import { FillingUp } from './FillingUp.jsx';
 import { useSitesFilter } from './SitesFilter.jsx';
-import { certDaysLeft, certStatus } from '../../../../shared/health.js';
+import { certDaysLeft, certStatus, computeHealthScore } from '../../../../shared/health.js';
 
 export default function Dashboard() {
   const { overview, error } = useData();
@@ -42,6 +47,7 @@ export default function Dashboard() {
   const [addTarget, setAddTarget] = useState(
     /** @type {{ mode: 'choose' | 'site' | 'server', site?: string } | null} */ (null),
   );
+  const [reportOpen, setReportOpen] = useState(false);
 
   if (!overview) return <Loading error={error} />;
   const { summary, servers, issues, thresholds } = overview;
@@ -98,6 +104,7 @@ export default function Dashboard() {
   const nodesOnlinePct = summary.nodes.total
     ? Math.round((summary.nodes.online / summary.nodes.total) * 100)
     : 100;
+  const globalHealth = computeHealthScore(servers, thresholds);
 
   const expiringCerts = servers
     .flatMap((s) =>
@@ -118,17 +125,35 @@ export default function Dashboard() {
         icon={LayoutDashboard}
         iconTone="blue"
         title="Panoramica"
-        subtitle={`${allGroups.length} ${allGroups.length === 1 ? 'sede' : 'sedi'} · ${summary.servers.online}/${summary.servers.total} server online · ${summary.disks.total} dischi monitorati`}
+        subtitle={`${allGroups.length} ${allGroups.length === 1 ? 'sede' : 'sedi'} · ${summary.servers.online}/${summary.servers.total} server online · Salute globale ${globalHealth.score}/100`}
         right={
-          <ViewSwitch
-            label="Modalità panoramica"
-            value={view}
-            onChange={setView}
-            options={[
-              { id: 'map', label: 'Mappa', icon: Network },
-              { id: 'cards', label: 'Schede', icon: LayoutGrid },
-            ]}
-          />
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setReportOpen(true)}
+              className="btn-ghost py-1.5 text-xs"
+              title="Esporta un riepilogo completo in PDF o stampa"
+            >
+              <FileText className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Report PDF</span>
+            </button>
+            <Link
+              to="/wallboard"
+              className="btn-ghost border-accent/40 text-accent-text py-1.5 text-xs sm:hidden"
+            >
+              <Tv className="h-3.5 w-3.5" /> TV
+            </Link>
+            <ViewSwitch
+              label="Modalità panoramica"
+              value={view}
+              onChange={setView}
+              options={[
+                { id: 'map', label: 'Topologia', icon: Network },
+                { id: 'geo', label: 'Mappa Italia', icon: Globe },
+                { id: 'cards', label: 'Schede', icon: LayoutGrid },
+              ]}
+            />
+          </div>
         }
       />
 
@@ -253,10 +278,15 @@ export default function Dashboard() {
         </div>
       )}
 
-      {/* Protagonista visuale: Mappa Topologica Interattiva */}
+      {/* Protagonista visuale: Mappa Topologica Animata oppure Mappa Geografica Live Italia */}
       {view === 'map' && (
         <div className="mb-8">
           <InfraTopology overview={overview} />
+        </div>
+      )}
+      {view === 'geo' && (
+        <div className="mb-8">
+          <ItalyGeoMap overview={overview} />
         </div>
       )}
 
@@ -348,6 +378,7 @@ export default function Dashboard() {
           onClose={() => setAddTarget(null)}
         />
       )}
+      <HealthReportModal open={reportOpen} overview={overview} onClose={() => setReportOpen(false)} />
     </>
   );
 }

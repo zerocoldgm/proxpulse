@@ -28,9 +28,12 @@ import {
   Rocket,
   Radio,
   Tv,
+  Search,
 } from 'lucide-react';
 import Logo from './Logo.jsx';
 import QuickAddModal from './QuickAddModal.jsx';
+import { CommandPalette } from './CommandPalette.jsx';
+import { HealthReportModal } from './HealthReportModal.jsx';
 import { ErrorBoundary } from './ErrorBoundary.jsx';
 import { StatusDot, TypeBadge } from './ui.jsx';
 import { useDialog } from './useDialog.js';
@@ -170,7 +173,20 @@ export default function Layout({ onLogout, demo }) {
   const open = openOn === loc.pathname;
   const setOpen = (/** @type {boolean} */ v) => setOpenOn(v ? loc.pathname : null);
   const [quickAdd, setQuickAdd] = useState(/** @type {'choose' | 'site' | 'server' | null} */ (null));
+  const [cmdOpen, setCmdOpen] = useState(false);
+  const [reportOpen, setReportOpen] = useState(false);
   const inSystemRoute = SYSTEM_PATHS.some((p) => loc.pathname.startsWith(p));
+
+  useEffect(() => {
+    const onKey = (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setCmdOpen((v) => !v);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
   const [systemOpen, setSystemOpen] = useState(inSystemRoute);
   const [collapsed, setCollapsed] = useState(() => {
     try {
@@ -258,6 +274,7 @@ export default function Layout({ onLogout, demo }) {
           />
           <NavItem to="/alerts" icon={BellRing} label="Avvisi" badge={alerts} collapsed={isCollapsed} />
           <NavItem to="/settings" icon={Server} label="Sedi e server" collapsed={isCollapsed} />
+          <NavItem to="/wallboard" icon={Tv} label="Modalità TV" collapsed={isCollapsed} />
 
           {/* Sezione configurazione compatta e richiudibile */}
           {isCollapsed ? (
@@ -525,18 +542,32 @@ export default function Layout({ onLogout, demo }) {
             </div>
           )}
           <div className="flex-1" />
+          <button
+            type="button"
+            onClick={() => setCmdOpen(true)}
+            className="btn-ghost hidden items-center gap-2 px-3 py-1.5 text-xs text-muted sm:inline-flex"
+            aria-label="Ricerca rapida (Ctrl+K)"
+            title="Cerca sede, server, seriale disco o azione (Ctrl+K)"
+          >
+            <Search className="h-3.5 w-3.5" />
+            <span className="hidden xl:inline">Cerca…</span>
+            <kbd className="rounded border border-line bg-surface-3 px-1.5 py-0.5 font-mono text-[10px] text-muted">
+              Ctrl+K
+            </kbd>
+          </button>
+          <Link
+            to="/wallboard"
+            className="inline-flex items-center gap-2 rounded-lg border border-accent/55 bg-accent/15 px-3 py-1.5 text-xs font-semibold text-accent-text shadow-[0_0_16px_-6px_rgb(59_130_246/0.6)] transition hover:bg-accent/25"
+            aria-label="Apri Modalità TV / Wallboard"
+            title="Apri la vista a schermo intero per monitor da ufficio / sala controllo"
+          >
+            <Tv className="h-3.5 w-3.5 shrink-0" />
+            <span>Modalità TV</span>
+          </Link>
           <button type="button" className="btn-primary py-1.5 text-xs" onClick={() => setQuickAdd('choose')}>
             <Plus className="h-3.5 w-3.5" />
             <span>Aggiungi</span>
           </button>
-          <Link
-            to="/wallboard"
-            className="btn-ghost px-2.5 py-1.5"
-            aria-label="Modalità TV / Wallboard"
-            title="Modalità TV / Wallboard"
-          >
-            <Tv className="h-3.5 w-3.5" />
-          </Link>
           <button
             type="button"
             className="btn-ghost px-2.5 py-1.5"
@@ -577,6 +608,13 @@ export default function Layout({ onLogout, demo }) {
         </main>
       </div>
       {quickAdd && <QuickAddModal initialMode={quickAdd} onClose={() => setQuickAdd(null)} />}
+      <CommandPalette
+        open={cmdOpen}
+        onClose={() => setCmdOpen(false)}
+        onQuickAdd={() => setQuickAdd('choose')}
+        onOpenReport={() => setReportOpen(true)}
+      />
+      <HealthReportModal open={reportOpen} overview={overview} onClose={() => setReportOpen(false)} />
     </div>
   );
 }

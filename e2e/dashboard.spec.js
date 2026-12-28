@@ -96,3 +96,31 @@ test('mappe topologiche interattive, bay dischi e cambio tema chiaro/scuro', asy
   await page.getByRole('button', { name: 'Attiva tema scuro' }).click();
   await expect(page.locator('html')).toHaveClass(/dark/);
 });
+
+test('Mappa Italia Live, Command Palette Ctrl+K, Report PDF e Wallboard NOC Regia', async ({ page }) => {
+  // Passa alla Mappa Geografica Live d'Italia
+  await page.getByRole('button', { name: 'Mappa Italia' }).click();
+  await expect(page.getByRole('region', { name: 'Mappa geografica delle sedi' })).toBeVisible();
+  await expect(page.getByText('PROXPULSE NOC')).toBeVisible();
+
+  // Command Palette Ctrl+K trova subito un disco per seriale
+  await page.getByRole('button', { name: 'Ricerca rapida (Ctrl+K)' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Ricerca rapida e comandi' });
+  await expect(dialog).toBeVisible();
+  await dialog.getByPlaceholder(/Cerca sede/).fill('ZR5A1B2D');
+  await expect(dialog).toContainText('/dev/sdb');
+  await page.keyboard.press('Escape');
+
+  // Anteprima Report Salute PDF
+  await page.getByRole('button', { name: 'Report PDF' }).click();
+  const report = page.getByRole('dialog', { name: 'Report Salute Infrastruttura' });
+  await expect(report).toBeVisible();
+  await expect(report).toContainText('Indice Salute');
+  await page.keyboard.press('Escape');
+
+  // Pulsante ben visibile Modalità TV nella barra in alto -> Regia 4 scene
+  await page.getByRole('link', { name: 'Apri Modalità TV / Wallboard' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: /Modalità TV/ })).toBeVisible();
+  await page.getByRole('button', { name: /Mappa Italia/ }).click();
+  await expect(page.getByRole('region', { name: 'Mappa geografica delle sedi' })).toBeVisible();
+});
