@@ -2,8 +2,16 @@ import { Router } from 'express';
 import { validateServer } from '../core/servers.js';
 import { EnrollmentError } from '../core/enrollment.js';
 import { AGENT_VERSION, isOutdated } from '../agent/report.js';
+import { fullName } from '../../shared/servers.js';
 
 const notFound = (res) => res.status(404).json({ error: 'Server non trovato' });
+
+const fmtDuration = (min) => {
+  const m = Number(min);
+  if (m >= 1440 && m % 1440 === 0) return `${m / 1440} ${m === 1440 ? 'giorno' : 'giorni'}`;
+  if (m >= 60 && m % 60 === 0) return `${m / 60} ${m === 60 ? 'ora' : 'ore'}`;
+  return `${m} minuti`;
+};
 
 /** Nodi che inviano report (per la colonna "Agent" e il pannello di collegamento). */
 const agentNodes = (reports, id) =>
@@ -26,6 +34,8 @@ export function serverRoutes({
   servers,
   enrollment,
   poller,
+  alerts,
+  events,
   reports,
   maintenance,
   metrics,
@@ -59,6 +69,10 @@ export function serverRoutes({
       snapshot: getSnapshot(server.id),
       thresholds: config.thresholds,
       maintenance: getMaintenance()[server.id] || null,
+      events: alerts
+        .getHistory()
+        .filter((e) => e.serverId === server.id)
+        .slice(0, 20),
     });
   });
 
@@ -67,6 +81,7 @@ export function serverRoutes({
     if (errors.length) return res.status(400).json({ error: errors.join('. ') });
     const server = createServer(value);
     recheck(server.id);
+    events?.emit('overview');
     res.status(201).json(server);
   });
 
@@ -78,11 +93,13 @@ export function serverRoutes({
     const server = updateServer(existing.id, value);
     forget(server.id);
     recheck(server.id);
+    events?.emit('overview');
     res.json(server);
   });
 
   r.delete('/servers/:id', (req, res) => {
     if (!lifecycle.removeServer(req.params.id)) return notFound(res);
+    events?.emit('overview');
     res.status(204).end();
   });
 
@@ -93,7 +110,55 @@ export function serverRoutes({
     if (!moved) return res.status(404).json({ error: 'Sede non trovata' });
     enrollment.renameSite(req.body?.from, req.body?.to);
     for (const s of listServers()) if (s.enabled !== false) recheck(s.id);
+    events?.emit('overview');
     res.json({ moved });
+  });
+
+  /** Manutenzione su tutta una sede: silenzia le notifiche di tutti i server della sede in un click. */
+  r.post('/sites/maintenance', (req, res) => {
+    const site = String(req.body?.site || '').trim();
+    if (!site) return res.status(400).json({ error: 'Nome della sede obbligatorio' });
+    const matching = listServers().filter((s) => (s.site || '').toLowerCase() === site.toLowerCase());
+    if (!matching.length) return res.status(404).json({ error: 'Sede non trovata' });
+    try {
+      let last = null;
+      for (const s of matching) {
+        last = startMaintenance(s.id, req.body?.minutes);
+        alerts.recordEvent({
+          kind: 'maintenance_start',
+          severity: 'info',
+          category: 'maintenance',
+          serverId: s.id,
+          server: fullName(s),
+          message: `Manutenzione sede "${site}" avviata (${fmtDuration(req.body?.minutes)})`,
+        });
+      }
+      events?.emit('overview');
+      res.json({ count: matching.length, maintenance: last });
+    } catch (err) {
+      res.status(400).json({ error: err.message });
+    }
+  });
+
+  r.delete('/sites/maintenance', (req, res) => {
+    const site = String(req.body?.site ?? req.query?.site ?? '').trim();
+    if (!site) return res.status(400).json({ error: 'Nome della sede obbligatorio' });
+    const matching = listServers().filter((s) => (s.site || '').toLowerCase() === site.toLowerCase());
+    if (!matching.length) return res.status(404).json({ error: 'Sede non trovata' });
+    for (const s of matching) {
+      endMaintenance(s.id);
+      alerts.recordEvent({
+        kind: 'maintenance_end',
+        severity: 'info',
+        category: 'maintenance',
+        serverId: s.id,
+        server: fullName(s),
+        message: `Manutenzione sede "${site}" terminata: notifiche riattivate`,
+      });
+      recheck(s.id);
+    }
+    events?.emit('overview');
+    res.json({ count: matching.length });
   });
 
   /** Token di registrazione attivi per sede (senza segreti). */
@@ -148,18 +213,39 @@ export function serverRoutes({
 
   /** Manutenzione: notifiche del server silenziate per `minutes` minuti. */
   r.post('/servers/:id/maintenance', (req, res) => {
-    if (!getServer(req.params.id)) return notFound(res);
+    const server = getServer(req.params.id);
+    if (!server) return notFound(res);
     try {
-      res.json({ maintenance: startMaintenance(req.params.id, req.body?.minutes) });
+      const m = startMaintenance(server.id, req.body?.minutes);
+      alerts.recordEvent({
+        kind: 'maintenance_start',
+        severity: 'info',
+        category: 'maintenance',
+        serverId: server.id,
+        server: fullName(server),
+        message: `Manutenzione avviata: notifiche silenziate per ${fmtDuration(req.body?.minutes)}`,
+      });
+      events?.emit('overview');
+      res.json({ maintenance: m });
     } catch (err) {
       res.status(400).json({ error: err.message });
     }
   });
 
   r.delete('/servers/:id/maintenance', (req, res) => {
-    if (!getServer(req.params.id)) return notFound(res);
-    endMaintenance(req.params.id);
-    recheck(req.params.id);
+    const server = getServer(req.params.id);
+    if (!server) return notFound(res);
+    endMaintenance(server.id);
+    alerts.recordEvent({
+      kind: 'maintenance_end',
+      severity: 'info',
+      category: 'maintenance',
+      serverId: server.id,
+      server: fullName(server),
+      message: 'Manutenzione terminata: notifiche riattivate',
+    });
+    recheck(server.id);
+    events?.emit('overview');
     res.json({ maintenance: null });
   });
 

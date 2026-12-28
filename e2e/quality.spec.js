@@ -15,6 +15,7 @@ const PAGES = [
   '/notifications',
   '/backup',
   '/security',
+  '/wallboard',
 ];
 
 /** Indirizzi di tutte le pagine, comprese quelle dei server della demo. */

@@ -8,16 +8,26 @@ import {
   Settings2,
   Network,
   CircuitBoard,
+  History,
   Wrench,
   MapPin,
 } from 'lucide-react';
 import AgentModal from '../../components/AgentModal.jsx';
 import { BackupsCard } from '../../components/backups.jsx';
+import { EventTimeline } from '../../components/EventTimeline.jsx';
 import { TrendsCard } from '../../components/trends.jsx';
 import { api, errorText } from '../../api.js';
 import { useData } from '../../data.jsx';
 import { Loading, useApi } from '../../useApi.jsx';
-import { Panel, StatusBadge, TypeBadge, MaintenanceBadge, useTitle } from '../../components/ui.jsx';
+import {
+  Card,
+  CardHeader,
+  Panel,
+  StatusBadge,
+  TypeBadge,
+  MaintenanceBadge,
+  useTitle,
+} from '../../components/ui.jsx';
 import { ago, until } from '../../format.js';
 import { MaintenanceButton } from './MaintenanceButton.jsx';
 import { HwCard } from './HwCard.jsx';
@@ -58,7 +68,7 @@ export default function ServerDetail() {
       </Panel>
     );
   if (!data) return <Loading />;
-  const { server, snapshot: s, thresholds, maintenance } = data;
+  const { server, snapshot: s, thresholds, maintenance, events = [] } = data;
   const status = s?.status || 'pending';
 
   return (
@@ -179,6 +189,16 @@ export default function ServerDetail() {
           backupsCard={<BackupsCard s={s} server={server} thresholds={thresholds} onChange={load} />}
           trendsCard={<TrendsCard serverId={server.id} />}
         />
+      )}
+      {events.length > 0 && (
+        <Card className="mt-6">
+          <CardHeader
+            icon={History}
+            title="Cronologia recente del server"
+            subtitle="Problemi, sostituzioni disco e manutenzioni registrate"
+          />
+          <EventTimeline events={events} showServer={false} />
+        </Card>
       )}
       {agentOpen && (
         <AgentModal

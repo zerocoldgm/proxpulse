@@ -136,6 +136,8 @@ export function createPoller({
   config,
   servers,
   alerts,
+  diskRadar,
+  events,
   maintenance,
   systemIssues,
   metrics,
@@ -208,6 +210,11 @@ export function createPoller({
     if (history && snap.reachable) {
       metrics.record(server.id, snap);
       snap.forecasts = metrics.spaceForecasts(server.id);
+      if (diskRadar) {
+        const { radar, swapEvents } = diskRadar.observe(server, snap, config.thresholds);
+        snap.diskRadar = radar;
+        for (const ev of swapEvents) alerts.recordEvent(ev);
+      }
     }
     const { status, issues } = evaluate(snap, config.thresholds);
     snap.status = status;
@@ -240,12 +247,13 @@ export function createPoller({
       .catch(() => {})
       .then(async () => {
         const snap = await checkServer(server, { history: true });
-        const events = alerts.trackIssues({ id: server.id, name: fullName(server) }, snap.issues, {
+        const alertEvents = alerts.trackIssues({ id: server.id, name: fullName(server) }, snap.issues, {
           unseen: unseenCheck(snap),
           muted: maintenance.inMaintenance(server.id),
         });
         snapshots.set(server.id, snap);
-        return events;
+        events?.emit('overview', { serverId: server.id });
+        return alertEvents;
       });
     const tracked = next.finally(() => {
       if (inFlight.get(server.id) === tracked) inFlight.delete(server.id);

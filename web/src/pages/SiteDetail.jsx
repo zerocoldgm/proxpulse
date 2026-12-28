@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -11,7 +11,9 @@ import {
   Plus,
   Server,
   Terminal,
+  Wrench,
 } from 'lucide-react';
+import { api, errorText } from '../api.js';
 import { useData } from '../data.jsx';
 import { Loading } from '../useApi.jsx';
 import { Empty, Panel, StatusBadge, ViewSwitch, VisualKpi, useTitle } from '../components/ui.jsx';
@@ -21,7 +23,98 @@ import { StorageRaidTopology } from '../components/StorageRaidTopology.jsx';
 import QuickAddModal from '../components/QuickAddModal.jsx';
 import { ServerCard, plural } from './dashboard/ServerCard.jsx';
 import { groupBySite } from '../sites.js';
+import { until } from '../format.js';
 import { diskStatus, hwDriveStatus, poolStatus } from '../../../shared/health.js';
+
+const SITE_MAINT_OPTIONS = [
+  [60, '1 ora'],
+  [120, '2 ore'],
+  [240, '4 ore'],
+  [480, '8 ore'],
+];
+
+/** Pulsante rapido "Manutenzione sede": silenzia tutti i server della sede in 1 click. */
+function SiteMaintenanceButton({ siteName, active, onChange }) {
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const box = useRef(/** @type {HTMLDivElement | null} */ (null));
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const onKey = (e) => e.key === 'Escape' && setOpen(false);
+    const onDown = (e) => !box.current?.contains(e.target) && setOpen(false);
+    document.addEventListener('keydown', onKey);
+    document.addEventListener('pointerdown', onDown);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      document.removeEventListener('pointerdown', onDown);
+    };
+  }, [open]);
+
+  const run = async (fn) => {
+    setBusy(true);
+    setErr('');
+    try {
+      await fn();
+      setOpen(false);
+      await onChange();
+    } catch (e) {
+      setErr(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (active) {
+    return (
+      <button
+        type="button"
+        className="btn-ghost py-1.5 text-xs"
+        disabled={busy}
+        onClick={() => run(() => api.del(`/sites/maintenance?site=${encodeURIComponent(siteName)}`))}
+      >
+        <Wrench className="h-3.5 w-3.5 text-info" /> Termina manutenzione
+      </button>
+    );
+  }
+
+  return (
+    <div className="relative" ref={box}>
+      <button
+        type="button"
+        className="btn-ghost py-1.5 text-xs"
+        disabled={busy}
+        onClick={() => setOpen((o) => !o)}
+        aria-expanded={open}
+      >
+        <Wrench className="h-3.5 w-3.5" /> Silenzia sede
+      </button>
+      {open && (
+        <div className="absolute right-0 z-20 mt-2 w-60 rounded-xl border border-line bg-surface p-2 shadow-xl">
+          <p className="px-2 pb-2 pt-1 text-xs text-muted">
+            Mette in pausa le notifiche di tutti i server di {siteName} mentre lavori.
+          </p>
+          {SITE_MAINT_OPTIONS.map(([minutes, label]) => (
+            <button
+              key={minutes}
+              type="button"
+              className="block w-full rounded-lg px-3 py-1.5 text-left text-sm hover:bg-surface-2"
+              onClick={() => run(() => api.post('/sites/maintenance', { site: siteName, minutes }))}
+            >
+              {label}
+            </button>
+          ))}
+          {err && (
+            <p role="alert" className="px-2 pt-1 text-xs text-crit">
+              {err}
+            </p>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
 
 /**
  * Cockpit visuale dedicato a una singola Sede (/sites/:site):
@@ -30,7 +123,7 @@ import { diskStatus, hwDriveStatus, poolStatus } from '../../../shared/health.js
 export default function SiteDetail() {
   const { site: rawSite } = useParams();
   const siteName = decodeURIComponent(rawSite || '');
-  const { overview, error } = useData();
+  const { overview, error, refresh } = useData();
   const [view, setView] = useState('map');
   const [addMode, setAddMode] = useState(/** @type {'site' | 'server' | null} */ (null));
 
@@ -67,6 +160,9 @@ export default function SiteDetail() {
 
   const servers = group.servers;
   const thresholds = overview.thresholds;
+  const maintServers = servers.filter((s) => Boolean(s.maintenanceUntil));
+  const siteInMaintenance = servers.length > 0 && maintServers.length === servers.length;
+  const maintUntil = maintServers[0]?.maintenanceUntil || null;
 
   const onlineServers = servers.filter((s) => s.reachable).length;
   const offlineServers = servers.filter((s) => s.status === 'offline').length;
@@ -141,6 +237,9 @@ export default function SiteDetail() {
 
         <div className="flex flex-wrap items-center gap-2">
           {!group.unassigned && (
+            <SiteMaintenanceButton siteName={group.name} active={siteInMaintenance} onChange={refresh} />
+          )}
+          {!group.unassigned && (
             <button type="button" className="btn-primary py-1.5 text-xs" onClick={() => setAddMode('site')}>
               <Terminal className="h-3.5 w-3.5" /> Comando sede
             </button>
@@ -150,6 +249,17 @@ export default function SiteDetail() {
           </button>
         </div>
       </div>
+
+      {maintServers.length > 0 && (
+        <div className="mb-5 flex items-center gap-3 rounded-xl border border-info/35 bg-info/10 px-4 py-3 text-xs text-info">
+          <Wrench className="h-4 w-4 shrink-0" />
+          <span>
+            {siteInMaintenance
+              ? `Tutta la sede è in manutenzione fino alle ${until(maintUntil)}: le notifiche sono in pausa.`
+              : `${maintServers.length} server su ${servers.length} in manutenzione (notifiche in pausa).`}
+          </span>
+        </div>
+      )}
 
       {/* 4 indicatori visuali della sede con anelli circolari */}
       <div className="mb-6 grid grid-cols-2 gap-4 xl:grid-cols-4">

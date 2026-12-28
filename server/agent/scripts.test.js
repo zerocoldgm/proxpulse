@@ -499,29 +499,39 @@ test('comando unico di sede (--site-token): registra il cluster e distribuisce i
   assert.equal((await onNode('pve2', agentOf('pve2'), [])).code, 0);
 });
 
-test('agent v9: version, status, backup .prev, upgrade limiti systemd e rollback sicuro', async () => {
+test('agent v10: version, status, backup .prev, isolamento systemd protetto e rollback sicuro', async () => {
   const mine = signingKey('firma-rb');
   const own = await nodeWithKey('nodo-rb', mine);
   downgrade('nodo-rb', 1);
-  // simula una vecchia unit systemd senza i limiti leggeri
+  // simula una vecchia unit systemd e timer senza isolamento avanzato
   fs.writeFileSync(
     `${base}/nodo-rb/etc/systemd/system/proxpulse-agent.service`,
     '[Service]\nType=oneshot\nExecStart=/usr/local/bin/proxpulse-agent\n',
+  );
+  fs.writeFileSync(
+    `${base}/nodo-rb/etc/systemd/system/proxpulse-agent.timer`,
+    '[Timer]\nOnUnitActiveSec=1min\n',
   );
   services.agentUpdates.setKey(mine.publicLine);
   services.agentUpdates.setSignature(mine.sign(realScript));
   services.agentUpdates.request(own.id);
 
-  // l'aggiornamento salva .prev, installa la nuova versione e aggiorna i limiti systemd
+  // l'aggiornamento salva .prev, installa la nuova versione e aggiorna isolamento systemd + timer
   let run = await onNode('nodo-rb', agentOf('nodo-rb'), []);
   assert.equal(run.code, 0, run.output);
   assert.equal(versionOf('nodo-rb'), AGENT_VERSION);
   assert.ok(fs.existsSync(`${base}/nodo-rb/usr/local/bin/proxpulse-agent.prev`));
   const unit = read('nodo-rb', 'etc/systemd/system/proxpulse-agent.service');
+  assert.match(unit, /Nice=19/);
   assert.match(unit, /IOSchedulingClass=idle/);
-  assert.match(unit, /MemoryMax=128M/);
+  assert.match(unit, /CPUQuota=10%/);
+  assert.match(unit, /MemoryMax=96M/);
+  assert.match(unit, /TasksMax=32/);
+  assert.match(unit, /OOMScoreAdjust=1000/);
+  assert.match(unit, /PrivateTmp=yes/);
+  assert.match(read('nodo-rb', 'etc/systemd/system/proxpulse-agent.timer'), /RandomizedDelaySec=10s/);
 
-  // version e status mostrano le informazioni diagnostiche e la disponibilità del rollback
+  // version e status mostrano diagnostica, isolamento e disponibilità del rollback
   run = await onNode('nodo-rb', agentOf('nodo-rb'), ['version']);
   assert.equal(run.code, 0, run.output);
   assert.equal(run.output.trim(), String(AGENT_VERSION));
@@ -530,6 +540,7 @@ test('agent v9: version, status, backup .prev, upgrade limiti systemd e rollback
   assert.equal(run.code, 0, run.output);
   assert.match(run.output, new RegExp(`ProxPulse agent v${AGENT_VERSION}`));
   assert.match(run.output, /Update remoto:\s+attivo/);
+  assert.match(run.output, /Isolamento:\s+protetto/);
   assert.match(run.output, /Rollback:\s+disponibile \(v1\)/);
 
   // rollback ripristina la versione salvata in .prev

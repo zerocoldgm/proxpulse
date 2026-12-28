@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { WifiOff } from 'lucide-react';
 import { api, NetworkError } from './api.js';
@@ -7,16 +7,20 @@ import Layout from './components/Layout.jsx';
 import Logo from './components/Logo.jsx';
 import Login from './pages/Login.jsx';
 import Dashboard from './pages/dashboard/index.jsx';
-import SiteDetail from './pages/SiteDetail.jsx';
-import ServerDetail from './pages/server/index.jsx';
-import Disks from './pages/Disks.jsx';
-import Alerts from './pages/Alerts.jsx';
-import Settings from './pages/settings/index.jsx';
-import Backup from './pages/backup/index.jsx';
-import Notifications from './pages/notifications/index.jsx';
-import Security from './pages/security/index.jsx';
-import Agents from './pages/agents/index.jsx';
-import Updates from './pages/updates/index.jsx';
+import { Loading } from './useApi.jsx';
+
+// Code splitting per rotta: la panoramica apre subito, le sezioni secondarie si caricano su richiesta
+const SiteDetail = lazy(() => import('./pages/SiteDetail.jsx'));
+const ServerDetail = lazy(() => import('./pages/server/index.jsx'));
+const Disks = lazy(() => import('./pages/Disks.jsx'));
+const Alerts = lazy(() => import('./pages/Alerts.jsx'));
+const Settings = lazy(() => import('./pages/settings/index.jsx'));
+const Agents = lazy(() => import('./pages/agents/index.jsx'));
+const Updates = lazy(() => import('./pages/updates/index.jsx'));
+const Notifications = lazy(() => import('./pages/notifications/index.jsx'));
+const Backup = lazy(() => import('./pages/backup/index.jsx'));
+const Security = lazy(() => import('./pages/security/index.jsx'));
+const Wallboard = lazy(() => import('./pages/Wallboard.jsx'));
 
 /** ProxPulse non risponde all'apertura: non è il momento di chiedere la password. */
 function Unreachable({ onRetry }) {
@@ -72,22 +76,25 @@ export default function App() {
   return (
     <BrowserRouter>
       <DataProvider>
-        <Routes>
-          <Route element={<Layout onLogout={logout} demo={auth.demo} />}>
-            <Route index element={<Dashboard />} />
-            <Route path="sites/:site" element={<SiteDetail />} />
-            <Route path="servers/:id" element={<ServerDetail />} />
-            <Route path="disks" element={<Disks />} />
-            <Route path="alerts" element={<Alerts />} />
-            <Route path="settings" element={<Settings />} />
-            <Route path="agents" element={<Agents />} />
-            <Route path="updates" element={<Updates />} />
-            <Route path="notifications" element={<Notifications />} />
-            <Route path="backup" element={<Backup />} />
-            <Route path="security" element={<Security />} />
-            <Route path="*" element={<Navigate to="/" replace />} />
-          </Route>
-        </Routes>
+        <Suspense fallback={<Loading />}>
+          <Routes>
+            <Route path="wallboard" element={<Wallboard />} />
+            <Route element={<Layout onLogout={logout} demo={auth.demo} />}>
+              <Route index element={<Dashboard />} />
+              <Route path="sites/:site" element={<SiteDetail />} />
+              <Route path="servers/:id" element={<ServerDetail />} />
+              <Route path="disks" element={<Disks />} />
+              <Route path="alerts" element={<Alerts />} />
+              <Route path="settings" element={<Settings />} />
+              <Route path="agents" element={<Agents />} />
+              <Route path="updates" element={<Updates />} />
+              <Route path="notifications" element={<Notifications />} />
+              <Route path="backup" element={<Backup />} />
+              <Route path="security" element={<Security />} />
+              <Route path="*" element={<Navigate to="/" replace />} />
+            </Route>
+          </Routes>
+        </Suspense>
       </DataProvider>
     </BrowserRouter>
   );

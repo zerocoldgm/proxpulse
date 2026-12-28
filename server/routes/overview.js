@@ -22,9 +22,11 @@ const placeholder = (s, hwraid) => ({
   issues: [],
 });
 
-export function overviewRoutes({ config, servers, poller, alerts, maintenance, reports }) {
+export function overviewRoutes({ config, servers, poller, alerts, events, maintenance, reports }) {
   const r = Router();
   const { getActiveIssues, getHistory, acknowledge, withAlertState, inStartupGrace } = alerts;
+
+  r.get('/events', (req, res) => events.subscribe(req, res));
 
   r.get('/overview', (_req, res) => {
     const snaps = servers
@@ -62,6 +64,7 @@ export function overviewRoutes({ config, servers, poller, alerts, maintenance, r
     const key = req.body?.key;
     if (typeof key !== 'string' || !acknowledge(key, req.body?.on !== false))
       return res.status(404).json({ error: 'Problema non più attivo' });
+    events?.emit('alerts');
     res.json({ ok: true });
   });
 

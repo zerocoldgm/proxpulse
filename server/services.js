@@ -9,6 +9,8 @@ import { createReleaseChecker } from './core/release.js';
 import { createServers } from './core/servers.js';
 import { createEnrollment } from './core/enrollment.js';
 import { createAlerts } from './core/alerts.js';
+import { createDiskRadar } from './core/disk-radar.js';
+import { createEvents } from './core/events.js';
 import { createMaintenance } from './core/maintenance.js';
 import { createSystemIssues } from './core/system-issues.js';
 import { createMetrics } from './core/metrics.js';
@@ -51,6 +53,8 @@ export function createServices({
   const servers = createServers({ store, crypto });
   const notifySettings = createNotifySettings({ store, crypto });
   const alerts = createAlerts({ store, staleMin, startedAt });
+  const diskRadar = createDiskRadar({ store });
+  const events = createEvents();
   const reports = createReports({ store, staleMin });
   const enrollment = createEnrollment({ store, crypto, servers, reports });
   const maintenance = createMaintenance({ settings });
@@ -64,6 +68,8 @@ export function createServices({
     config,
     servers,
     alerts,
+    diskRadar,
+    events,
     maintenance,
     systemIssues,
     metrics,
@@ -73,7 +79,7 @@ export function createServices({
     heartbeat,
     collectors,
   });
-  const lifecycle = createLifecycle({ servers, poller, maintenance, metrics, reports });
+  const lifecycle = createLifecycle({ servers, poller, maintenance, metrics, reports, diskRadar });
   const offsite = createOffsite({ store, crypto, settings, systemIssues, notifySettings, channels });
   const backups = createBackups({
     config,
@@ -100,6 +106,8 @@ export function createServices({
     notifier,
     heartbeat,
     alerts,
+    diskRadar,
+    events,
     reports,
     maintenance,
     systemIssues,

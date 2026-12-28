@@ -211,6 +211,12 @@ export function createAlerts({ store, staleMin, startedAt = Date.now() }) {
     return [...active.values()];
   }
 
+  /** Registra nella cronologia un evento operativo (es. cambio disco fisico o manutenzione). */
+  function recordEvent(event) {
+    load();
+    return record([{ at: new Date().toISOString(), ...event }]);
+  }
+
   function getHistory() {
     load();
     return history;
@@ -223,6 +229,7 @@ export function createAlerts({ store, staleMin, startedAt = Date.now() }) {
     withAlertState,
     acknowledge,
     forgetServer,
+    recordEvent,
     getActiveIssues,
     getHistory,
     inStartupGrace,

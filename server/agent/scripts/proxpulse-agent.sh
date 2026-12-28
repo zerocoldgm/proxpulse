@@ -23,7 +23,7 @@
 set -uo pipefail
 umask 077   # report, cache e file temporanei leggibili solo da root
 
-AGENT_VERSION=9
+AGENT_VERSION=10
 ROOT="${PROXPULSE_ROOT:-}"   # cartella usata al posto di / : serve solo alle prove automatiche
 BIN="$ROOT/usr/local/bin/proxpulse-agent"
 CONF="$ROOT/etc/proxpulse-agent.conf"
@@ -71,12 +71,22 @@ case "${1:-}" in
     else
       echo "  Config:        mancante ($CONF)"
     fi
+    if [ -s "$WORKDIR/last-ok" ]; then
+      echo "  Ultimo invio:  $(head -c 32 "$WORKDIR/last-ok" | tr -cd '0-9T:+-')"
+    fi
     if [ -f "$BIN.prev" ]; then
       prev_v=$(sed -n 's/^AGENT_VERSION=\([0-9]\{1,4\}\)$/\1/p' "$BIN.prev" | head -n1)
       echo "  Rollback:      disponibile (v${prev_v:-?})"
     fi
     if [ -s "$WORKDIR/update-failed" ]; then
       echo "  Ultimo errore: $(head -c 20 "$WORKDIR/update-failed" | tr -cd 'a-z')"
+    fi
+    if [ -r "$UNIT.service" ]; then
+      if grep -q '^OOMScoreAdjust=1000' "$UNIT.service" 2>/dev/null; then
+        echo "  Isolamento:    protetto (Nice=19, I/O idle, CPU 10%, RAM max 96M, OOM +1000)"
+      else
+        echo "  Isolamento:    base (esegui 'proxpulse-agent update' per i limiti avanzati)"
+      fi
     fi
     if command -v systemctl >/dev/null; then
       tstate=$(systemctl is-active proxpulse-agent.timer 2>/dev/null || echo "non attivo")
@@ -110,7 +120,7 @@ AUTH_TOKEN="${PROXPULSE_TOKEN:-${PROXPULSE_SITE_TOKEN:-}}"
 # salvati qui, su tutti i nodi del cluster. Parte solo a mano, da root su questo nodo: l'agent non
 # esegue mai nulla su richiesta del server.
 if [ "$UPDATE" = 1 ]; then
-  FETCH=(curl -fsSL --max-time 30 --max-filesize 500000)
+  FETCH=(curl -fsSL --connect-timeout 10 --max-time 30 --max-filesize 500000)
   [ "${PROXPULSE_INSECURE:-0}" = 1 ] && FETCH+=(-k)
   if ! mkdir -p "$WORKDIR" || ! "${FETCH[@]}" "$PROXPULSE_URL/agent/install.sh" -o "$WORKDIR/install.sh.new"; then
     rm -f "$WORKDIR/install.sh.new"
@@ -150,9 +160,17 @@ cleanup() {
 }
 trap cleanup EXIT
 
+TIMEOUT_KILL=(-k 5)
+if command -v timeout >/dev/null; then
+  timeout --help 2>&1 | grep -q -- '-k' || TIMEOUT_KILL=()
+  tcmd() { local secs=$1; shift; timeout ${TIMEOUT_KILL[@]+"${TIMEOUT_KILL[@]}"} "$secs" "$@"; }
+else
+  tcmd() { shift; "$@"; }
+fi
+
 log() { if [ "$VERBOSE" = 1 ]; then echo "$@"; fi; }
 section() { printf '===PP:%s===\n' "$1" >> "$OUT"; }
-run() { local name=$1; shift; section "$name"; timeout "$CMD_TIMEOUT" "$@" >> "$OUT" 2>&1; echo >> "$OUT"; }
+run() { local name=$1; shift; section "$name"; tcmd "$CMD_TIMEOUT" "$@" >> "$OUT" 2>&1; echo >> "$OUT"; }
 find_tool() {
   local t p
   for t in "$@"; do
@@ -191,7 +209,7 @@ cached() {
 run_cached() {
   local name=$1 maxage=$2
   shift 2
-  cached "$name" "$maxage" timeout "$CMD_TIMEOUT" "$@"
+  cached "$name" "$maxage" tcmd "$CMD_TIMEOUT" "$@"
 }
 
 PRODUCT=""
@@ -204,7 +222,7 @@ fi
 NODE=""
 if [ "$PRODUCT" = pve ]; then
   CLUSTER_STATUS_TMP=$(mktemp)
-  timeout "$CMD_TIMEOUT" pvesh get /cluster/status --output-format json > "$CLUSTER_STATUS_TMP" 2>&1 || true
+  tcmd "$CMD_TIMEOUT" pvesh get /cluster/status --output-format json > "$CLUSTER_STATUS_TMP" 2>&1 || true
   NODE=$(perl -MJSON::PP -0ne 'for (@{ decode_json($_) }) { print $_->{name} if $_->{type} eq "node" && $_->{local} }' < "$CLUSTER_STATUS_TMP" 2>/dev/null)
 fi
 [ -n "$NODE" ] || NODE=$(hostname -s 2>/dev/null || hostname)
@@ -217,8 +235,8 @@ section meta
   echo "kernel=$(uname -r)"
   [ -n "${PROXPULSE_UPDATE_KEY:-}" ] && echo "update_key=$PROXPULSE_UPDATE_KEY"
   [ -s "$WORKDIR/update-failed" ] && echo "update_error=$(head -c 20 "$WORKDIR/update-failed" | tr -cd 'a-z')"
-  [ "$PRODUCT" = pve ] && echo "pve=$(pveversion 2>/dev/null | head -1)"
-  [ "$PRODUCT" = pbs ] && echo "pbs=$(proxmox-backup-manager version 2>/dev/null | head -1)"
+  [ "$PRODUCT" = pve ] && echo "pve=$(tcmd 10 pveversion 2>/dev/null | head -1)"
+  [ "$PRODUCT" = pbs ] && echo "pbs=$(tcmd 10 proxmox-backup-manager version 2>/dev/null | head -1)"
 } >> "$OUT"
 
 # ---------------- Dati Proxmox (letti in locale, senza token) ----------------
@@ -234,14 +252,14 @@ api_cached() {
   else run_cached "api $p" "$maxage" proxmox-backup-debug api get "$p" --output-format json "$@"
   fi
 }
-zpools() { command -v zpool >/dev/null && zpool list -H -o name 2>/dev/null; }
+zpools() { command -v zpool >/dev/null && tcmd 15 zpool list -H -o name 2>/dev/null || true; }
 
 # Stampa il campo $1 degli elementi di un array JSON che soddisfano la condizione perl $2
 json_names() { perl -MJSON::PP -0ne "print \"\$_->{$1}\n\" for grep { $2 } @{ decode_json(\$_) }" 2>/dev/null; }
 
 # Per ogni VM/CT solo il backup più recente: bastano vmid e data
 latest_backups() {
-  timeout 60 pvesh get "/nodes/$NODE/storage/$1/content" --content backup --output-format json |
+  tcmd 45 pvesh get "/nodes/$NODE/storage/$1/content" --content backup --output-format json |
     perl -MJSON::PP -0ne 'my %l; for (@{ decode_json($_) }) { my $v = $_->{vmid}; next unless defined $v && $_->{ctime};
       $l{$v} = $_->{ctime} if ($l{$v} // 0) < $_->{ctime} }
       print encode_json([map { { vmid => $_ + 0, ctime => $l{$_} } } sort keys %l])'
@@ -270,7 +288,7 @@ collect_disk_smart() {
   local lines="" item
   while IFS= read -r dev; do
     [ -b "$dev" ] || continue
-    item=$(timeout 10 smartctl -n standby -A -j "$dev" 2>/dev/null | DEV="$dev" perl -MJSON::PP -0ne '
+    item=$(tcmd 10 smartctl -n standby -A -j "$dev" 2>/dev/null | DEV="$dev" perl -MJSON::PP -0ne '
       my $d = eval { decode_json($_) };
       exit 0 unless ref($d) eq "HASH";
       my %r = (dev => $ENV{DEV});
@@ -313,7 +331,7 @@ if [ "$PRODUCT" = pve ]; then
     api "$p"
   done
   STORAGE_TMP=$(mktemp)
-  timeout "$CMD_TIMEOUT" pvesh get "/nodes/$NODE/storage" --output-format json > "$STORAGE_TMP" 2>&1 || true
+  tcmd "$CMD_TIMEOUT" pvesh get "/nodes/$NODE/storage" --output-format json > "$STORAGE_TMP" 2>&1 || true
   section "api /nodes/$NODE/storage"
   cat "$STORAGE_TMP" >> "$OUT"
   echo >> "$OUT"
@@ -332,7 +350,7 @@ elif [ "$PRODUCT" = pbs ]; then
     api "$p"
   done
   STORAGE_TMP=$(mktemp)
-  timeout "$CMD_TIMEOUT" proxmox-backup-debug api get /status/datastore-usage --output-format json > "$STORAGE_TMP" 2>&1 || true
+  tcmd "$CMD_TIMEOUT" proxmox-backup-debug api get /status/datastore-usage --output-format json > "$STORAGE_TMP" 2>&1 || true
   section "api /status/datastore-usage"
   cat "$STORAGE_TMP" >> "$OUT"
   echo >> "$OUT"
@@ -342,19 +360,19 @@ elif [ "$PRODUCT" = pbs ]; then
   cached disk_smart "$SLOW_CACHE_SEC" collect_disk_smart "$(cache_file "api /nodes/localhost/disks/list")"
   PBS_STORES=$(json_names store 1 < "$STORAGE_TMP")
   if [ -z "$PBS_STORES" ]; then
-    PBS_STORES=$(timeout "$CMD_TIMEOUT" proxmox-backup-debug api get /admin/datastore --output-format json 2>/dev/null | json_names store 1)
+    PBS_STORES=$(tcmd "$CMD_TIMEOUT" proxmox-backup-debug api get /admin/datastore --output-format json 2>/dev/null | json_names store 1)
   fi
   while IFS= read -r store; do
     [ -n "$store" ] || continue
     cached "api /admin/datastore/$store/groups" "$SLOW_CACHE_SEC" \
-      timeout 60 proxmox-backup-debug api get "/admin/datastore/$store/groups" --output-format json
+      tcmd 45 proxmox-backup-debug api get "/admin/datastore/$store/groups" --output-format json
   done <<< "$PBS_STORES"
 else
   log "• Agent versione $AGENT_VERSION, Proxmox non rilevato: invio solo lo stato RAID"
 fi
 
 # ---------------- RAID hardware (in cache lenta) e mdadm (leggero, ogni minuto) ----------------
-collect_lspci() { lspci -nn 2>/dev/null | grep -Ei 'raid|serial attached scsi|smart array' || true; }
+collect_lspci() { tcmd 10 lspci -nn 2>/dev/null | grep -Ei 'raid|serial attached scsi|smart array' || true; }
 if command -v lspci >/dev/null; then
   cached lspci 3600 collect_lspci
 fi
@@ -376,7 +394,7 @@ if ARCCONF=$(find_tool arcconf /usr/Arcconf/arcconf /usr/StorMan/arcconf); then
   if [ -s "$arc_list_cache" ] && [ "$arc_age" -lt "$SLOW_CACHE_SEC" ] && [ "$VERBOSE" = 0 ]; then
     n=$(<"$arc_list_cache")
   else
-    n=$(timeout "$CMD_TIMEOUT" "$ARCCONF" LIST 2>/dev/null | awk -F: '/Controllers found/ {gsub(/[^0-9]/,"",$2); print $2}')
+    n=$(tcmd "$CMD_TIMEOUT" "$ARCCONF" LIST 2>/dev/null | awk -F: '/Controllers found/ {gsub(/[^0-9]/,"",$2); print $2}')
     [ -n "$n" ] && printf '%s\n' "$n" > "$arc_list_cache"
   fi
   for i in $(seq 1 "${n:-0}"); do run_cached "arcconf_$i" "$SLOW_CACHE_SEC" "$ARCCONF" GETCONFIG "$i" AL; done
@@ -405,7 +423,7 @@ header() { tr -d '\r' < "$OUT.hdr" | sed -n "s/^$1: *//Ip" | tail -n1; }
 # MOVE_TO (nuovo indirizzo indicato dal server) e UPDATE_TO (versione proposta dal pannello).
 # Il token passa a curl dallo standard input (-K -), non dalla riga di comando: non compare in "ps".
 send() {
-  local opts=(-sS --max-time 60 -X POST -K - "${BODY_OPTS[@]}" -D "$OUT.hdr" -w '\n%{http_code}')
+  local opts=(-sS --connect-timeout 10 --max-time 60 -X POST -K - "${BODY_OPTS[@]}" -D "$OUT.hdr" -w '\n%{http_code}')
   [ "$2" = 1 ] && opts+=(-k)
   : > "$OUT.hdr"
   local resp
@@ -454,13 +472,12 @@ move_to() {
   echo "Agent spostato sul nuovo indirizzo di ProxPulse: $new"
 }
 
-# Aggiorna in modo sicuro il file systemd se il nodo proveniva da una versione precedente senza limiti leggeri.
+# Aggiorna in modo sicuro i file systemd se il nodo proveniva da una versione precedente senza
+# isolamento completo (Nice=19, I/O idle, RAM max 96M, OOMScoreAdjust=1000, PrivateTmp, jitter timer).
 ensure_systemd_limits() {
-  [ -f "$UNIT.service" ] || return 0
-  if grep -q '^IOSchedulingClass=idle' "$UNIT.service" 2>/dev/null && grep -q '^MemoryMax=' "$UNIT.service" 2>/dev/null; then
-    return 0
-  fi
-  cat > "$UNIT.service.new" <<'UNIT'
+  local changed=0
+  if [ -f "$UNIT.service" ] && { ! grep -q '^OOMScoreAdjust=1000' "$UNIT.service" 2>/dev/null || ! grep -q '^TasksMax=32' "$UNIT.service" 2>/dev/null; }; then
+    cat > "$UNIT.service.new" <<'UNIT'
 [Unit]
 Description=ProxPulse agent - invio stato del server
 After=network-online.target
@@ -469,13 +486,35 @@ Wants=network-online.target
 [Service]
 Type=oneshot
 ExecStart=/usr/local/bin/proxpulse-agent
-Nice=10
+Nice=19
 IOSchedulingClass=idle
-CPUQuota=15%
-MemoryMax=128M
-TimeoutStartSec=180
+IOSchedulingPriority=7
+CPUQuota=10%
+MemoryMax=96M
+TasksMax=32
+OOMScoreAdjust=1000
+TimeoutStartSec=120
+PrivateTmp=yes
 UNIT
-  mv "$UNIT.service.new" "$UNIT.service" && systemctl daemon-reload 2>/dev/null || true
+    mv "$UNIT.service.new" "$UNIT.service" && changed=1
+  fi
+  if [ -f "$UNIT.timer" ] && ! grep -q '^RandomizedDelaySec=' "$UNIT.timer" 2>/dev/null; then
+    cat > "$UNIT.timer.new" <<'UNIT'
+[Unit]
+Description=ProxPulse agent - invio ogni minuto
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=1min
+RandomizedDelaySec=10s
+AccuracySec=10s
+
+[Install]
+WantedBy=timers.target
+UNIT
+    mv "$UNIT.timer.new" "$UNIT.timer" && changed=1
+  fi
+  [ "$changed" = 1 ] && systemctl daemon-reload 2>/dev/null || true
 }
 
 # Aggiornamento proposto dal pannello ProxPulse. Vale solo se all'installazione su questo nodo è stata
@@ -490,13 +529,14 @@ self_update() {
   [ "$offered" -gt "$AGENT_VERSION" ] || return 0
   if [ -e "$failed" ] && [ $(($(date +%s) - $(stat -c %Y "$failed"))) -lt 3600 ]; then return 0; fi
 
-  local fetch=(curl -fsSL --max-time 30 --max-filesize 1000000)
+  local fetch=(curl -fsSL --connect-timeout 10 --max-time 30 --max-filesize 1000000)
   [ "${PROXPULSE_INSECURE:-0}" = 1 ] && fetch+=(-k)
   printf 'proxpulse ssh-ed25519 %s\n' "$PROXPULSE_UPDATE_KEY" > "$new.signers"
   if ! "${fetch[@]}" "$PROXPULSE_URL/agent/proxpulse-agent.sh" -o "$new" 2>/dev/null ||
     ! "${fetch[@]}" "$PROXPULSE_URL/agent/proxpulse-agent.sh.sig" -o "$new.sig" 2>/dev/null; then
     why=download
-  elif ! ssh-keygen -Y verify -f "$new.signers" -I proxpulse -n proxpulse-agent -s "$new.sig" < "$new" >/dev/null 2>&1; then
+  elif ! command -v ssh-keygen >/dev/null ||
+    ! ssh-keygen -Y verify -f "$new.signers" -I proxpulse -n proxpulse-agent -s "$new.sig" < "$new" >/dev/null 2>&1; then
     why=signature
   else
     version=$(sed -n 's/^AGENT_VERSION=\([0-9]\{1,4\}\)$/\1/p' "$new" | head -n1)
@@ -505,7 +545,7 @@ self_update() {
     else
       chmod 755 "$new"
       check_ver=$(bash "$new" version 2>/dev/null || true)
-      if [ -n "$check_ver" ] && [ "$check_ver" != "$version" ]; then why=version; fi
+      if [ "$check_ver" != "$version" ]; then why=version; fi
     fi
   fi
 
@@ -531,6 +571,7 @@ send "$PROXPULSE_URL" "${PROXPULSE_INSECURE:-0}"
 OFFERED=$UPDATE_TO
 case "$CODE" in
   200)
+    date -Iseconds > "$WORKDIR/last-ok" 2>/dev/null || date '+%Y-%m-%dT%H:%M:%S' > "$WORKDIR/last-ok" 2>/dev/null || true
     log "$BODY"
     [ -n "$ASSIGNED_TOKEN" ] && save_enrolled_token "$ASSIGNED_TOKEN"
     if [ -n "${PROXPULSE_UPDATE_KEY:-}" ]; then log "• Aggiornamento dal pannello: attivo, solo versioni firmate con la chiave di questo nodo"

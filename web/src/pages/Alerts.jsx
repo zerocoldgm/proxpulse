@@ -3,11 +3,9 @@ import { BellRing, History, Hourglass } from 'lucide-react';
 import { api } from '../api.js';
 import { useData } from '../data.jsx';
 import { Loading, useApi } from '../useApi.jsx';
-import { Card, CardHeader, PageHeader, StatusBadge } from '../components/ui.jsx';
+import { Card, CardHeader, PageHeader } from '../components/ui.jsx';
 import { IssueList } from '../components/health.jsx';
-import { dateTime, CATEGORY_LABEL } from '../format.js';
-
-const KIND_LABEL = { open: 'Aperto', resolved: 'Risolto', reminder: 'Promemoria' };
+import { EventTimeline } from '../components/EventTimeline.jsx';
 
 export default function Alerts() {
   const { overview } = useData();
@@ -27,7 +25,7 @@ export default function Alerts() {
         icon={BellRing}
         iconTone="rose"
         title="Avvisi"
-        subtitle="Problemi attivi e storico degli ultimi 500 eventi"
+        subtitle="Problemi attivi e cronologia visiva di incidenti, cambi disco e manutenzioni"
       />
       <Card className="mb-6">
         <CardHeader
@@ -53,27 +51,12 @@ export default function Alerts() {
         )}
       </Card>
       <Card>
-        <CardHeader icon={History} title="Storico eventi" subtitle="Apertura e risoluzione dei problemi" />
-        {data.history.length ? (
-          <ul className="divide-y divide-line/70">
-            {data.history.map((e, i) => (
-              <li key={i} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-5 py-2.5 text-sm">
-                <span className="w-28 shrink-0 text-xs tabular-nums text-faint">{dateTime(e.at)}</span>
-                <StatusBadge
-                  status={e.kind === 'resolved' ? 'ok' : e.severity}
-                  label={KIND_LABEL[e.kind] || e.kind}
-                />
-                <span className="text-xs text-muted">
-                  {e.server} · {CATEGORY_LABEL[e.category] || e.category}
-                  {e.muted && ' · in manutenzione, non notificato'}
-                </span>
-                <span className="min-w-0 flex-1 truncate">{e.message}</span>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="px-5 py-6 text-sm text-muted">Nessun cambiamento di stato registrato finora.</p>
-        )}
+        <CardHeader
+          icon={History}
+          title="Cronologia eventi"
+          subtitle="Problemi, risoluzioni, dischi sostituiti rilevati automaticamente e finestre di manutenzione"
+        />
+        <EventTimeline events={data.history} filterable />
       </Card>
     </>
   );

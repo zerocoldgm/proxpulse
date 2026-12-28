@@ -44,7 +44,7 @@ die() {
 # Scarica l'agent e scrive configurazione e timer su questo nodo.
 install_files() {
   echo "→ Scarico l'agent da $URL"
-  local fetch=(curl -fsSL --max-time 30)
+  local fetch=(curl -fsSL --connect-timeout 10 --max-time 30 --max-filesize 1000000)
   [ "$INSECURE" = 1 ] && fetch+=(-k)
   "${fetch[@]}" "$URL/agent/proxpulse-agent.sh" -o "$BIN.new"
   # una pagina di errore o un download interrotto non devono prendere il posto dell'agent
@@ -56,7 +56,7 @@ install_files() {
   local new_ver check_ver
   new_ver=$(sed -n 's/^AGENT_VERSION=\([0-9]\{1,4\}\)$/\1/p' "$BIN.new" | head -n1)
   check_ver=$(bash "$BIN.new" version 2>/dev/null || true)
-  if [ -n "$check_ver" ] && [ "$check_ver" != "$new_ver" ]; then
+  if [ "$check_ver" != "$new_ver" ]; then
     rm -f "$BIN.new"
     die "Verifica dell'agent scaricato non superata: l'installazione precedente non è stata toccata."
   fi
@@ -77,7 +77,7 @@ install_files() {
   )
   mv "$CONF.new" "$CONF"
 
-  echo "→ Attivo il timer systemd (un controllo al minuto, priorità I/O e CPU minime)"
+  echo "→ Attivo il timer systemd (un controllo al minuto, isolamento massimo per non impattare Proxmox)"
   cat > "$UNIT.service" <<'UNIT'
 [Unit]
 Description=ProxPulse agent - invio stato del server
@@ -87,11 +87,15 @@ Wants=network-online.target
 [Service]
 Type=oneshot
 ExecStart=/usr/local/bin/proxpulse-agent
-Nice=10
+Nice=19
 IOSchedulingClass=idle
-CPUQuota=15%
-MemoryMax=128M
-TimeoutStartSec=180
+IOSchedulingPriority=7
+CPUQuota=10%
+MemoryMax=96M
+TasksMax=32
+OOMScoreAdjust=1000
+TimeoutStartSec=120
+PrivateTmp=yes
 UNIT
   cat > "$UNIT.timer" <<'UNIT'
 [Unit]
@@ -100,6 +104,7 @@ Description=ProxPulse agent - invio ogni minuto
 [Timer]
 OnBootSec=1min
 OnUnitActiveSec=1min
+RandomizedDelaySec=10s
 AccuracySec=10s
 
 [Install]
@@ -111,7 +116,7 @@ UNIT
 # Altri nodi del cluster Proxmox VE, uno per riga: "nome indirizzo acceso(0/1)".
 other_nodes() {
   command -v pvesh > /dev/null || return 0
-  pvesh get /cluster/status --output-format json 2> /dev/null |
+  timeout 15 pvesh get /cluster/status --output-format json 2> /dev/null |
     perl -MJSON::PP -0ne 'for (@{ decode_json($_) }) {
       next unless $_->{type} eq "node" && !$_->{local};
       printf "%s %s %d\n", $_->{name}, $_->{ip} // "-", $_->{online} ? 1 : 0 }' 2> /dev/null || true

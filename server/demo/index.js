@@ -500,9 +500,46 @@ function seedHistory(metrics, serverId, snap) {
   }
 }
 
-/** Invia i report di tutte le sedi simulate; la prima volta crea anche lo storico. */
-function sendAll({ servers, reports, poller, metrics }, first) {
+/** Invia i report di tutte le sedi simulate; la prima volta crea anche lo storico e il radar dischi. */
+function sendAll({ servers, reports, poller, metrics, diskRadar, alerts }, first) {
   const list = servers.listServers();
+  if (first && diskRadar) {
+    // semina uno storico SMART crescente sul disco guasto di Milano (/dev/sdb) per mostrare il Radar predittivo
+    const milano = list.find((s) => s.site === 'Milano' && s.name === 'Cluster produzione');
+    if (milano) {
+      const nowMs = Date.now();
+      diskRadar.seedSerial(
+        'ZR5A1B2D',
+        { serverId: milano.id, node: 'pve01', slot: 'sdb', model: 'Seagate Exos X18 16TB' },
+        [
+          [nowMs - 5 * DAY, 4, 42, null],
+          [nowMs - 3 * DAY, 10, 44, null],
+          [nowMs - 1 * DAY, 18, 46, null],
+        ],
+      );
+    }
+    if (milano && alerts && !alerts.getHistory().some((e) => e.kind === 'disk_swapped')) {
+      alerts.recordEvent({
+        kind: 'disk_swapped',
+        severity: 'info',
+        category: 'disk',
+        serverId: milano.id,
+        server: 'Milano · Cluster produzione',
+        node: 'pve01',
+        at: new Date(Date.now() - 18 * HOUR).toISOString(),
+        message: 'Disco sostituito su nodo pve01 (Slot 0:1): S/N ZR5A1A01 → ZR5A1B2C (Seagate Exos X18 16TB)',
+      });
+      alerts.recordEvent({
+        kind: 'maintenance_end',
+        severity: 'info',
+        category: 'maintenance',
+        serverId: milano.id,
+        server: 'Milano · Cluster produzione',
+        at: new Date(Date.now() - 17 * HOUR).toISOString(),
+        message: 'Manutenzione terminata: sostituzione disco completata, notifiche riattivate',
+      });
+    }
+  }
   for (const d of SERVERS) {
     const server = list.find((s) => s.site === d.site && s.name === d.name);
     if (!server) continue;

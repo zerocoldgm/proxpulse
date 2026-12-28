@@ -52,6 +52,7 @@ async function main() {
     log.info(`${reason}, arresto…`);
     stopPoller();
     stopBackups();
+    services.events.closeAll();
     try {
       services.store.flush();
     } catch (err) {

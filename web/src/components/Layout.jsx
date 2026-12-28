@@ -23,6 +23,8 @@ import {
   ChevronDown,
   SlidersHorizontal,
   Rocket,
+  Radio,
+  Tv,
 } from 'lucide-react';
 import Logo from './Logo.jsx';
 import QuickAddModal from './QuickAddModal.jsx';
@@ -118,7 +120,7 @@ function StaleBanner({ error, since }) {
 }
 
 export default function Layout({ onLogout, demo }) {
-  const { overview, error, loading, refresh } = useData();
+  const { overview, error, loading, live, refresh } = useData();
   const { theme, toggle: toggleTheme } = useTheme();
   const loc = useLocation();
   const [openOn, setOpenOn] = useState(/** @type {string | null} */ (null));
@@ -371,6 +373,11 @@ export default function Layout({ onLogout, demo }) {
               <span>
                 {onlineCount}/{totalCount} online · {sites.length} {sites.length === 1 ? 'sede' : 'sedi'}
               </span>
+              {live && (
+                <span className="inline-flex items-center gap-1 rounded-full border border-ok/35 bg-ok/10 px-2 py-0.5 text-[10px] font-semibold text-ok">
+                  <Radio className="h-2.5 w-2.5 animate-pulse" /> Live
+                </span>
+              )}
               <span className="text-faint">· aggiornato {ago(overview.generatedAt)}</span>
             </div>
           )}
@@ -379,6 +386,14 @@ export default function Layout({ onLogout, demo }) {
             <Plus className="h-3.5 w-3.5" />
             <span>Aggiungi</span>
           </button>
+          <Link
+            to="/wallboard"
+            className="btn-ghost px-2.5 py-1.5"
+            aria-label="Modalità TV / Wallboard"
+            title="Modalità TV / Wallboard"
+          >
+            <Tv className="h-3.5 w-3.5" />
+          </Link>
           <button
             type="button"
             className="btn-ghost px-2.5 py-1.5"
