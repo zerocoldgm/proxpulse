@@ -197,8 +197,10 @@ test('un server che non esiste più mostra una pagina chiara, un indirizzo sbagl
 test('accessibilità delle viste Mappa, Bay dischi e tema chiaro', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByRole('heading', { level: 1, name: 'Panoramica' })).toBeVisible();
+  expect(await a11yProblems(page), 'sedi panoramica dark').toEqual([]);
+  await page.getByRole('button', { name: 'Topologia Live', exact: true }).click();
   expect(await a11yProblems(page), 'mappa panoramica dark').toEqual([]);
-  await page.getByRole('button', { name: 'Schede', exact: true }).click();
+  await page.getByRole('button', { name: 'Tutti i server', exact: true }).click();
   expect(await a11yProblems(page), 'schede panoramica dark').toEqual([]);
 
   await page.goto('/disks');

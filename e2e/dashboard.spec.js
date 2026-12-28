@@ -19,10 +19,10 @@ test('riepilogo dei soli server con problemi, raggruppati per sede', async ({ pa
 test('il filtro "Con problemi" nasconde i server che funzionano', async ({ page }) => {
   const sites = card(page, 'Sedi');
   await expect(sites.getByText('PVE laboratorio')).toBeVisible();
-  await sites.getByRole('button', { name: /^Con problemi \(\d+\)$/ }).click();
+  await page.getByRole('button', { name: /^Con problemi \(\d+\)$/ }).click();
   await expect(sites.getByText('PVE laboratorio')).toHaveCount(0);
   await expect(sites.getByText('Cluster produzione')).toBeVisible();
-  await sites.getByRole('button', { name: 'Tutti (5)' }).click();
+  await page.getByRole('button', { name: 'Tutti (5)' }).click();
   await expect(sites.getByText('PVE laboratorio')).toBeVisible();
 });
 
@@ -66,7 +66,8 @@ test('pagina Dischi e RAID indica la sede di ogni disco', async ({ page }) => {
 });
 
 test('mappe topologiche interattive, bay dischi e cambio tema chiaro/scuro', async ({ page }) => {
-  // Panoramica apre direttamente sulla Mappa topologica interattiva con flussi animati
+  // Passa al tab Topologia Live con flussi animati
+  await page.getByRole('button', { name: 'Topologia Live' }).click();
   await expect(page.getByRole('region', { name: "Topologia dell'infrastruttura" })).toBeVisible();
   const flowBtn = page.getByRole('button', { name: 'Flussi' });
   await expect(flowBtn).toHaveAttribute('aria-pressed', 'true');

@@ -60,7 +60,10 @@ export function createApp({ auth, services }) {
 
   if (fs.existsSync(webDist)) {
     app.use(express.static(webDist, { index: false, maxAge: '1h' }));
-    app.get(/^\/(?!api\/|agent\/).*/, (_req, res) => res.sendFile('index.html', { root: webDist }));
+    app.get(/^\/(?!api\/|agent\/).*/, (_req, res) => {
+      res.set('Cache-Control', 'no-store');
+      res.sendFile('index.html', { root: webDist });
+    });
   }
 
   app.use((err, _req, res, _next) => {
