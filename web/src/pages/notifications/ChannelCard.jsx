@@ -40,7 +40,7 @@ export function ChannelCard({
     <section
       id={id}
       aria-label={`Canale ${CHANNEL_LABEL[channel]}`}
-      className={`card scroll-mt-20 overflow-hidden transition-colors ${
+      className={`card min-w-0 scroll-mt-20 overflow-hidden transition-colors ${
         value.enabled ? 'border-accent/40' : ''
       }`}
     >
@@ -62,7 +62,7 @@ export function ChannelCard({
                 label={value.enabled ? 'Attivo' : 'Spento'}
               />
             </div>
-            <p className="mt-0.5 truncate text-xs text-muted">{subtitle}</p>
+            <p className="mt-0.5 text-xs text-muted">{subtitle}</p>
           </div>
         </div>
         <Toggle checked={value.enabled} onChange={onToggle} label={value.enabled ? 'Attivo' : 'Attiva'} />

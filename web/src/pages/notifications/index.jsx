@@ -210,7 +210,7 @@ export default function Notifications() {
         </div>
       )}
 
-      <div className="grid gap-6 xl:grid-cols-2">
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
         {/* TELEGRAM (il più veloce e consigliato in cima a sinistra!) */}
         <ChannelCard
           id="ch-telegram"
@@ -412,7 +412,7 @@ export default function Notifications() {
         </ChannelCard>
 
         {/* REGOLE DI INVIO, FASCIA SILENZIOSA NOTTURNA & ANTEPRIMA LIVE */}
-        <Card>
+        <Card className="min-w-0 overflow-hidden">
           <CardHeader
             icon={SlidersHorizontal}
             title="Regole di invio & Fascia silenziosa"
@@ -548,7 +548,7 @@ export default function Notifications() {
           </div>
         </Card>
 
-        <div id="ch-heartbeat" className="scroll-mt-20 xl:col-span-2">
+        <div id="ch-heartbeat" className="min-w-0 scroll-mt-20 xl:col-span-2">
           <HeartbeatCard
             value={form.heartbeat}
             status={beat}

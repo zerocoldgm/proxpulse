@@ -380,7 +380,7 @@ export function CertRow({
               return (
                 <li
                   key={idx}
-                  className={`flex items-start gap-3 rounded-2xl border p-4 transition-colors ${
+                  className={`flex min-w-0 items-start gap-3 overflow-hidden rounded-2xl border p-4 transition-colors ${
                     checked ? 'border-ok/40 bg-ok/[0.05]' : 'border-line bg-surface-2/50'
                   }`}
                 >

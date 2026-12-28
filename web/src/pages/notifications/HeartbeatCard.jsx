@@ -20,7 +20,7 @@ export function HeartbeatCard({ value, status, onChange }) {
     }
   };
   return (
-    <Card className="xl:col-span-2">
+    <Card className="min-w-0 overflow-hidden">
       <CardHeader
         icon={HeartPulse}
         title="Controllo esterno"
@@ -33,8 +33,8 @@ export function HeartbeatCard({ value, status, onChange }) {
           />
         }
       />
-      <div className="grid gap-6 p-5 lg:grid-cols-2">
-        <div className="space-y-2 text-sm text-muted">
+      <div className="grid grid-cols-1 gap-6 p-5 lg:grid-cols-2">
+        <div className="min-w-0 space-y-2 text-sm text-muted">
           <p>
             Se la VPS si spegne, ProxPulse non può avvisarti. Ogni minuto ProxPulse “bussa” a un servizio
             esterno: se smette, è quel servizio a mandarti un'email o un messaggio.
