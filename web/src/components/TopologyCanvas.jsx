@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
+  Activity,
   AlertTriangle,
   ArrowUpRight,
   Check,
@@ -14,6 +15,8 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import { RingGauge, StatusBadge, StatusDot } from './ui.jsx';
+
+const FLOW_KEY = 'pp_topo_flow';
 
 /**
  * @typedef {object} TopoNode
@@ -122,15 +125,48 @@ export function TopologyCanvas({
   emptyText = 'Nessun elemento da visualizzare nella mappa.',
   defaultSelectedId = null,
 }) {
+  const rawUid = useId();
+  const svgUid = useMemo(() => rawUid.replace(/[^a-zA-Z0-9_-]/g, ''), [rawUid]);
   const viewportRef = useRef(/** @type {HTMLDivElement | null} */ (null));
   const [selectedId, setSelectedId] = useState(/** @type {string | null} */ (defaultSelectedId));
   const [focusMode, setFocusMode] = useState(true);
+  const [flowOn, setFlowOn] = useState(() => {
+    try {
+      const saved = localStorage.getItem(FLOW_KEY);
+      if (saved === '0') return false;
+    } catch {
+      /* ignore */
+    }
+    return true;
+  });
+  const [reducedMotion, setReducedMotion] = useState(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return false;
+    return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  });
   const [expanded, setExpanded] = useState(false);
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [dragging, setDragging] = useState(false);
   const [copied, setCopied] = useState(false);
   const dragStart = useRef({ x: 0, y: 0, px: 0, py: 0 });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(FLOW_KEY, flowOn ? '1' : '0');
+    } catch {
+      /* ignore */
+    }
+  }, [flowOn]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const onChange = (e) => setReducedMotion(e.matches);
+    mq.addEventListener?.('change', onChange);
+    return () => mq.removeEventListener?.('change', onChange);
+  }, []);
+
+  const animateFlows = flowOn && !reducedMotion;
 
   // Calcolo deterministico delle coordinate (x, y, w, h) per ogni colonna e nodo
   const layout = useMemo(() => {
@@ -281,6 +317,20 @@ export function TopologyCanvas({
           </button>
           <button
             type="button"
+            aria-pressed={flowOn}
+            onClick={() => setFlowOn((v) => !v)}
+            title="Attiva o disattiva l'animazione dei flussi dati tra i nodi"
+            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
+              flowOn
+                ? 'border-[#2563eb] bg-[#2563eb] text-white'
+                : 'border-line bg-surface-2 text-muted hover:text-fg'
+            }`}
+          >
+            <Activity className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">Flussi</span>
+          </button>
+          <button
+            type="button"
             aria-pressed={focusMode}
             onClick={() => setFocusMode((f) => !f)}
             title="Evidenzia solo il ramo collegato al nodo selezionato"
@@ -346,7 +396,7 @@ export function TopologyCanvas({
             </div>
           ))}
 
-          {/* Curve Bézier SVG */}
+          {/* Curve Bézier SVG con flussi di dati animati (stato live vs offline) */}
           <svg
             width={layout.width}
             height={layout.height}
@@ -354,6 +404,15 @@ export function TopologyCanvas({
             className="pointer-events-none absolute inset-0 overflow-visible"
             aria-hidden="true"
           >
+            <defs>
+              <filter id={`topo-glow-${svgUid}`} x="-60%" y="-60%" width="220%" height="220%">
+                <feGaussianBlur stdDeviation="2.6" result="blur" />
+                <feMerge>
+                  <feMergeNode in="blur" />
+                  <feMergeNode in="SourceGraphic" />
+                </feMerge>
+              </filter>
+            </defs>
             {edges.map((edge, idx) => {
               const a = layout.pos.get(edge.from);
               const b = layout.pos.get(edge.to);
@@ -365,36 +424,101 @@ export function TopologyCanvas({
               const dx = Math.max(36, Math.abs(x2 - x1) * 0.52);
               const d = `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`;
               const key = `${edge.from}->${edge.to}`;
+              const pathId = `pp-edge-${svgUid}-${idx}`;
               const isHighlighted = connected ? connected.edgeKeys.has(key) : false;
               const isDimmed = Boolean(connected && focusMode && !isHighlighted);
               const st = edge.status || 'ok';
+              const isOffline = st === 'offline' || st === 'disabled';
               const stroke = edge.color || EDGE_COLOR[st] || EDGE_COLOR.ok;
-              const isIssue = st === 'critical' || st === 'warning';
-              const strokeWidth = isHighlighted ? 2.4 : isIssue ? 2 : 1.5;
-              const opacity = isDimmed ? 0.14 : isHighlighted ? 0.95 : isIssue ? 0.88 : 0.46;
+              const isCrit = st === 'critical';
+              const isWarn = st === 'warning';
+              const isIssue = isCrit || isWarn;
+              const baseWidth = isHighlighted ? 2.2 : isIssue ? 1.8 : 1.4;
+              const opacity = isDimmed ? 0.12 : isHighlighted ? 0.98 : isIssue ? 0.88 : 0.62;
+              const showFlow = animateFlows && !isOffline && !isDimmed;
+
+              // Velocità e sfasamento naturale: linee sane fluide, warning/critical più rapide, offline ferme
+              const durSec = isHighlighted ? 1.9 : isCrit ? 1.7 : isWarn ? 2.3 : 3.1 + (idx % 4) * 0.35;
+              const phaseOffset = -Number((((idx * 0.61) % durSec) + 0.15).toFixed(2));
+              const streamCls = isHighlighted
+                ? 'topo-edge-stream-fast'
+                : isCrit
+                  ? 'topo-edge-stream-crit'
+                  : 'topo-edge-stream';
+              const packetCount = isHighlighted || isCrit ? 2 : 1;
 
               return (
                 <g key={`${key}-${idx}`} style={{ opacity }} className="transition-opacity duration-200">
-                  <path
-                    d={d}
-                    fill="none"
-                    stroke={stroke}
-                    strokeWidth={strokeWidth}
-                    strokeDasharray={st === 'offline' ? '5 5' : undefined}
-                    strokeLinecap="round"
-                  />
-                  {isHighlighted && (
+                  {/* Bagliore soffuso sotto il collegamento quando è selezionato o in allarme */}
+                  {(isHighlighted || isCrit) && !isDimmed && (
                     <path
                       d={d}
                       fill="none"
                       stroke={stroke}
-                      strokeWidth={2.5}
+                      strokeWidth={isHighlighted ? 5.5 : 4}
+                      strokeOpacity={isHighlighted ? 0.22 : 0.16}
                       strokeLinecap="round"
-                      className="topo-edge-flow"
                     />
                   )}
-                  <circle cx={x1} cy={y1} r={isHighlighted ? 3.5 : 2.5} fill={stroke} />
-                  <circle cx={x2} cy={y2} r={isHighlighted ? 3.5 : 2.5} fill={stroke} />
+
+                  {/* Cavo base Bézier */}
+                  <path
+                    id={pathId}
+                    d={d}
+                    fill="none"
+                    stroke={stroke}
+                    strokeWidth={baseWidth}
+                    strokeOpacity={isOffline ? 0.55 : isHighlighted ? 0.72 : 0.42}
+                    strokeDasharray={isOffline ? '5 5' : undefined}
+                    strokeLinecap="round"
+                  />
+
+                  {/* Scia luminosa scorrevole lungo la curva */}
+                  {showFlow && (
+                    <path
+                      d={d}
+                      pathLength={100}
+                      fill="none"
+                      stroke={stroke}
+                      strokeWidth={isHighlighted ? 2.6 : isIssue ? 2.2 : 1.9}
+                      strokeOpacity={isHighlighted ? 0.95 : 0.78}
+                      strokeLinecap="round"
+                      className={streamCls}
+                      style={{ animationDelay: `${phaseOffset}s` }}
+                    />
+                  )}
+
+                  {/* Pacchetti luminosi (sfere con alone) che viaggiano lungo la curva Bézier */}
+                  {showFlow &&
+                    Array.from({ length: packetCount }, (_, pIdx) => {
+                      const begin = `${(phaseOffset - (pIdx * durSec) / packetCount).toFixed(2)}s`;
+                      const dur = `${durSec.toFixed(2)}s`;
+                      const rHalo = isHighlighted ? 5.5 : isCrit ? 5 : 4.2;
+                      const rCore = isHighlighted ? 2.5 : isCrit ? 2.2 : 1.9;
+                      return (
+                        <g key={pIdx}>
+                          <circle
+                            r={rHalo}
+                            fill={stroke}
+                            fillOpacity={isHighlighted ? 0.44 : 0.34}
+                            filter={`url(#topo-glow-${svgUid})`}
+                          >
+                            <animateMotion dur={dur} begin={begin} repeatCount="indefinite" rotate="auto">
+                              <mpath href={`#${pathId}`} />
+                            </animateMotion>
+                          </circle>
+                          <circle r={rCore} stroke={stroke} strokeWidth={0.9} className="topo-packet-core">
+                            <animateMotion dur={dur} begin={begin} repeatCount="indefinite" rotate="auto">
+                              <mpath href={`#${pathId}`} />
+                            </animateMotion>
+                          </circle>
+                        </g>
+                      );
+                    })}
+
+                  {/* Connettori alle estremità */}
+                  <circle cx={x1} cy={y1} r={isHighlighted ? 3.5 : 2.6} fill={stroke} />
+                  <circle cx={x2} cy={y2} r={isHighlighted ? 3.5 : 2.6} fill={stroke} />
                 </g>
               );
             })}

@@ -66,8 +66,16 @@ test('pagina Dischi e RAID indica la sede di ogni disco', async ({ page }) => {
 });
 
 test('mappe topologiche interattive, bay dischi e cambio tema chiaro/scuro', async ({ page }) => {
-  // Panoramica apre direttamente sulla Mappa topologica interattiva
+  // Panoramica apre direttamente sulla Mappa topologica interattiva con flussi animati
   await expect(page.getByRole('region', { name: "Topologia dell'infrastruttura" })).toBeVisible();
+  const flowBtn = page.getByRole('button', { name: 'Flussi' });
+  await expect(flowBtn).toHaveAttribute('aria-pressed', 'true');
+  expect(await page.locator('.topo-canvas animateMotion').count()).toBeGreaterThan(0);
+  await flowBtn.click();
+  await expect(flowBtn).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.locator('.topo-canvas animateMotion')).toHaveCount(0);
+  await flowBtn.click();
+  await expect(flowBtn).toHaveAttribute('aria-pressed', 'true');
   await page.locator('.topo-canvas button', { hasText: 'Cluster produzione' }).first().click();
   await expect(page.getByRole('link', { name: 'Apri server' })).toBeVisible();
 

@@ -128,21 +128,41 @@ body {
 
 @keyframes topo-flow {
   from {
-    stroke-dashoffset: 24;
+    stroke-dashoffset: 100;
   }
   to {
     stroke-dashoffset: 0;
   }
 }
 
-.topo-edge-flow {
-  stroke-dasharray: 5 7;
+.topo-edge-stream {
+  stroke-dasharray: 14 86;
+  animation: topo-flow 3.2s linear infinite;
+}
+
+.topo-edge-stream-fast {
+  stroke-dasharray: 16 34;
+  animation: topo-flow 1.8s linear infinite;
+}
+
+.topo-edge-stream-crit {
+  stroke-dasharray: 14 36;
   animation: topo-flow 1.4s linear infinite;
+}
+
+.topo-packet-core {
+  fill: #ffffff;
+}
+
+:root.light .topo-packet-core {
+  fill: #ffffff;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .pulse-ring::after,
-  .topo-edge-flow {
+  .topo-edge-stream,
+  .topo-edge-stream-fast,
+  .topo-edge-stream-crit {
     animation: none;
   }
   .pulse-ring::after {
