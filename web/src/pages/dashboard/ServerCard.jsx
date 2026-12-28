@@ -77,7 +77,15 @@ export function ServerCard({ s, thresholds, headingLevel = 'h4' }) {
       to={`/servers/${s.id}`}
       className="card group relative flex min-w-0 flex-col overflow-hidden transition hover:-translate-y-0.5 hover:border-line-strong"
     >
-      <div className={`absolute inset-x-0 top-0 h-1 ${tone(st).bg}`} />
+      <div
+        className={`absolute inset-x-0 top-0 h-1 ${
+          st === 'offline' || (!s.reachable && !s.pending && !s.awaitingAgent && s.enabled !== false)
+            ? 'bg-crit'
+            : s.awaitingAgent
+              ? 'bg-warn/80'
+              : tone(st).bg
+        }`}
+      />
 
       {/* 1. Intestazione compatta */}
       <div className="flex items-start gap-3 px-4 pb-3 pt-4">

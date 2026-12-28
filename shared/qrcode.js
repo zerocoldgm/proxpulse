@@ -213,13 +213,8 @@ export function encodeQr(text) {
   placeFinder(0, size - 7);
   placeFinder(size - 7, 0);
 
-  // Timing patterns
-  for (let i = 8; i < size - 8; i++) {
-    setFixed(6, i, i % 2 === 0);
-    setFixed(i, 6, i % 2 === 0);
-  }
-
-  // Alignment patterns
+  // Alignment patterns (posizionati PRIMA dei timing patterns, altrimenti per versioni >= 7
+  // i centri su riga/colonna 6 risultano già fixed e vengono saltati corrompendo il QR!)
   for (const r of align) {
     for (const c of align) {
       if (fixed[r][c]) continue;
@@ -230,6 +225,12 @@ export function encodeQr(text) {
         }
       }
     }
+  }
+
+  // Timing patterns (solo dove non è già presente un alignment pattern)
+  for (let i = 8; i < size - 8; i++) {
+    if (!fixed[6][i]) setFixed(6, i, i % 2 === 0);
+    if (!fixed[i][6]) setFixed(i, 6, i % 2 === 0);
   }
 
   // Dark module + riserva Format Info

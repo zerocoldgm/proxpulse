@@ -7,6 +7,14 @@ import { log } from '../lib/log.js';
  */
 const MIN_INTERVAL_MS = 60 * 1000;
 const TIMEOUT_MS = 15000;
+function hostOf(url) {
+  try {
+    return new URL(url).host;
+  } catch {
+    return 'destinazione';
+  }
+}
+
 async function ping(url) {
   let res;
   try {
@@ -16,8 +24,9 @@ async function ping(url) {
     });
   } catch (err) {
     const why = err.name === 'TimeoutError' ? 'nessuna risposta' : err.cause?.code || err.message;
-    throw new Error(`${new URL(url).host} non raggiungibile (${why})`, { cause: err });
+    throw new Error(`${hostOf(url)} non raggiungibile (${why})`, { cause: err });
   }
+  await res.body?.cancel().catch(() => {});
   if (!res.ok) throw new Error(`risposta HTTP ${res.status}`);
 }
 

@@ -37,7 +37,9 @@ export function createApp({ auth, services }) {
   app.use('/api', agentReportRoutes({ ...services, onReport: poller.recheck }));
 
   // per chi si collega da mobile/4G o è rimasto fuori: risponde solo a chi ha il codice del link
-  app.use(accessRecoveryRoutes({ access, auth, twoFactor: services.twoFactor, audit: services.audit }));
+  app.use(
+    accessRecoveryRoutes({ access, auth, twoFactor: services.twoFactor, audit: services.audit, config }),
+  );
 
   // da qui in giù è il pannello
   app.use(onlyFrom(access.allows));

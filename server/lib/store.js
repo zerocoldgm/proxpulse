@@ -187,8 +187,25 @@ export function createStore({ dir }) {
     },
 
     flush() {
-      for (const doc of documents.values()) doc.flush();
-      for (const fn of flushers) fn();
+      /** @type {unknown} */
+      let firstErr = null;
+      for (const doc of documents.values()) {
+        try {
+          doc.flush();
+        } catch (err) {
+          log.error(`Salvataggio di ${doc.file} non riuscito: ${/** @type {Error} */ (err).message}`);
+          if (!firstErr) firstErr = err;
+        }
+      }
+      for (const fn of flushers) {
+        try {
+          fn();
+        } catch (err) {
+          log.error(`Salvataggio dati ausiliari non riuscito: ${/** @type {Error} */ (err).message}`);
+          if (!firstErr) firstErr = err;
+        }
+      }
+      if (firstErr) throw firstErr;
     },
 
     /** Dimentica tutto ciò che è in memoria: verrà riletto dal disco. */

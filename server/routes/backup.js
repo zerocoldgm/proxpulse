@@ -40,10 +40,30 @@ export function backupRoutes({ auth, backups, offsite, settings }) {
     res.json({ offsite: offsiteView() });
   });
 
-  /** Prova la cartella WebDAV con i dati del form (password vuota = quella salvata). */
+  /** Prova la cartella WebDAV con i dati del form (password vuota = quella salvata solo se origine e utente coincidono). */
   r.post('/backup/offsite/test', async (req, res) => {
+    const incoming = req.body?.webdav && typeof req.body.webdav === 'object' ? req.body.webdav : {};
+    if (!String(incoming.password || '').trim()) {
+      const saved = offsite.getOffsite().webdav;
+      if (saved.password) {
+        let sameOrigin;
+        try {
+          sameOrigin =
+            Boolean(saved.url) &&
+            new URL(String(incoming.url || '').trim()).origin === new URL(saved.url).origin;
+        } catch {
+          sameOrigin = false;
+        }
+        const sameUser = String(incoming.user || '').trim() === saved.user;
+        if (!sameOrigin || !sameUser) {
+          return res
+            .status(400)
+            .json({ error: 'Inserisci la password WebDAV per provare un indirizzo o un utente diverso' });
+        }
+      }
+    }
     const { errors, value } = offsite.validate({
-      webdav: { ...req.body?.webdav, enabled: true },
+      webdav: { ...incoming, enabled: true },
       email: { enabled: false },
     });
     if (errors.length) return res.status(400).json({ error: errors.join('. ') });

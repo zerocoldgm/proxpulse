@@ -22,8 +22,42 @@ const DEFAULTS = {
   email: { enabled: false, everyDays: 7 },
 };
 
-const URL_RE = /^https:\/\/[A-Za-z0-9.-]{1,253}(:\d{1,5})?(\/[^\s"'<>\\]*)?$/;
 const str = (v, max = 300) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
+
+function isValidWebdavUrl(raw) {
+  if (!raw || raw.length > 500) return false;
+  try {
+    const u = new URL(raw);
+    return (
+      u.protocol === 'https:' && Boolean(u.hostname) && !u.username && !u.password && !u.search && !u.hash
+    );
+  } catch {
+    return false;
+  }
+}
+
+/** Legge al massimo `limit` byte di testo da una Response HTTP esterna (protegge da risposte enormi). */
+async function readBoundedText(res, limit = 1024 * 1024) {
+  if (!res.body) return '';
+  const reader = res.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > limit) {
+        await reader.cancel().catch(() => {});
+        throw new Error('Risposta WebDAV troppo grande');
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  return Buffer.concat(chunks).toString('utf8');
+}
 
 /** Email configurata nella pagina Notifiche (serve per spedire i backup in allegato). */
 export const emailReady = (email) => Boolean(email.host && email.from && email.to);
@@ -45,7 +79,8 @@ export function validateOffsite(input, current, { emailConfigured }) {
   };
   if (webdav.url && !webdav.url.endsWith('/')) webdav.url += '/';
   if (webdav.enabled) {
-    if (!URL_RE.test(webdav.url)) errors.push('WebDAV: indirizzo non valido (deve iniziare con https://)');
+    if (!isValidWebdavUrl(webdav.url))
+      errors.push('WebDAV: indirizzo non valido (deve iniziare con https:// senza query o credenziali)');
     if (!webdav.user || !webdav.password) errors.push('WebDAV: inserisci utente e password');
   }
   if (!Number.isInteger(webdav.keep) || webdav.keep < 1 || webdav.keep > 365)
@@ -109,7 +144,7 @@ async function list(cfg) {
   const res = await dav(cfg, 'PROPFIND', '', { headers: { Depth: '1' } });
   if (res.status !== 207 && !res.ok)
     throw new Error(`WebDAV: elenco dei file non riuscito (HTTP ${res.status})`);
-  const xml = await res.text();
+  const xml = await readBoundedText(res);
   const names = [];
   for (const m of xml.matchAll(/<(?:[\w-]+:)?href>([^<]+)<\/(?:[\w-]+:)?href>/gi)) {
     try {
@@ -159,12 +194,18 @@ export function createOffsite({ store, crypto, settings, systemIssues, notifySet
     return { webdav, email: { ...DEFAULTS.email, ...raw.email } };
   }
 
-  /** Versione per il browser: niente password, solo se è impostata. Con l'esito degli ultimi invii. */
+  /** Versione per il browser: niente password (e zero decifratura su ogni GET), solo se è impostata. */
   function getPublicOffsite() {
-    const s = getOffsite();
-    s.webdav.hasSecret = Boolean(s.webdav.password);
-    delete s.webdav.password;
-    return { ...s, state: settings.get(STATE_KEY) || {} };
+    const raw = load();
+    const webdav = { ...DEFAULTS.webdav, ...raw.webdav };
+    const hasSecret = Boolean(webdav.passwordEnc);
+    delete webdav.passwordEnc;
+    delete webdav.password;
+    return {
+      webdav: { ...webdav, hasSecret },
+      email: { ...DEFAULTS.email, ...raw.email },
+      state: settings.get(STATE_KEY) || {},
+    };
   }
 
   /** Email configurata nella pagina Notifiche (serve per spedire i backup in allegato). */

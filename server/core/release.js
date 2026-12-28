@@ -8,6 +8,7 @@ import { AGENT_VERSION } from '../agent/report.js';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const REPO = 'zerocoldgm/proxpulse';
 const CACHE_MS = 6 * 60 * 60 * 1000;
+const ERROR_CACHE_MS = 10 * 60 * 1000;
 const HISTORY_KEY = 'versionHistory';
 const MAX_HISTORY = 20;
 
@@ -97,6 +98,8 @@ export function createReleaseChecker({
   /** @type {any} */
   let cached = null;
   let checkedAtMs = 0;
+  /** @type {Promise<any> | null} */
+  let inFlight = null;
   let bootRecorded = false;
 
   const baseInfo = () => ({
@@ -203,32 +206,90 @@ export function createReleaseChecker({
       checkedAtMs = now();
       return cached;
     }
-    if (!force && cached && now() - checkedAtMs < CACHE_MS) return cached;
+    const ttl = cached?.checkError ? ERROR_CACHE_MS : CACHE_MS;
+    if (!force && cached && now() - checkedAtMs < ttl) return cached;
+    if (inFlight) return inFlight;
 
     const headers = {
       Accept: 'application/vnd.github+json',
       'User-Agent': `ProxPulse/${currentVersion}`,
     };
 
-    try {
-      const relRes = await fetcher(`https://api.github.com/repos/${REPO}/releases/latest`, {
-        headers,
-        signal: AbortSignal.timeout(5000),
-      });
-      if (relRes.ok) {
-        const rel = await relRes.json();
-        const tag = typeof rel.tag_name === 'string' ? rel.tag_name : null;
-        const updateAvailable = Boolean(tag && isNewerSemver(currentVersion, tag));
-        const body = typeof rel.body === 'string' ? rel.body.trim().slice(0, 1500) : null;
+    const run = async () => {
+      try {
+        const relRes = await fetcher(`https://api.github.com/repos/${REPO}/releases/latest`, {
+          headers,
+          signal: AbortSignal.timeout(5000),
+        });
+        if (relRes.ok) {
+          const rel = await relRes.json();
+          const tag = typeof rel.tag_name === 'string' ? rel.tag_name : null;
+          const updateAvailable = Boolean(tag && isNewerSemver(currentVersion, tag));
+          const body = typeof rel.body === 'string' ? rel.body.trim().slice(0, 1500) : null;
+          cached = {
+            ...baseInfo(),
+            latestTag: tag,
+            latestCommit: null,
+            latestUrl:
+              typeof rel.html_url === 'string' ? rel.html_url : `https://github.com/${REPO}/releases`,
+            latestDate: typeof rel.published_at === 'string' ? rel.published_at : null,
+            releaseNotes: body || null,
+            commits: [],
+            behindCount: 0,
+            updateAvailable,
+            checkedAt: new Date(now()).toISOString(),
+            checkError: null,
+            demo: false,
+          };
+          checkedAtMs = now();
+          return cached;
+        }
+
+        // Nessuna release formale pubblicata: confronta con main e raccoglie il changelog
+        const commitRes = await fetcher(`https://api.github.com/repos/${REPO}/commits/main`, {
+          headers,
+          signal: AbortSignal.timeout(5000),
+        });
+        if (!commitRes.ok) throw new Error(`GitHub ha risposto HTTP ${commitRes.status}`);
+        const c = await commitRes.json();
+        const sha = typeof c.sha === 'string' ? c.sha.slice(0, 7) : null;
+        const updateAvailable = Boolean(
+          sha && currentCommit && sha.toLowerCase() !== currentCommit.toLowerCase(),
+        );
+
+        let commits = [];
+        let behindCount = 0;
+        if (updateAvailable && currentCommit) {
+          try {
+            const cmpRes = await fetcher(
+              `https://api.github.com/repos/${REPO}/compare/${currentCommit}...main`,
+              {
+                headers,
+                signal: AbortSignal.timeout(5000),
+              },
+            );
+            if (cmpRes.ok) {
+              const cmp = await cmpRes.json();
+              behindCount = Number(cmp.ahead_by) || 0;
+              commits = mapCommits([...(cmp.commits || [])].reverse());
+            }
+          } catch {
+            /* changelog opzionale */
+          }
+        }
+        if (!commits.length) {
+          commits = mapCommits([c]);
+        }
+
         cached = {
           ...baseInfo(),
-          latestTag: tag,
-          latestCommit: null,
-          latestUrl: typeof rel.html_url === 'string' ? rel.html_url : `https://github.com/${REPO}/releases`,
-          latestDate: typeof rel.published_at === 'string' ? rel.published_at : null,
-          releaseNotes: body || null,
-          commits: [],
-          behindCount: 0,
+          latestTag: null,
+          latestCommit: sha,
+          latestUrl: typeof c.html_url === 'string' ? c.html_url : `https://github.com/${REPO}/commits/main`,
+          latestDate: typeof c.commit?.committer?.date === 'string' ? c.commit.committer.date : null,
+          releaseNotes: null,
+          commits,
+          behindCount,
           updateAvailable,
           checkedAt: new Date(now()).toISOString(),
           checkError: null,
@@ -236,70 +297,22 @@ export function createReleaseChecker({
         };
         checkedAtMs = now();
         return cached;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Controllo non riuscito';
+        cached = {
+          ...status(),
+          checkedAt: new Date(now()).toISOString(),
+          checkError: msg,
+        };
+        checkedAtMs = now();
+        return cached;
       }
+    };
 
-      // Nessuna release formale pubblicata: confronta con main e raccoglie il changelog
-      const commitRes = await fetcher(`https://api.github.com/repos/${REPO}/commits/main`, {
-        headers,
-        signal: AbortSignal.timeout(5000),
-      });
-      if (!commitRes.ok) throw new Error(`GitHub ha risposto HTTP ${commitRes.status}`);
-      const c = await commitRes.json();
-      const sha = typeof c.sha === 'string' ? c.sha.slice(0, 7) : null;
-      const updateAvailable = Boolean(
-        sha && currentCommit && sha.toLowerCase() !== currentCommit.toLowerCase(),
-      );
-
-      let commits = [];
-      let behindCount = 0;
-      if (updateAvailable && currentCommit) {
-        try {
-          const cmpRes = await fetcher(
-            `https://api.github.com/repos/${REPO}/compare/${currentCommit}...main`,
-            {
-              headers,
-              signal: AbortSignal.timeout(5000),
-            },
-          );
-          if (cmpRes.ok) {
-            const cmp = await cmpRes.json();
-            behindCount = Number(cmp.ahead_by) || 0;
-            commits = mapCommits([...(cmp.commits || [])].reverse());
-          }
-        } catch {
-          /* changelog opzionale */
-        }
-      }
-      if (!commits.length) {
-        commits = mapCommits([c]);
-      }
-
-      cached = {
-        ...baseInfo(),
-        latestTag: null,
-        latestCommit: sha,
-        latestUrl: typeof c.html_url === 'string' ? c.html_url : `https://github.com/${REPO}/commits/main`,
-        latestDate: typeof c.commit?.committer?.date === 'string' ? c.commit.committer.date : null,
-        releaseNotes: null,
-        commits,
-        behindCount,
-        updateAvailable,
-        checkedAt: new Date(now()).toISOString(),
-        checkError: null,
-        demo: false,
-      };
-      checkedAtMs = now();
-      return cached;
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Controllo non riuscito';
-      cached = {
-        ...status(),
-        checkedAt: new Date(now()).toISOString(),
-        checkError: msg,
-      };
-      checkedAtMs = now();
-      return cached;
-    }
+    inFlight = run().finally(() => {
+      inFlight = null;
+    });
+    return inFlight;
   }
 
   return { status, check, history };

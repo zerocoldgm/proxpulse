@@ -171,8 +171,13 @@ export function createPoller({
   const snapshots = new Map();
   /** Ultimo contatore OOM-Kill osservato per nodo: rileva solo nuovi eventi OOM senza falsi allarmi storici. */
   const oomBaseline = new Map();
-  /** Controlli in corso per server (evita sovrapposizioni quando più nodi inviano report insieme). */
+  /** Eventi OOM recenti tenuti visibili per 30 minuti così non si auto-risolvono dopo 30 secondi. */
+  const oomActive = new Map();
+  const OOM_WINDOW_MS = 30 * 60 * 1000;
+  /** Controlli in corso + coalescing (al massimo 1 controllo attivo + 1 in coda per server). */
   const inFlight = new Map();
+  const pendingRerun = new Set();
+  const API_CONCURRENCY = 12;
   let running = false;
 
   /** Modalità agent: i dati arrivano dalla sede; offline se nessun nodo ha inviato di recente. */
@@ -238,14 +243,42 @@ export function createPoller({
     snap.services = freshReports.flatMap((r) => (r.services || []).map((svc) => ({ node: r.node, ...svc })));
     snap.agentPerf = freshReports.filter((r) => r.agentPerf).map((r) => ({ node: r.node, ...r.agentPerf }));
     const oomEvents = [];
-    for (const r of freshReports) {
-      if (typeof r.oomKills !== 'number') continue;
-      const oomKey = `${server.id}|${r.node}`;
-      const prev = oomBaseline.get(oomKey);
-      if (prev !== undefined && r.oomKills > prev) {
-        oomEvents.push({ node: r.node, delta: r.oomKills - prev, total: r.oomKills });
+    if (history) {
+      const nowMs = Date.now();
+      for (const r of freshReports) {
+        if (typeof r.oomKills !== 'number') continue;
+        const oomKey = `${server.id}|${r.node}`;
+        const prev = oomBaseline.get(oomKey);
+        if (prev !== undefined && r.oomKills > prev) {
+          const added = r.oomKills - prev;
+          const existing = oomActive.get(oomKey);
+          const totalDelta = existing && existing.expiresAt > nowMs ? existing.delta + added : added;
+          oomActive.set(oomKey, {
+            node: r.node,
+            delta: totalDelta,
+            total: r.oomKills,
+            expiresAt: nowMs + OOM_WINDOW_MS,
+          });
+          alerts.recordEvent({
+            kind: 'oom_kill',
+            severity: 'critical',
+            category: 'node',
+            serverId: server.id,
+            server: fullName(server),
+            node: r.node,
+            message: `OOM-Killer Linux attivato su ${r.node} (+${added} ${added === 1 ? 'processo/VM terminato' : 'processi/VM terminati'} per RAM esaurita)`,
+          });
+        }
+        oomBaseline.set(oomKey, r.oomKills);
+        const curOom = oomActive.get(oomKey);
+        if (curOom) {
+          if (curOom.expiresAt > nowMs) {
+            oomEvents.push({ node: curOom.node, delta: curOom.delta, total: curOom.total });
+          } else {
+            oomActive.delete(oomKey);
+          }
+        }
       }
-      oomBaseline.set(oomKey, r.oomKills);
     }
     snap.oomEvents = oomEvents;
     snap.nodeSystems = freshReports.map((r) => ({
@@ -291,14 +324,19 @@ export function createPoller({
     }
   }
 
-  /** Esegue `update` in modo serializzato per singolo server. */
+  /** Esegue `update` in modo serializzato e coalescente per singolo server, verificando che esista ancora. */
   function update(server) {
     const prev = inFlight.get(server.id) || Promise.resolve();
     const next = prev
       .catch(() => {})
       .then(async () => {
-        const snap = await checkServer(server, { history: true });
-        const alertEvents = alerts.trackIssues({ id: server.id, name: fullName(server) }, snap.issues, {
+        const latest = servers.getServerWithSecret(server.id);
+        if (!latest || latest.enabled === false) return [];
+        const snap = await checkServer(latest, { history: true });
+        // Ricontrolla dopo l'await: se il server è stato eliminato o disattivato nel frattempo non ricreare fantasmi
+        const stillThere = servers.getServer(server.id);
+        if (!stillThere || stillThere.enabled === false) return [];
+        const alertEvents = alerts.trackIssues({ id: server.id, name: fullName(stillThere) }, snap.issues, {
           unseen: unseenCheck(snap),
           muted: maintenance.inMaintenance(server.id),
         });
@@ -307,10 +345,28 @@ export function createPoller({
         return alertEvents;
       });
     const tracked = next.finally(() => {
-      if (inFlight.get(server.id) === tracked) inFlight.delete(server.id);
+      if (inFlight.get(server.id) === tracked) {
+        inFlight.delete(server.id);
+        if (pendingRerun.delete(server.id)) recheck(server.id);
+      }
     });
     inFlight.set(server.id, tracked);
     return next;
+  }
+
+  /** Esegue `fn` su `items` con al massimo `limit` chiamate simultanee. */
+  async function mapLimited(items, limit, fn) {
+    if (!items.length) return [];
+    const results = new Array(items.length);
+    let idx = 0;
+    const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
+      while (idx < items.length) {
+        const i = idx++;
+        results[i] = await fn(items[i]);
+      }
+    });
+    await Promise.all(workers);
+    return results;
   }
 
   async function pollAll() {
@@ -320,15 +376,19 @@ export function createPoller({
       const enabled = servers.listServersWithSecrets().filter((s) => s.enabled !== false);
       const ids = new Set(enabled.map((s) => s.id));
       for (const id of snapshots.keys()) if (!ids.has(id)) forget(id);
-      // un server alla volta non deve fermare gli altri né le notifiche del ciclo
-      const checked = await Promise.all(
-        enabled.map((s) =>
-          update(s).catch((err) => {
-            log.error(`[poller] "${s.name}":`, err.stack || err);
-            return [];
-          }),
-        ),
-      );
+      const safeUpdate = (s) =>
+        update(s).catch((err) => {
+          log.error(`[poller] "${s.name}":`, err.stack || err);
+          return [];
+        });
+      // Agent in memoria subito in parallelo; modalità API limitata a 12 connessioni simultanee
+      const agentServers = enabled.filter((s) => s.mode === 'agent');
+      const apiServers = enabled.filter((s) => s.mode !== 'agent');
+      const [checkedAgents, checkedApi] = await Promise.all([
+        Promise.all(agentServers.map(safeUpdate)),
+        mapLimited(apiServers, API_CONCURRENCY, safeUpdate),
+      ]);
+      const checked = [...checkedAgents, ...checkedApi];
       // Auto-monitoraggio spazio disco della VPS centrale ProxPulse (solo in produzione/non-demo)
       if (!config.demoMode && systemIssues) {
         const vps = readVpsHealth(config.dataDir);
@@ -375,14 +435,22 @@ export function createPoller({
     return snapshots.get(id);
   }
 
-  /** Fa ripartire il controllo di un server senza attenderne l'esito (dopo una modifica o un report). */
+  /** Fa ripartire il controllo di un server senza attenderne l'esito (coalescente per cluster). */
   function recheck(id) {
+    if (inFlight.has(id)) {
+      pendingRerun.add(id);
+      return;
+    }
     pollOne(id).catch((err) => log.error('[poller]', err.stack || err));
   }
 
   function forget(id) {
+    pendingRerun.delete(id);
     snapshots.delete(id);
     alerts.forgetServer(id);
+    const prefix = `${id}|`;
+    for (const k of oomBaseline.keys()) if (k.startsWith(prefix)) oomBaseline.delete(k);
+    for (const k of oomActive.keys()) if (k.startsWith(prefix)) oomActive.delete(k);
   }
 
   const getSnapshot = (id) => snapshots.get(id) || null;

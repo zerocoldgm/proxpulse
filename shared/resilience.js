@@ -48,6 +48,19 @@ function extractVdevs(devices, parentName = '') {
   return byVdev;
 }
 
+/** Associa i dischi del controller solo allo specifico array (evita di sommare dischi di altri array sullo stesso controller). */
+function drivesForArray(drives, arr) {
+  const byCtrl = (drives || []).filter((d) => d.controller === arr.controller);
+  const withArr = byCtrl.filter((d) => d.array);
+  if (!withArr.length) return byCtrl;
+  const arrName = String(arr.name || '').toLowerCase();
+  const matched = withArr.filter((d) => {
+    const da = String(d.array || '').toLowerCase();
+    return da === arrName || arrName.includes(da) || da.includes(arrName);
+  });
+  return matched.length ? matched : byCtrl;
+}
+
 /** Verifica se un disco fisico (`devpath` / `serial`) corrisponde a una foglia ZFS. */
 function leafMatchesDisk(zfsLeafName, disk) {
   const lower = String(zfsLeafName || '').toLowerCase();
@@ -201,7 +214,7 @@ export function simulateFailures(server, scenario = {}, thresholds = {}) {
   for (const h of server?.hwraid || []) {
     const nodeDown = failedNodeSet.has(h.node);
     for (const arr of h.arrays || []) {
-      const arrDrives = (h.drives || []).filter((d) => d.controller === arr.controller);
+      const arrDrives = drivesForArray(h.drives, arr);
       const tol = raidLevelTolerance(arr.level, arrDrives.length);
       let alreadyBad = arrDrives.filter((d) => d.health === 'critical').length;
       if (alreadyBad === 0 && arr.health !== 'ok') alreadyBad = 1;
@@ -362,7 +375,7 @@ export function findFragilePoints(servers, thresholds = {}) {
     // 3) RAID hardware / mdadm degradati o RAID 0
     for (const h of s.hwraid || []) {
       for (const arr of h.arrays || []) {
-        const arrDrives = (h.drives || []).filter((d) => d.controller === arr.controller);
+        const arrDrives = drivesForArray(h.drives, arr);
         const tol = raidLevelTolerance(arr.level, arrDrives.length);
         let badNow = arrDrives.filter((d) => d.health === 'critical').length;
         if (badNow === 0 && arr.health !== 'ok') badNow = 1;

@@ -87,6 +87,7 @@ function SiteOverviewCard({ group, thresholds, onAddServer }) {
   const problemCount = group.servers.filter(hasProblems).length;
   const isCrit = group.status === 'critical' || group.status === 'offline';
   const isWarn = group.status === 'warning';
+  const isOk = group.status === 'ok';
 
   const topIssue = group.servers
     .flatMap((s) => s.issues || [])
@@ -97,7 +98,9 @@ function SiteOverviewCard({ group, thresholds, onAddServer }) {
       {/* Sottile barra luminosa superiore di stato: elegante, mai invasiva */}
       <span
         aria-hidden="true"
-        className={`absolute inset-x-0 top-0 h-[2px] ${isCrit ? 'bg-crit' : isWarn ? 'bg-warn' : 'bg-ok/80'}`}
+        className={`absolute inset-x-0 top-0 h-[2px] ${
+          isCrit ? 'bg-crit' : isWarn ? 'bg-warn' : isOk ? 'bg-ok/80' : 'bg-faint'
+        }`}
       />
 
       {/* Intestazione ariosa della Sede */}
@@ -108,7 +111,13 @@ function SiteOverviewCard({ group, thresholds, onAddServer }) {
         >
           <span
             className={`grid h-9 w-9 shrink-0 place-items-center rounded-xl ${
-              isCrit ? 'bg-crit/12 text-crit' : isWarn ? 'bg-warn/12 text-warn' : 'bg-ok/12 text-ok'
+              isCrit
+                ? 'bg-crit/12 text-crit'
+                : isWarn
+                  ? 'bg-warn/12 text-warn'
+                  : isOk
+                    ? 'bg-ok/12 text-ok'
+                    : 'bg-surface-3 text-muted'
             }`}
           >
             <MapPin className="h-4 w-4" />
@@ -133,7 +142,22 @@ function SiteOverviewCard({ group, thresholds, onAddServer }) {
       <ul className="flex-1 space-y-2 px-4 pb-4">
         {group.shown.map((s) => {
           const st = compactServerStats(s, thresholds);
-          const sCrit = s.status === 'critical' || s.status === 'offline';
+          const isDisabled = s.enabled === false || s.status === 'disabled';
+          const isAwaiting = Boolean(s.awaitingAgent);
+          const isPending = Boolean(s.pending);
+          const sCrit =
+            s.status === 'critical' ||
+            s.status === 'offline' ||
+            (!s.reachable && !isPending && !isAwaiting && !isDisabled);
+          const barColor = sCrit
+            ? 'bg-crit'
+            : s.status === 'warning'
+              ? 'bg-warn'
+              : isAwaiting
+                ? 'bg-warn/80'
+                : isPending || isDisabled || !s.reachable
+                  ? 'bg-faint'
+                  : 'bg-ok';
           return (
             <li key={s.id}>
               <Link
@@ -141,12 +165,7 @@ function SiteOverviewCard({ group, thresholds, onAddServer }) {
                 className="group flex items-center justify-between gap-3 rounded-xl bg-surface-2/60 px-3.5 py-2.5 transition hover:bg-surface-3/70"
               >
                 <div className="flex min-w-0 items-center gap-3">
-                  <span
-                    aria-hidden="true"
-                    className={`h-7 w-1 shrink-0 rounded-full ${
-                      sCrit ? 'bg-crit' : s.status === 'warning' ? 'bg-warn' : 'bg-ok'
-                    }`}
-                  />
+                  <span aria-hidden="true" className={`h-7 w-1 shrink-0 rounded-full ${barColor}`} />
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
                       <span className="truncate text-sm font-semibold text-fg group-hover:text-accent-text">
@@ -156,9 +175,15 @@ function SiteOverviewCard({ group, thresholds, onAddServer }) {
                     </div>
                     <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-muted">
                       {!s.reachable ? (
-                        <span className="font-medium text-crit">
-                          {s.pending ? 'Primo controllo…' : 'Offline · nessun segnale'}
-                        </span>
+                        isDisabled ? (
+                          <span className="text-muted">Disattivato</span>
+                        ) : isPending ? (
+                          <span className="text-muted">Primo controllo…</span>
+                        ) : isAwaiting ? (
+                          <span className="font-medium text-warn">In attesa dell’agent</span>
+                        ) : (
+                          <span className="font-medium text-crit">Offline · nessun segnale</span>
+                        )
                       ) : (
                         <>
                           <span className={st.failedDisks ? 'font-semibold text-crit' : ''}>

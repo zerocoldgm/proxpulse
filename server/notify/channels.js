@@ -6,9 +6,44 @@ import { splitRecipients } from './settings.js';
  * ({ subject, text, events }) e lancia un errore leggibile se l'invio non riesce.
  */
 const TIMEOUT_MS = 20000;
+const MAX_JSON_BYTES = 1024 * 1024;
 const TELEGRAM_API = 'https://api.telegram.org';
 
-async function postJson(url, body) {
+function hostOf(url) {
+  try {
+    return new URL(url).host;
+  } catch {
+    return 'destinazione';
+  }
+}
+
+async function readBoundedJson(res) {
+  if (!res.body) return null;
+  const reader = res.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > MAX_JSON_BYTES) {
+        await reader.cancel().catch(() => {});
+        return null;
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  } catch {
+    return null;
+  }
+}
+
+async function postJson(url, body, { parseJson = true } = {}) {
   let res;
   try {
     res = await fetch(url, {
@@ -19,9 +54,13 @@ async function postJson(url, body) {
     });
   } catch (err) {
     const why = err.name === 'TimeoutError' ? 'nessuna risposta' : err.cause?.code || err.message;
-    throw new Error(`${new URL(url).host} non raggiungibile (${why})`, { cause: err });
+    throw new Error(`${hostOf(url)} non raggiungibile (${why})`, { cause: err });
   }
-  const data = await res.json().catch(() => null);
+  if (!parseJson) {
+    await res.body?.cancel().catch(() => {});
+    return { res, data: null };
+  }
+  const data = await readBoundedJson(res);
   return { res, data };
 }
 
@@ -73,7 +112,7 @@ export async function sendWebhook(cfg, msg) {
         text: msg.text,
         events: msg.events,
       };
-  const { res } = await postJson(cfg.url, payload);
+  const { res } = await postJson(cfg.url, payload, { parseJson: false });
   if (!res.ok) throw new Error(`Webhook: risposta HTTP ${res.status}`);
 }
 

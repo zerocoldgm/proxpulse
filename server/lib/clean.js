@@ -22,9 +22,17 @@ export function num(value) {
   return Number.isFinite(n) ? n : null;
 }
 
-/** Elenco di oggetti: scarta tutto ciò che non lo è. */
-export function list(value) {
-  return Array.isArray(value) ? value.filter((x) => x !== null && typeof x === 'object') : [];
+/** Elenco di oggetti (al massimo `max`): scarta tutto ciò che non lo è. */
+export function list(value, max = Infinity) {
+  if (!Array.isArray(value)) return [];
+  const out = [];
+  for (const x of value) {
+    if (x !== null && typeof x === 'object') {
+      out.push(x);
+      if (out.length >= max) break;
+    }
+  }
+  return out;
 }
 
 /** Oggetto semplice, altrimenti un oggetto vuoto. */

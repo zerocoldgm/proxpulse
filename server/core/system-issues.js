@@ -9,12 +9,19 @@ export const SYSTEM = { id: 'proxpulse', name: 'ProxPulse' };
 export function createSystemIssues({ settings, alerts }) {
   const getSystemIssues = () => Object.values(settings.get(KEY) || {});
   return {
-    /** Imposta (o con `null` cancella) un problema identificato da `id`. */
+    /** Imposta (o con `null` cancella) un problema identificato da `id` evitando scritture inutili su disco. */
     setSystemIssue(id, issue) {
-      const all = { ...(settings.get(KEY) || {}) };
-      if (issue) all[id] = { severity: 'warning', category: 'proxpulse', link: '/backup', ...issue, id };
-      else delete all[id];
-      settings.set(KEY, Object.keys(all).length ? all : null);
+      const cur = settings.get(KEY) || {};
+      if (!issue) {
+        if (!(id in cur)) return;
+        const all = { ...cur };
+        delete all[id];
+        settings.set(KEY, Object.keys(all).length ? all : null);
+        return;
+      }
+      const next = { severity: 'warning', category: 'proxpulse', link: '/backup', ...issue, id };
+      if (id in cur && JSON.stringify(cur[id]) === JSON.stringify(next)) return;
+      settings.set(KEY, { ...cur, [id]: next });
     },
     getSystemIssues,
     /** Confronta i problemi di ProxPulse con quelli noti e restituisce gli eventi da notificare. */

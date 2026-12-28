@@ -95,7 +95,13 @@ export function InfraTopology({ overview }) {
         serverNodes.push({
           id: srvId,
           title: s.name,
-          subtitle: s.reachable ? s.version || 'Online' : s.pending ? 'In verifica' : 'Offline',
+          subtitle: s.reachable
+            ? s.version || 'Online'
+            : s.awaitingAgent
+              ? 'In attesa dell’agent'
+              : s.pending
+                ? 'In verifica'
+                : 'Offline',
           meta: s.lastReportAt ? `dati ${ago(s.lastReportAt)}` : s.host || 'agent',
           badge: s.type === 'pbs' ? 'PBS' : 'PVE',
           status: s.status,
@@ -131,15 +137,15 @@ export function InfraTopology({ overview }) {
           const offId = `leaf:${s.id}:off`;
           leafNodes.push({
             id: offId,
-            title: 'Nessun segnale',
+            title: s.awaitingAgent ? 'Agent da installare' : 'Nessun segnale',
             subtitle: s.error || 'Server offline',
-            status: 'offline',
+            status: s.awaitingAgent ? 'pending' : 'offline',
             icon: Server,
-            accent: 'slate',
+            accent: s.awaitingAgent ? 'amber' : 'rose',
             link: `/servers/${s.id}`,
-            linkLabel: 'Verifica server',
+            linkLabel: s.awaitingAgent ? 'Collega agent' : 'Verifica server',
           });
-          edgesOut.push({ from: srvId, to: offId, status: 'offline' });
+          edgesOut.push({ from: srvId, to: offId, status: s.awaitingAgent ? 'pending' : 'offline' });
           continue;
         }
 

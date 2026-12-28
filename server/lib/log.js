@@ -4,10 +4,19 @@ const write = (level, args) => {
   (level === 'ERROR' || level === 'WARN' ? console.error : console.log)(line);
 };
 
+const cleanLine = (v) =>
+  String(v ?? '')
+    .replace(/[\r\n]+/g, ' ')
+    .trim();
+
 export const log = {
   info: (...a) => write('INFO', a),
   warn: (...a) => write('WARN', a),
   error: (...a) => write('ERROR', a),
-  /** Eventi di sicurezza (login falliti, token rifiutati): formato stabile, utilizzabile da fail2ban. */
-  security: (event, ip, detail = '') => write('SEC', [`event=${event}`, `ip=${ip}`, detail].filter(Boolean)),
+  /** Eventi di sicurezza (login falliti, token rifiutati): formato stabile su singola riga per fail2ban. */
+  security: (event, ip, detail = '') =>
+    write(
+      'SEC',
+      [`event=${cleanLine(event)}`, `ip=${cleanLine(ip)}`, detail ? cleanLine(detail) : ''].filter(Boolean),
+    ),
 };

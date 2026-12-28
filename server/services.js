@@ -112,7 +112,16 @@ export function createServices({
     collectors,
   });
   pollerRef.current = poller;
-  const lifecycle = createLifecycle({ servers, poller, maintenance, metrics, reports, diskRadar, sla });
+  const lifecycle = createLifecycle({
+    servers,
+    poller,
+    maintenance,
+    metrics,
+    reports,
+    diskRadar,
+    sla,
+    agentUpdates,
+  });
   const offsite = createOffsite({ store, crypto, settings, systemIssues, notifySettings, channels });
   const backups = createBackups({
     config,

@@ -117,10 +117,13 @@ export async function openBackup(text, passphrase) {
 
   let payload;
   try {
+    const ivBuf = Buffer.from(String(file.iv || ''), 'base64');
+    const tagBuf = Buffer.from(String(file.tag || ''), 'base64');
+    if (ivBuf.length !== 12 || tagBuf.length !== 16) throw new Error('bad gcm params');
     const key = await deriveKey(passphrase, Buffer.from(kdf.salt, 'base64'), kdf);
-    const decipher = crypto.createDecipheriv('aes-256-gcm', key, Buffer.from(file.iv, 'base64'));
+    const decipher = crypto.createDecipheriv('aes-256-gcm', key, ivBuf, { authTagLength: 16 });
     decipher.setAAD(AAD);
-    decipher.setAuthTag(Buffer.from(file.tag, 'base64'));
+    decipher.setAuthTag(tagBuf);
     const plain = Buffer.concat([decipher.update(Buffer.from(file.data, 'base64')), decipher.final()]);
     payload = JSON.parse(plain.toString('utf8'));
   } catch {
@@ -224,13 +227,17 @@ export function createBackups({
     } catch {
       return [];
     }
-    return names
-      .filter((n) => FILE_RE.test(n))
-      .map((name) => {
+    const items = [];
+    for (const name of names) {
+      if (!FILE_RE.test(name)) continue;
+      try {
         const st = fs.statSync(path.join(backupDir(), name));
-        return { name, size: st.size, createdAt: st.mtime.toISOString() };
-      })
-      .sort((a, b) => b.name.localeCompare(a.name)); // il nome contiene data e ora
+        items.push({ name, size: st.size, createdAt: st.mtime.toISOString() });
+      } catch (err) {
+        if (err?.code !== 'ENOENT') throw err;
+      }
+    }
+    return items.sort((a, b) => b.name.localeCompare(a.name)); // il nome contiene data e ora
   }
 
   /** Percorso di un backup automatico, solo se il nome è valido ed esiste. */
@@ -240,40 +247,58 @@ export function createBackups({
     return fs.existsSync(file) ? file : null;
   }
 
+  let autoInFlight = null;
+
   /**
    * Crea un backup in data/backups, tiene gli ultimi BACKUP_KEEP e lo copia sulle destinazioni esterne.
-   * Se non riesce lo segnala tra gli avvisi. `force` manda anche l'email non ancora prevista.
+   * Serializzato con lock così un tick automatico e un clic manuale non collidono mai sul file temporaneo.
    */
   async function runAutoBackup({ now = new Date(), force = false } = {}) {
-    if (!servers.listServers().length) return null;
-    let name;
-    let content;
-    try {
-      fs.mkdirSync(backupDir(), { recursive: true, mode: 0o700 });
-      name = backupFileName(now);
-      content = await createBackup(config.backup.passphrase, { now });
-      const tmp = path.join(backupDir(), `.${name}.tmp`);
-      fs.writeFileSync(tmp, content, { mode: 0o600 });
-      fs.renameSync(tmp, path.join(backupDir(), name));
-      for (const old of listBackupFiles().slice(config.backup.keep))
-        fs.rmSync(path.join(backupDir(), old.name));
-    } catch (err) {
-      systemIssues.setSystemIssue('auto-backup', {
-        severity: 'critical',
-        message: `Backup automatico non riuscito: ${err.message}`,
+    if (autoInFlight) return autoInFlight;
+    const job = (async () => {
+      if (!servers.listServers().length) return null;
+      let name;
+      let content;
+      let tmp = null;
+      try {
+        fs.mkdirSync(backupDir(), { recursive: true, mode: 0o700 });
+        name = backupFileName(now);
+        content = await createBackup(config.backup.passphrase, { now });
+        tmp = path.join(backupDir(), `.${name}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`);
+        const fd = fs.openSync(tmp, 'w', 0o600);
+        try {
+          fs.writeSync(fd, content);
+          fs.fsyncSync(fd);
+        } finally {
+          fs.closeSync(fd);
+        }
+        fs.renameSync(tmp, path.join(backupDir(), name));
+        tmp = null;
+        for (const old of listBackupFiles().slice(config.backup.keep))
+          fs.rmSync(path.join(backupDir(), old.name), { force: true });
+      } catch (err) {
+        if (tmp) fs.rmSync(tmp, { force: true });
+        systemIssues.setSystemIssue('auto-backup', {
+          severity: 'critical',
+          message: `Backup automatico non riuscito: ${err.message}`,
+        });
+        throw err;
+      }
+      systemIssues.setSystemIssue('auto-backup', null);
+      log.info(`Backup automatico creato: ${name}`);
+      const copies = await offsite.copyOffsite({
+        name,
+        content,
+        now,
+        force,
+        isBackupFile: (n) => FILE_RE.test(n),
       });
-      throw err;
-    }
-    systemIssues.setSystemIssue('auto-backup', null);
-    log.info(`Backup automatico creato: ${name}`);
-    const copies = await offsite.copyOffsite({
-      name,
-      content,
-      now,
-      force,
-      isBackupFile: (n) => FILE_RE.test(n),
+      return { name, offsite: copies };
+    })();
+    autoInFlight = job.finally(() => {
+      autoInFlight = null;
     });
-    return { name, offsite: copies };
+    return autoInFlight;
   }
 
   function autoBackupStatus() {

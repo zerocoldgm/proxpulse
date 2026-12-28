@@ -65,7 +65,7 @@ const ACCENT_ICON = {
 const EDGE_COLOR = {
   critical: '#f25449',
   warning: '#f59e0b',
-  offline: '#64748b',
+  offline: '#f25449',
   ok: '#3b82f6',
   info: '#38bdf8',
   pending: '#64748b',

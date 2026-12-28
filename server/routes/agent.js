@@ -52,17 +52,41 @@ export function agentReportRoutes({
   const r = Router();
   const badTokens = createFailureLimiter({ max: 10, windowMs: 15 * MINUTE, blockMs: 30 * MINUTE });
   const throttle = createThrottle(throttleMs);
+  // Pre-parse burst guard per token+IP: consente raffiche legittime di cluster multi-nodo, blocca flood di 8 MB
+  const burstWindow = new Map();
+  const BURST_WINDOW_MS = 10_000;
+  const BURST_MAX = 40;
+
+  function allowBurst(key) {
+    if (throttleMs <= 0) return true;
+    const now = Date.now();
+    if (burstWindow.size > 5000) {
+      for (const [k, v] of burstWindow) if (now - v.start > BURST_WINDOW_MS) burstWindow.delete(k);
+    }
+    const cur = burstWindow.get(key);
+    if (!cur || now - cur.start > BURST_WINDOW_MS) {
+      burstWindow.set(key, { start: now, count: 1 });
+      return true;
+    }
+    if (cur.count >= BURST_MAX) return false;
+    cur.count++;
+    return true;
+  }
 
   function authenticate(req, res, next) {
     res.type('text/plain; charset=utf-8');
     const token = String(req.get('authorization') || '').replace(/^Bearer\s+/i, '');
     const server = servers.findServerByAgentToken(token);
     if (server) {
+      if (!allowBurst(`srv|${server.id}|${clientKey(req.ip)}`))
+        return res.status(429).send('Troppi report simultanei: riprova tra qualche secondo.\n');
       req.agentServer = server;
       return next();
     }
     const siteEnroll = enrollment?.findByToken(token);
     if (siteEnroll) {
+      if (!allowBurst(`enroll|${siteEnroll.site}|${clientKey(req.ip)}`))
+        return res.status(429).send('Troppi report simultanei: riprova tra qualche secondo.\n');
       req.siteEnrollment = siteEnroll;
       return next();
     }

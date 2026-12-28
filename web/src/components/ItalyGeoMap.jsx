@@ -198,7 +198,7 @@ const STATUS_STROKE = {
   ok: '#3b82f6',
   warning: '#f59e0b',
   critical: '#f25449',
-  offline: '#64748b',
+  offline: '#f25449',
   pending: '#64748b',
 };
 

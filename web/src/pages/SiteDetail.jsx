@@ -167,6 +167,7 @@ export default function SiteDetail() {
 
   const onlineServers = servers.filter((s) => s.reachable).length;
   const offlineServers = servers.filter((s) => s.status === 'offline').length;
+  const awaitingServers = servers.filter((s) => !s.reachable && s.awaitingAgent).length;
   const allNodes = servers.flatMap((s) => s.nodes || []);
   const onlineNodes = allNodes.filter((n) => n.online).length;
 
@@ -272,10 +273,16 @@ export default function SiteDetail() {
             icon: Server,
             label: 'Server online',
             value: `${onlineServers}/${servers.length}`,
-            sub: offlineServers ? `${offlineServers} offline` : 'Tutti raggiungibili',
+            sub: offlineServers
+              ? `${offlineServers} offline`
+              : awaitingServers
+                ? `${awaitingServers} in attesa agent`
+                : onlineServers < servers.length
+                  ? `${servers.length - onlineServers} non attivi`
+                  : 'Tutti raggiungibili',
             ring: servers.length ? Math.round((onlineServers / servers.length) * 100) : 100,
             ringInvert: true,
-            status: offlineServers ? 'critical' : 'ok',
+            status: offlineServers ? 'critical' : awaitingServers ? 'warning' : 'ok',
           },
           {
             icon: Cpu,

@@ -1,5 +1,6 @@
 import express, { Router } from 'express';
 import { AccessError } from '../core/access.js';
+import { isSameOrigin } from '../security/http.js';
 import { log } from '../lib/log.js';
 
 const escapeHtml = (text) =>
@@ -119,7 +120,7 @@ button:hover { filter: brightness(1.08); }
  * senza esporre il login al resto di internet e senza lasciare aperti per sempre vecchi IP mobili.
  * Con un codice errato la richiesta prosegue come qualsiasi altra (403), senza rivelare se il link esiste.
  */
-export function accessRecoveryRoutes({ access, auth, twoFactor, audit }) {
+export function accessRecoveryRoutes({ access, auth, twoFactor, audit, config }) {
   const r = Router();
   const withToken = (req, _res, next) => next(access.isRecoveryToken(req.params.token) ? undefined : 'route');
   const show = (req, res, { status = 200, error = '', duration = '4', label = 'Accesso mobile' } = {}) =>
@@ -145,6 +146,9 @@ export function accessRecoveryRoutes({ access, auth, twoFactor, audit }) {
     withToken,
     express.urlencoded({ extended: false, limit: '2kb' }),
     async (req, res) => {
+      if (!isSameOrigin(req, config?.publicUrl || '')) {
+        return res.status(403).type('text/plain').send('Origine della richiesta non consentita');
+      }
       const duration = ALLOWED_DURATIONS.has(req.body?.duration) ? req.body.duration : '4';
       const label =
         typeof req.body?.label === 'string' && req.body.label.trim()
@@ -230,7 +234,14 @@ export function accessRoutes({ access, twoFactor, audit, auth, config }) {
   /* ---------------- 2FA TOTP (Authenticator) ---------------- */
 
   r.post('/access/2fa/setup', auth.requirePassword, (req, res) => {
-    const account = config.publicUrl ? new URL(config.publicUrl).hostname : 'admin';
+    let account = 'admin';
+    if (config.publicUrl) {
+      try {
+        account = new URL(config.publicUrl).hostname || 'admin';
+      } catch {
+        account = 'admin';
+      }
+    }
     const setup = twoFactor.beginSetup(account);
     res.json(setup);
   });

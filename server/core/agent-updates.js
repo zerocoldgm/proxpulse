@@ -50,8 +50,16 @@ export function createAgentUpdates({ settings, script = AGENT_SCRIPT, now = Date
     Boolean(
       key && signature && verifySignature({ signature, message, keyBlob: key, namespace: SIGN_NAMESPACE }),
     );
-  // la firma salvata vale solo per lo script di questa versione: dopo un aggiornamento di ProxPulse va rifatta
-  let signed = matches(saved().key, saved().signature);
+  // Lazy: non legge settings.json dentro createServices() (permette ripristino CLI anche con settings.json corrotto)
+  /** @type {boolean | null} */
+  let signed = null;
+  const isSigned = () => {
+    if (signed === null) {
+      const s = saved();
+      signed = matches(s.key, s.signature);
+    }
+    return signed;
+  };
   /** @type {Map<string, number>} server per cui è stato chiesto l'aggiornamento → quando */
   const requests = new Map();
 
@@ -62,13 +70,17 @@ export function createAgentUpdates({ settings, script = AGENT_SCRIPT, now = Date
   }
   const requestedAt = (/** @type {string} */ serverId) => {
     const at = requests.get(serverId);
-    if (at === undefined || now() - at > REQUEST_MS) return null;
+    if (at === undefined) return null;
+    if (now() - at > REQUEST_MS) {
+      requests.delete(serverId);
+      return null;
+    }
     return at;
   };
 
   /** Vero se questo nodo installerebbe la versione attuale: è indietro e usa la chiave impostata qui. */
   const accepts = (/** @type {{ agentVersion: number, updateKey?: string }} */ report) =>
-    signed &&
+    isSigned() &&
     isOutdated(report.agentVersion) &&
     Boolean(report.updateKey) &&
     report.updateKey === saved().key;
@@ -77,12 +89,13 @@ export function createAgentUpdates({ settings, script = AGENT_SCRIPT, now = Date
     /** Stato da mostrare nella pagina Agent. */
     describe() {
       const { key, signedAt } = saved();
+      const ok = isSigned();
       return {
         key,
         fingerprint: key && fingerprint(key),
         version: AGENT_VERSION,
-        signed,
-        signedAt: signed ? signedAt : null,
+        signed: ok,
+        signedAt: ok ? signedAt : null,
       };
     },
 
@@ -90,7 +103,7 @@ export function createAgentUpdates({ settings, script = AGENT_SCRIPT, now = Date
     key: () => saved().key,
 
     /** Firma dello script attuale, da servire ai nodi; null se manca o non è più valida. */
-    signature: () => (signed ? saved().signature : null),
+    signature: () => (isSigned() ? saved().signature : null),
 
     /**
      * Imposta la chiave pubblica di firma (o la toglie, con un testo vuoto). Cambiarla invalida la firma:
@@ -142,8 +155,13 @@ export function createAgentUpdates({ settings, script = AGENT_SCRIPT, now = Date
 
     /** Chiede l'aggiornamento dei nodi di un server: lo ricevono al prossimo invio. */
     request(/** @type {string} */ serverId) {
-      if (!signed) throw new AgentUpdateError(`L'agent versione ${AGENT_VERSION} non è ancora firmato`);
+      if (!isSigned()) throw new AgentUpdateError(`L'agent versione ${AGENT_VERSION} non è ancora firmato`);
       requests.set(serverId, now());
+    },
+
+    /** Elimina eventuali richieste in sospeso per un server rimosso. */
+    forget(/** @type {string} */ serverId) {
+      requests.delete(serverId);
     },
 
     /** Quando è stato chiesto l'aggiornamento di un server (ISO), o null se non c'è una richiesta valida. */

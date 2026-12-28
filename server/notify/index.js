@@ -17,13 +17,30 @@ const parseMinutes = (hhmm) => {
   return m ? Number(m[1]) * 60 + Number(m[2]) : null;
 };
 
-/** Verifica se l'ora corrente ricade nella fascia silenziosa notturna (gestisce anche lo scavalco della mezzanotte). */
+const ROME_TIME_FMT = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'Europe/Rome',
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
+});
+
+function romeMinutes(now) {
+  let hh = 0;
+  let mm = 0;
+  for (const p of ROME_TIME_FMT.formatToParts(now)) {
+    if (p.type === 'hour') hh = Number(p.value) % 24;
+    else if (p.type === 'minute') mm = Number(p.value);
+  }
+  return hh * 60 + mm;
+}
+
+/** Verifica se l'ora corrente (fuso Europe/Rome) ricade nella fascia silenziosa notturna (gestisce anche lo scavalco della mezzanotte). */
 export function isInQuietHours(quietHours, now = new Date()) {
   if (!quietHours?.enabled) return false;
   const start = parseMinutes(quietHours.from);
   const end = parseMinutes(quietHours.to);
   if (start === null || end === null || start === end) return false;
-  const cur = now.getHours() * 60 + now.getMinutes();
+  const cur = romeMinutes(now);
   return start < end ? cur >= start && cur < end : cur >= start || cur < end;
 }
 

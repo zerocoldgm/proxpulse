@@ -22,11 +22,27 @@ export function notificationRoutes({ notifySettings, notifier, channels, heartbe
     res.json({ settings: getPublicSettings() });
   });
 
-  /** Prova un canale con i dati del form (non ancora salvati); i segreti vuoti usano quelli salvati. */
+  /** Prova un canale con i dati del form (non ancora salvati); i segreti vuoti usano quelli salvati solo a parità di destinazione. */
   r.post('/notifications/test', async (req, res) => {
     const channel = req.body?.channel;
     if (!CHANNELS.includes(channel)) return res.status(400).json({ error: 'Canale sconosciuto' });
-    const { errors, value } = validateSettings({ [channel]: { ...req.body.config, enabled: true } });
+    const incoming = req.body?.config && typeof req.body.config === 'object' ? req.body.config : {};
+    if (channel === 'email' && !String(incoming.password || '').trim()) {
+      const saved = getSettings().email;
+      if (saved.password) {
+        const sameTarget =
+          String(incoming.host || '').trim() === saved.host &&
+          Number(incoming.port || 587) === Number(saved.port) &&
+          String(incoming.user || '').trim() === saved.user &&
+          String(incoming.security || 'starttls') === saved.security;
+        if (!sameTarget) {
+          return res.status(400).json({
+            error: 'Inserisci la password SMTP per provare un server, porta, sicurezza o utente diverso',
+          });
+        }
+      }
+    }
+    const { errors, value } = validateSettings({ [channel]: { ...incoming, enabled: true } });
     if (errors.length) return res.status(400).json({ error: errors.join('. ') });
     try {
       await notifier.sendTest(channel, value[channel]);

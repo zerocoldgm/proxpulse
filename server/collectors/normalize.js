@@ -124,7 +124,7 @@ export function normalizeNodeCert(node, rawList) {
   const notBefore = num(chosen.notbefore);
   const notAfter = num(chosen.notafter);
   const fingerprint = text(chosen.fingerprint, 128);
-  const san = list(chosen.san, 16)
+  const san = (Array.isArray(chosen.san) ? chosen.san.slice(0, 16) : [])
     .map((x) => text(x, 120))
     .filter(Boolean);
 

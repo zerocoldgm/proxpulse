@@ -18,19 +18,28 @@ function parseMin(hhmm) {
   return m ? Number(m[1]) * 60 + Number(m[2]) : null;
 }
 
+const ROME_PARTS_FMT = new Intl.DateTimeFormat('en-GB', {
+  timeZone: TZ,
+  weekday: 'short',
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
+});
+const WD_MAP = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
+
 function romeWeekdayAndMin(nowMs) {
-  const parts = new Intl.DateTimeFormat('en-GB', {
-    timeZone: TZ,
-    weekday: 'short',
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-  }).formatToParts(new Date(nowMs));
-  const get = (t) => parts.find((p) => p.type === t)?.value || '';
-  const wdMap = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
+  const parts = ROME_PARTS_FMT.formatToParts(new Date(nowMs));
+  let wd = '';
+  let hh = 0;
+  let mm = 0;
+  for (const p of parts) {
+    if (p.type === 'weekday') wd = p.value;
+    else if (p.type === 'hour') hh = Number(p.value) % 24;
+    else if (p.type === 'minute') mm = Number(p.value);
+  }
   return {
-    weekday: wdMap[get('weekday')] ?? new Date(nowMs).getDay(),
-    minute: Number(get('hour')) * 60 + Number(get('minute')),
+    weekday: WD_MAP[wd] ?? new Date(nowMs).getDay(),
+    minute: hh * 60 + mm,
   };
 }
 
@@ -128,6 +137,25 @@ export function createMaintenance({ settings, servers = null }) {
     return true;
   }
 
+  /** Aggiorna il nome sede nelle finestre ricorrenti quando una sede viene rinominata. */
+  function renameSite(from, to) {
+    const src = String(from || '')
+      .trim()
+      .toLowerCase();
+    const dst = String(to || '').trim();
+    if (!src || !dst) return;
+    const current = listSchedules();
+    let changed = false;
+    const next = current.map((sc) => {
+      if (sc.scope === 'site' && String(sc.target || '').toLowerCase() === src) {
+        changed = true;
+        return { ...sc, target: dst };
+      }
+      return sc;
+    });
+    if (changed) settings.set(SCHEDULES_KEY, next);
+  }
+
   return {
     /** Sedi in manutenzione una-tantum adesso: { serverId: { until, startedAt } } */
     getMaintenance: () => active(),
@@ -139,6 +167,7 @@ export function createMaintenance({ settings, servers = null }) {
     listSchedules,
     addSchedule,
     removeSchedule,
+    renameSite,
 
     startMaintenance(serverId, minutes, now = new Date()) {
       const m = Number(minutes);
@@ -153,6 +182,8 @@ export function createMaintenance({ settings, servers = null }) {
     },
 
     endMaintenance(serverId) {
+      const raw = settings.get(KEY);
+      if (!raw || !(serverId in raw)) return;
       const next = active();
       delete next[serverId];
       settings.set(KEY, Object.keys(next).length ? next : null);

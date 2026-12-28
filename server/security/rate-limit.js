@@ -17,11 +17,21 @@ export function clientKey(ip) {
     .join(':')}::/64`;
 }
 
+const MAX_TRACKED_KEYS = 10_000;
+
+function trimOldest(map, maxSize = MAX_TRACKED_KEYS) {
+  while (map.size >= maxSize) {
+    const oldest = map.keys().next().value;
+    if (oldest === undefined) break;
+    map.delete(oldest);
+  }
+}
+
 /**
  * Limitatore di tentativi falliti: dopo `max` errori in `windowMs` la chiave è bloccata per `blockMs`.
- * Usato per il login e per i token agent errati.
+ * Usato per il login, per il 2FA e per i token agent errati. Mantiene dimensione massima limitata.
  */
-export function createFailureLimiter({ max, windowMs, blockMs }) {
+export function createFailureLimiter({ max, windowMs, blockMs, maxEntries = MAX_TRACKED_KEYS }) {
   const entries = new Map();
 
   const sweep = setInterval(() => {
@@ -41,6 +51,7 @@ export function createFailureLimiter({ max, windowMs, blockMs }) {
       const now = Date.now();
       let e = entries.get(key);
       if (!e || e.windowStart + windowMs < now) {
+        if (!e) trimOldest(entries, maxEntries);
         e = { count: 0, windowStart: now, blockedUntil: 0 };
         entries.set(key, e);
       }
@@ -54,7 +65,7 @@ export function createFailureLimiter({ max, windowMs, blockMs }) {
 }
 
 /** Limite di frequenza semplice: al massimo una richiesta ogni `intervalMs` per chiave. */
-export function createThrottle(intervalMs) {
+export function createThrottle(intervalMs, { maxEntries = MAX_TRACKED_KEYS } = {}) {
   const last = new Map();
   const sweep = setInterval(() => {
     const limit = Date.now() - intervalMs * 10;
@@ -65,6 +76,7 @@ export function createThrottle(intervalMs) {
     allow(key) {
       const now = Date.now();
       if (now - (last.get(key) || 0) < intervalMs) return false;
+      if (!last.has(key)) trimOldest(last, maxEntries);
       last.set(key, now);
       return true;
     },

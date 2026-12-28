@@ -17,6 +17,8 @@ export function createSla({ store }) {
     initial: () => ({}),
   });
   const lastSlot = new Map();
+  /** Cache per server del riepilogo SLA (invalidata su record/seed/forget o al cambio giorno UTC). */
+  const summaryCache = new Map();
 
   function prune(daysMap, nowMs) {
     const cutoff = dayKey(nowMs - KEEP_DAYS * DAY_MS);
@@ -40,11 +42,15 @@ export function createSla({ store }) {
     else if (snap.status === 'critical' || snap.status === 'warning') bucket.deg++;
     else bucket.ok++;
     prune(days, nowMs);
+    summaryCache.delete(serverId);
     doc.changed();
   }
 
-  /** Calcola Uptime % 30g/90g e le 30 barre giornaliere stile Statuspage. */
+  /** Calcola Uptime % 30g/90g e le 30 barre giornaliere stile Statuspage (con cache per giorno). */
   function summary(serverId, nowMs = Date.now()) {
+    const today = dayKey(nowMs);
+    const hit = summaryCache.get(serverId);
+    if (hit && hit.day === today) return hit.value;
     const days = doc.get()[serverId] || {};
     const calcWindow = (numDays) => {
       let up = 0;
@@ -83,16 +89,19 @@ export function createSla({ store }) {
       days30.push({ day: k, status, uptimePct });
     }
 
-    return {
+    const result = {
       uptime30d: calcWindow(30),
       uptime90d: calcWindow(90),
       days30,
     };
+    summaryCache.set(serverId, { day: today, value: result });
+    return result;
   }
 
   /** Rimuove lo storico SLA quando un server viene eliminato. */
   function forget(serverId) {
     lastSlot.delete(serverId);
+    summaryCache.delete(serverId);
     const all = doc.get();
     if (serverId in all) {
       delete all[serverId];
@@ -104,6 +113,7 @@ export function createSla({ store }) {
   function seed(serverId, dayEntries) {
     const all = doc.get();
     all[serverId] = { ...dayEntries };
+    summaryCache.delete(serverId);
     doc.changed();
   }
 

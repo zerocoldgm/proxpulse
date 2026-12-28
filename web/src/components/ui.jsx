@@ -10,7 +10,7 @@ const TONE = {
   ok: { text: 'text-ok', bg: 'bg-ok', soft: 'bg-ok/10 text-ok border-ok/25' },
   warning: { text: 'text-warn', bg: 'bg-warn', soft: 'bg-warn/10 text-warn border-warn/25' },
   critical: { text: 'text-crit', bg: 'bg-crit', soft: 'bg-crit/10 text-crit border-crit/30' },
-  offline: { text: 'text-off', bg: 'bg-off', soft: 'bg-off/15 text-muted border-off/30' },
+  offline: { text: 'text-crit', bg: 'bg-crit', soft: 'bg-crit/10 text-crit border-crit/30' },
   info: { text: 'text-info', bg: 'bg-info', soft: 'bg-info/10 text-info border-info/25' },
   pending: { text: 'text-muted', bg: 'bg-muted', soft: 'bg-surface-3 text-muted border-line' },
   disabled: { text: 'text-faint', bg: 'bg-faint', soft: 'bg-surface-3 text-muted border-line' },

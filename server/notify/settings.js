@@ -30,8 +30,17 @@ const EMAIL_RE = /^[^\s@<>",;]+@[^\s@<>",;]+\.[^\s@<>",;]+$/;
 const HOST_RE = /^[A-Za-z0-9.-]{1,253}$/;
 export const TELEGRAM_TOKEN_RE = /^\d{5,15}:[A-Za-z0-9_-]{30,60}$/;
 const CHAT_RE = /^(-?\d{1,20}|@[A-Za-z0-9_]{5,32})$/;
-const URL_RE = /^https?:\/\/[^\s"'<>]{3,500}$/;
 const str = (v, max = 300) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
+
+function isValidHttpUrl(raw) {
+  if (!raw || raw.length > 500) return false;
+  try {
+    const u = new URL(raw);
+    return (u.protocol === 'https:' || u.protocol === 'http:') && Boolean(u.hostname);
+  } catch {
+    return false;
+  }
+}
 
 export const splitRecipients = (to) =>
   String(to || '')
@@ -66,7 +75,7 @@ function validateTelegram(src, errors) {
 
 function validateWebhook(src, errors) {
   const v = { enabled: Boolean(src.enabled), url: str(src.url, 500) };
-  if (v.enabled && !URL_RE.test(v.url)) errors.push('Webhook: indirizzo non valido');
+  if (v.enabled && !isValidHttpUrl(v.url)) errors.push('Webhook: indirizzo non valido');
   return v;
 }
 
@@ -110,7 +119,7 @@ function validateRules(src, errors) {
 
 function validateHeartbeat(src, errors) {
   const v = { enabled: Boolean(src.enabled), url: str(src.url, 500) };
-  if (v.enabled && !URL_RE.test(v.url)) errors.push('Controllo esterno: indirizzo non valido');
+  if (v.enabled && !isValidHttpUrl(v.url)) errors.push('Controllo esterno: indirizzo non valido');
   return v;
 }
 
@@ -175,14 +184,20 @@ export function createNotifySettings({ store, crypto }) {
     return out;
   }
 
-  /** Versione per il browser: al posto dei segreti solo "impostato sì/no". */
+  /** Versione per il browser: al posto dei segreti solo "impostato sì/no" (senza decifrare inutilmente). */
   function getPublicSettings() {
-    const s = getSettings();
+    const raw = load();
+    const out = {};
+    for (const ch of [...CHANNELS, 'rules', 'heartbeat']) out[ch] = { ...DEFAULTS[ch], ...raw[ch] };
+    out.rules.quietHours = { ...DEFAULTS.rules.quietHours, ...(raw.rules?.quietHours || {}) };
+    out.rules.digest = { ...DEFAULTS.rules.digest, ...(raw.rules?.digest || {}) };
     for (const [ch, secret] of Object.entries(SECRETS)) {
-      s[ch].hasSecret = Boolean(s[ch][secret]);
-      delete s[ch][secret];
+      const hasSecret = Boolean(out[ch][`${secret}Enc`]);
+      delete out[ch][`${secret}Enc`];
+      delete out[ch][secret];
+      out[ch].hasSecret = hasSecret;
     }
-    return s;
+    return out;
   }
 
   function saveSettings(value) {
@@ -194,7 +209,12 @@ export function createNotifySettings({ store, crypto }) {
     save(next);
   }
 
-  const reminderHours = () => getSettings().rules.reminderHours;
+  const reminderHours = () => {
+    const raw = load();
+    return Number.isInteger(raw.rules?.reminderHours)
+      ? raw.rules.reminderHours
+      : DEFAULTS.rules.reminderHours;
+  };
 
   /** Valida le impostazioni dal pannello rispetto a quelle salvate. */
   const validate = (input) => validateSettings(input, getSettings());

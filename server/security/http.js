@@ -32,13 +32,30 @@ export function securityHeaders(_req, res, next) {
  * Insieme al cookie SameSite=Strict impedisce a siti terzi di agire a nome dell'utente.
  * `publicUrl` è l'indirizzo pubblico di ProxPulse; se manca vale quello della richiesta.
  */
+export function expectedOriginOf(req, publicUrl = '') {
+  if (publicUrl) {
+    try {
+      return new URL(publicUrl).origin;
+    } catch {
+      return publicUrl.replace(/\/+$/, '');
+    }
+  }
+  return `${req.protocol}://${req.get('host')}`;
+}
+
+export function isSameOrigin(req, publicUrl = '') {
+  const origin = req.get('origin');
+  const site = req.get('sec-fetch-site');
+  const expected = expectedOriginOf(req, publicUrl);
+  if (origin && origin !== expected) return false;
+  if (site && site !== 'same-origin' && site !== 'none') return false;
+  return true;
+}
+
 export function requireSameOriginJson({ publicUrl = '' } = {}) {
   return (req, res, next) => {
     if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return next();
-    const origin = req.get('origin');
-    const site = req.get('sec-fetch-site');
-    const expected = publicUrl || `${req.protocol}://${req.get('host')}`;
-    if ((origin && origin !== expected) || (site && site !== 'same-origin' && site !== 'none')) {
+    if (!isSameOrigin(req, publicUrl)) {
       return res.status(403).json({ error: 'Origine della richiesta non consentita' });
     }
     if (req.method !== 'DELETE' && !req.is('application/json')) {

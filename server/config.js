@@ -22,6 +22,22 @@ function parseTrustProxy(v) {
   return v;
 }
 
+function parsePublicUrl(raw) {
+  const clean = String(raw || '')
+    .trim()
+    .replace(/\/+$/, '');
+  if (!clean) return '';
+  try {
+    const u = new URL(clean);
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') throw new Error('protocol');
+    return `${u.origin}${u.pathname === '/' ? '' : u.pathname}`;
+  } catch {
+    throw new Error(
+      `PUBLIC_URL="${raw}" non valido: indica un URL completo (es. https://proxpulse.miodominio.it)`,
+    );
+  }
+}
+
 export const config = {
   production: env.NODE_ENV === 'production',
   port: num('PORT', 8080, { min: 1, max: 65535 }),
@@ -52,7 +68,7 @@ export const config = {
   /** Numero di proxy fidati davanti all'app (es. 1 con Caddy), vedi Express "trust proxy". */
   trustProxy: parseTrustProxy(env.TRUST_PROXY),
   /** URL pubblico (es. https://proxpulse.miodominio.it): usato per verificare l'origine delle richieste. */
-  publicUrl: (env.PUBLIC_URL || '').replace(/\/+$/, ''),
+  publicUrl: parsePublicUrl(env.PUBLIC_URL),
 
   pollIntervalSec: Math.max(10, num('POLL_INTERVAL', 30, { max: 3600 })),
   requestTimeoutMs: num('REQUEST_TIMEOUT_MS', 10000, { min: 1000, max: 120000 }),

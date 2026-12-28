@@ -111,4 +111,11 @@ test('Agent Zero-Impatto, Salute VPS, Audit Log, SLA 30g e Manutenzione ricorren
   await expect(page.getByText('Finestra test E2E')).toBeVisible();
   await page.getByRole('button', { name: 'Elimina finestra Finestra test E2E' }).click();
   await expect(page.getByText('Finestra test E2E')).toHaveCount(0);
+
+  // Server offline (Napoli) in Panoramica deve avere barra rossa (mai verde!)
+  await page.goto('/');
+  const napoliCard = page.locator('article').filter({ hasText: 'Napoli' }).first();
+  await expect(napoliCard).toContainText('Offline · nessun segnale');
+  await expect(napoliCard.locator('li span.bg-crit').first()).toBeVisible();
+  await expect(napoliCard.locator('li span.bg-ok')).toHaveCount(0);
 });

@@ -41,11 +41,16 @@ export function createCrypto({ dataDir, secret = '' }) {
     },
 
     decrypt(payload) {
-      const [v, iv, tag, data] = String(payload).split(':');
-      if (v !== 'v1') throw new Error('Formato segreto non supportato');
-      const decipher = crypto.createDecipheriv('aes-256-gcm', loadKey(), Buffer.from(iv, 'base64'));
-      decipher.setAuthTag(Buffer.from(tag, 'base64'));
-      return Buffer.concat([decipher.update(Buffer.from(data, 'base64')), decipher.final()]).toString('utf8');
+      const parts = String(payload).split(':');
+      if (parts.length !== 4 || parts[0] !== 'v1') throw new Error('Formato segreto non supportato');
+      const ivBuf = Buffer.from(parts[1], 'base64');
+      const tagBuf = Buffer.from(parts[2], 'base64');
+      if (ivBuf.length !== 12 || tagBuf.length !== 16) throw new Error('Parametri segreto non validi');
+      const decipher = crypto.createDecipheriv('aes-256-gcm', loadKey(), ivBuf, { authTagLength: 16 });
+      decipher.setAuthTag(tagBuf);
+      return Buffer.concat([decipher.update(Buffer.from(parts[3], 'base64')), decipher.final()]).toString(
+        'utf8',
+      );
     },
   };
 }

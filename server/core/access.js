@@ -86,6 +86,7 @@ export function createAccess({ settings, fixed = null }) {
   /** @type {ReturnType<typeof parseAllowList>} */
   let list = null;
   let nextExpiryMs = Infinity;
+  let initialized = false;
 
   function compile(items, now = Date.now()) {
     const active = activeOf(items, now);
@@ -95,11 +96,9 @@ export function createAccess({ settings, fixed = null }) {
       const ms = new Date(x.expiresAt).getTime();
       return ms < min ? ms : min;
     }, Infinity);
+    initialized = true;
     return active;
   }
-
-  // un elenco salvato non valido (file modificato a mano) ferma l'avvio, come per ADMIN_ALLOW_IPS
-  compile(saved().items);
 
   function save(
     /** @type {{ items?: AccessItem[], recovery?: { hash: string, createdAt: string } | null }} */ change,
@@ -111,7 +110,13 @@ export function createAccess({ settings, fixed = null }) {
     settings.set(KEY, { entries: active, recovery: nextRecovery });
   }
 
-  function refreshIfExpired(now = Date.now()) {
+  // Lazy load: non legge settings.json dentro createServices() così store.open() e backup restore CLI
+  // funzionano anche se settings.json è corrotto.
+  function ensureFresh(now = Date.now()) {
+    if (!initialized) {
+      compile(saved().items, now);
+      return;
+    }
     if (now < nextExpiryMs) return;
     const cur = saved();
     const active = compile(cur.items, now);
@@ -121,7 +126,7 @@ export function createAccess({ settings, fixed = null }) {
   }
 
   const allows = (/** @type {unknown} */ ip, now = Date.now()) => {
-    refreshIfExpired(now);
+    ensureFresh(now);
     return !list || list.allows(ip);
   };
 
@@ -131,7 +136,7 @@ export function createAccess({ settings, fixed = null }) {
 
     /** Stato da mostrare nel pannello a chi è collegato dall'indirizzo `ip`. */
     describe(/** @type {unknown} */ ip, now = Date.now()) {
-      refreshIfExpired(now);
+      ensureFresh(now);
       const { items, recovery } = saved();
       const active = activeOf(items, now);
       return {

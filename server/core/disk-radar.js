@@ -234,13 +234,21 @@ function detectArrayRisks(snap, drives, byKey) {
  * @param {{ store: ReturnType<typeof import('../lib/store.js').createStore> }} deps
  */
 export function createDiskRadar({ store }) {
+  const toNullMap = (obj) => {
+    const out = Object.create(null);
+    if (obj && typeof obj === 'object' && !Array.isArray(obj)) {
+      for (const [k, v] of Object.entries(obj)) out[k] = v;
+    }
+    return out;
+  };
+
   const doc = store.document({
     file: 'disk-radar.json',
     delayMs: 2000,
-    initial: () => ({ slots: {}, disks: {} }),
+    initial: () => ({ slots: Object.create(null), disks: Object.create(null) }),
     decode: (raw) => ({
-      slots: raw && typeof raw.slots === 'object' && raw.slots ? raw.slots : {},
-      disks: raw && typeof raw.disks === 'object' && raw.disks ? raw.disks : {},
+      slots: toNullMap(raw?.slots),
+      disks: toNullMap(raw?.disks),
     }),
     encode: (state) => state,
   });
@@ -280,7 +288,7 @@ export function createDiskRadar({ store }) {
 
     for (const d of drives) {
       if (d.serial) {
-        const prevSlot = state.slots[d.slotKey];
+        const prevSlot = Object.hasOwn(state.slots, d.slotKey) ? state.slots[d.slotKey] : null;
         if (prevSlot && prevSlot.serial && prevSlot.serial !== d.serial) {
           swapEvents.push({
             kind: 'disk_swapped',
@@ -305,7 +313,7 @@ export function createDiskRadar({ store }) {
           changed = true;
         }
 
-        let hist = state.disks[d.serial];
+        let hist = Object.hasOwn(state.disks, d.serial) ? state.disks[d.serial] : null;
         if (!hist) {
           hist = {
             serverId: server.id,
@@ -338,7 +346,11 @@ export function createDiskRadar({ store }) {
         }
       }
 
-      const adv = adviseDrive(d, d.serial ? state.disks[d.serial] : null, thresholds);
+      const adv = adviseDrive(
+        d,
+        d.serial && Object.hasOwn(state.disks, d.serial) ? state.disks[d.serial] : null,
+        thresholds,
+      );
       byKey[d.key] = adv;
       counts[adv.level]++;
     }
@@ -358,7 +370,7 @@ export function createDiskRadar({ store }) {
   /** Semina punti storici per un seriale (usato dalla modalità demo e dai test). */
   function seedSerial(serial, meta, points) {
     const state = doc.get();
-    if (state.disks[serial]?.points?.length >= points.length) return;
+    if (Object.hasOwn(state.disks, serial) && state.disks[serial]?.points?.length >= points.length) return;
     state.disks[serial] = {
       serverId: meta.serverId || '',
       node: meta.node || '',

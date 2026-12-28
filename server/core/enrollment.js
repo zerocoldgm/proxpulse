@@ -16,6 +16,7 @@ import { cleanSite, PROFILES } from './servers.js';
 
 const SITE_TOKEN_RE = /^pps_[a-f0-9]{40}$/;
 const MAX_SERVERS = 200;
+const MAX_CREATIONS_PER_HOUR = 25;
 const HOUR = 60 * 60 * 1000;
 const sha256 = (/** @type {string} */ v) => nodeCrypto.createHash('sha256').update(v).digest('hex');
 
@@ -51,6 +52,8 @@ export function createEnrollment({ store, crypto, servers, reports, now = Date.n
     file: 'enrollments.json',
     initial: () => [],
   });
+  /** @type {Map<string, number[]>} creazioni di nuovi server per sede nell'ultima ora */
+  const creationTimes = new Map();
   const load = () => /** @type {any[]} */ (doc.get());
   const save = () => doc.changed();
 
@@ -232,6 +235,15 @@ export function createEnrollment({ store, crypto, servers, reports, now = Date.n
       if (servers.listServers().length >= MAX_SERVERS) {
         throw new EnrollmentError(`Limite massimo di ${MAX_SERVERS} server raggiunto.`);
       }
+      const cutoff = now() - HOUR;
+      const recent = (creationTimes.get(siteKey) || []).filter((ts) => ts > cutoff);
+      if (recent.length >= MAX_CREATIONS_PER_HOUR) {
+        throw new EnrollmentError(
+          `Troppi nuovi server registrati in un'ora per "${enrollment.site}": riprova più tardi.`,
+        );
+      }
+      recent.push(now());
+      creationTimes.set(siteKey, recent);
       const baseName =
         clusterName && !/^cluster\b/i.test(clusterName)
           ? `Cluster ${clusterName}`

@@ -151,6 +151,25 @@ export function createMetrics({ dir, thresholds }) {
     entry.dirty = false;
   }
 
+  const MAX_SERIES = 500;
+
+  function pruneSeries(entry, now) {
+    const keys = Object.keys(entry.series);
+    for (const k of keys) {
+      const s = entry.series[k];
+      compact(s, now);
+      if (!s.hourly.length && !s.daily.length) delete entry.series[k];
+    }
+    const remaining = Object.keys(entry.series);
+    if (remaining.length > MAX_SERIES) {
+      const lastTs = (s) => s.hourly.at(-1)?.[0] ?? s.daily.at(-1)?.[0] ?? 0;
+      remaining
+        .sort((a, b) => lastTs(entry.series[a]) - lastTs(entry.series[b]))
+        .slice(0, remaining.length - MAX_SERIES)
+        .forEach((k) => delete entry.series[k]);
+    }
+  }
+
   /** Aggiunge i valori attuali (un punto per ora: nella stessa ora vince l'ultimo). */
   function record(serverId, snap, now = Date.now()) {
     if (!UUID_RE.test(serverId) || !snap.reachable) return;
@@ -167,7 +186,10 @@ export function createMetrics({ dir, thresholds }) {
       compact(series, now);
       entry.dirty = true;
     }
-    if (entry.dirty && now - entry.savedAt >= SAVE_EVERY_MS) persist(serverId, entry, now);
+    if (entry.dirty && now - entry.savedAt >= SAVE_EVERY_MS) {
+      pruneSeries(entry, now);
+      persist(serverId, entry, now);
+    }
   }
 
   /**
@@ -229,9 +251,16 @@ export function createMetrics({ dir, thresholds }) {
     return out.sort((a, b) => order[a.kind] - order[b.kind] || a.label.localeCompare(b.label));
   }
 
-  /** Scrive su disco le serie non ancora salvate (all'arresto, con gli altri dati). */
+  /** Scrive su disco le serie non ancora salvate (all'arresto, con gli altri dati), isolando gli errori. */
   function flushMetrics(now = Date.now()) {
-    for (const [id, entry] of cache) if (entry.dirty) persist(id, entry, now);
+    for (const [id, entry] of cache) {
+      if (!entry.dirty) continue;
+      try {
+        persist(id, entry, now);
+      } catch (err) {
+        log.error(`[metriche] salvataggio di ${id} non riuscito: ${err.message}`);
+      }
+    }
   }
 
   /** Sede eliminata: via anche il suo storico. */

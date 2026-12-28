@@ -5,25 +5,27 @@ import { log } from '../lib/log.js';
 const DIGEST_SENT_KEY = 'lastDigestWeek';
 const TZ = 'Europe/Rome';
 
+const ROME_CLOCK_FMT = new Intl.DateTimeFormat('en-GB', {
+  timeZone: TZ,
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  weekday: 'short',
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
+});
+const WD_MAP = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
+
 function romeClock(now = new Date()) {
-  const parts = new Intl.DateTimeFormat('en-GB', {
-    timeZone: TZ,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    weekday: 'short',
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-  }).formatToParts(now);
+  const parts = ROME_CLOCK_FMT.formatToParts(now);
   const get = (t) => parts.find((p) => p.type === t)?.value || '';
-  const wdMap = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
   const year = get('year');
   const month = get('month');
   const day = get('day');
   return {
-    weekday: wdMap[get('weekday')] ?? now.getDay(),
-    hour: Number(get('hour')),
+    weekday: WD_MAP[get('weekday')] ?? now.getDay(),
+    hour: Number(get('hour')) % 24,
     minute: Number(get('minute')),
     weekTag: `${year}-${month}-${day}`,
   };
@@ -76,6 +78,8 @@ export function buildDigestMessage({ servers, summary, thresholds, slaById = {},
  * Invia una sola volta alla settimana nel giorno e orario scelti (fuso Europe/Rome).
  */
 export function createDigest({ settings, notifySettings, channels, getOverviewData, publicUrl = '' }) {
+  let sending = false;
+
   async function sendToActive(msg) {
     const cfg = notifySettings.getSettings();
     const active = CHANNELS.filter((ch) => cfg[ch]?.enabled);
@@ -96,6 +100,7 @@ export function createDigest({ settings, notifySettings, channels, getOverviewDa
   }
 
   async function maybeSend(now = new Date()) {
+    if (sending) return false;
     const cfg = notifySettings.getSettings();
     const d = cfg.rules?.digest;
     if (!d?.enabled) return false;
@@ -113,6 +118,7 @@ export function createDigest({ settings, notifySettings, channels, getOverviewDa
     if (curMin < targetMin || curMin > targetMin + 30) return false;
     if (settings.get(DIGEST_SENT_KEY) === clock.weekTag) return false;
 
+    sending = true;
     try {
       await sendNow();
       settings.set(DIGEST_SENT_KEY, clock.weekTag);
@@ -121,6 +127,8 @@ export function createDigest({ settings, notifySettings, channels, getOverviewDa
     } catch (err) {
       log.warn(`[digest] Invio report settimanale non riuscito: ${err.message}`);
       return false;
+    } finally {
+      sending = false;
     }
   }
 

@@ -55,6 +55,8 @@ export async function createAuth(opts) {
     idleMs: sessionIdleMinutes * MINUTE,
   });
   const perIp = createFailureLimiter({ max: 5, windowMs: 15 * MINUTE, blockMs: 15 * MINUTE });
+  // Limiter separato per 2FA: una password corretta non azzera mai i tentativi falliti del codice TOTP
+  const perIp2fa = createFailureLimiter({ max: 5, windowMs: 15 * MINUTE, blockMs: 15 * MINUTE });
 
   if (disabled && production)
     throw new Error(
@@ -85,7 +87,7 @@ export async function createAuth(opts) {
       'HttpOnly',
       'SameSite=Strict',
       'Path=/',
-      `Max-Age=${maxAgeSec}`,
+      `Max-Age=${Math.max(0, Math.floor(maxAgeSec))}`,
       secureCookies && 'Secure',
     ]
       .filter(Boolean)
@@ -125,16 +127,8 @@ export async function createAuth(opts) {
   /** Verifica il secondo fattore TOTP / codice di recupero quando attivo (e il dispositivo non è già fidato). */
   async function checkSecondFactor(req, totp, event) {
     if (!twoFactor?.isEnabled() || isTrustedDevice(req)) return null;
-    const raw = typeof totp === 'string' ? totp.trim() : '';
-    if (!raw) {
-      return {
-        status: 401,
-        requires2fa: true,
-        error: 'Inserisci il codice a 6 cifre della tua app Authenticator (o un codice di recupero).',
-      };
-    }
     const key = clientKey(req.ip);
-    const blocked = perIp.blockedFor(key);
+    const blocked = perIp2fa.blockedFor(key);
     if (blocked) {
       log.security(`${event}_2fa_blocked`, req.ip);
       return {
@@ -143,14 +137,22 @@ export async function createAuth(opts) {
         error: `Troppi tentativi falliti. Riprova tra ${Math.ceil(blocked / MINUTE)} minuti.`,
       };
     }
-    perIp.fail(key);
+    const raw = typeof totp === 'string' ? totp.trim() : '';
+    if (!raw) {
+      return {
+        status: 401,
+        requires2fa: true,
+        error: 'Inserisci il codice a 6 cifre della tua app Authenticator (o un codice di recupero).',
+      };
+    }
+    perIp2fa.fail(key);
     const check = twoFactor.verify(raw);
     if (!check.ok) {
       log.security(`${event}_2fa_failed`, req.ip);
       await sleep(800 + Math.random() * 400);
       return { status: 401, requires2fa: true, error: 'Codice 2FA non valido' };
     }
-    perIp.reset(key);
+    perIp2fa.reset(key);
     if (check.usedRecovery) log.security(`${event}_recovery_code_used`, req.ip);
     return null;
   }

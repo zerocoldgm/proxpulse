@@ -95,8 +95,16 @@ export function serverRoutes({
     const { errors, value } = validateServer(req.body, existing);
     if (errors.length) return res.status(400).json({ error: errors.join('. ') });
     const server = updateServer(existing.id, value);
-    forget(server.id);
-    recheck(server.id);
+    // Azzera lo stato e gli avvisi solo se cambia il tipo di connessione o viene disattivato;
+    // modifiche di note, URL GUI/BMC o nome mantengono intatti firstSeen e ackedAt.
+    const connectionChanged =
+      server.enabled === false ||
+      server.mode !== existing.mode ||
+      server.type !== existing.type ||
+      (server.host || '') !== (existing.host || '') ||
+      (server.port || 0) !== (existing.port || 0);
+    if (connectionChanged) forget(server.id);
+    if (server.enabled !== false) recheck(server.id);
     events?.emit('overview');
     res.json(server);
   });
@@ -109,11 +117,17 @@ export function serverRoutes({
 
   /** Rinomina una sede: { from, to }. Con il nome di un'altra sede, le due vengono unite. */
   r.put('/sites', (req, res) => {
+    const targetKey = String(req.body?.to || '')
+      .trim()
+      .toLowerCase();
     const moved = renameSite(req.body?.from, req.body?.to);
     if (moved === null) return res.status(400).json({ error: 'Nome della sede obbligatorio' });
     if (!moved) return res.status(404).json({ error: 'Sede non trovata' });
     enrollment.renameSite(req.body?.from, req.body?.to);
-    for (const s of listServers()) if (s.enabled !== false) recheck(s.id);
+    maintenance.renameSite?.(req.body?.from, req.body?.to);
+    for (const s of listServers()) {
+      if (s.enabled !== false && (s.site || '').toLowerCase() === targetKey) recheck(s.id);
+    }
     events?.emit('overview');
     res.json({ moved });
   });
@@ -257,7 +271,26 @@ export function serverRoutes({
   r.post('/servers/test', async (req, res) => {
     const body = { ...(req.body || {}), mode: 'api' };
     const existing = body.id ? getServerWithSecret(String(body.id)) : null;
-    if (existing && !body.tokenSecret) body.tokenSecret = existing.tokenSecret;
+    if (existing && !body.tokenSecret) {
+      // Impedisce di inoltrare il token salvato verso un host, porta, utente o TLS degradato diverso
+      const sameHost = String(body.host || '').trim() === String(existing.host || '').trim();
+      const samePort = Number(body.port || existing.port) === Number(existing.port);
+      const sameTokenId = String(body.tokenId || '').trim() === String(existing.tokenId || '').trim();
+      const sameTls =
+        Boolean(body.verifyTls ?? existing.verifyTls) === Boolean(existing.verifyTls) &&
+        String(body.tlsFingerprint ?? existing.tlsFingerprint ?? '')
+          .trim()
+          .toLowerCase() ===
+          String(existing.tlsFingerprint || '')
+            .trim()
+            .toLowerCase();
+      if (!sameHost || !samePort || !sameTokenId || !sameTls) {
+        return res.status(400).json({
+          error: 'Inserisci di nuovo il segreto del token per provare un host o parametri TLS diversi',
+        });
+      }
+      body.tokenSecret = existing.tokenSecret;
+    }
     const { errors, value } = validateServer(body);
     if (errors.length) return res.status(400).json({ error: errors.join('. ') });
     const snap = await checkServer({ id: `test-${Date.now()}`, ...value });

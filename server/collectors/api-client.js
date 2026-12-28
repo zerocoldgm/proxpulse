@@ -38,7 +38,15 @@ export function createClient(server, { timeoutMs }) {
 
   function get(apiPath, query) {
     const qs = query ? '?' + new URLSearchParams(query).toString() : '';
+    const totalDeadlineMs = Math.max(timeoutMs * 2, timeoutMs + 5000);
     return new Promise((resolve, reject) => {
+      let done = false;
+      const finish = (fn, arg) => {
+        if (done) return;
+        done = true;
+        clearTimeout(deadline);
+        fn(arg);
+      };
       const req = https.request(
         {
           host,
@@ -59,11 +67,12 @@ export function createClient(server, { timeoutMs }) {
           });
           res.on('end', () => {
             if (res.statusCode === 401)
-              return reject(new ApiError('Autenticazione fallita: controlla token ID e secret', 401));
+              return finish(reject, new ApiError('Autenticazione fallita: controlla token ID e secret', 401));
             if (res.statusCode === 403)
-              return reject(new ApiError(`Permessi insufficienti per ${apiPath}`, 403));
+              return finish(reject, new ApiError(`Permessi insufficienti per ${apiPath}`, 403));
             if (res.statusCode >= 400) {
-              return reject(
+              return finish(
+                reject,
                 new ApiError(
                   `HTTP ${res.statusCode} su ${apiPath}: ${res.statusMessage || ''}`.trim(),
                   res.statusCode,
@@ -71,13 +80,19 @@ export function createClient(server, { timeoutMs }) {
               );
             }
             try {
-              resolve(JSON.parse(body).data);
+              finish(resolve, JSON.parse(body).data);
             } catch {
-              reject(new ApiError(`Risposta non valida da ${apiPath}`, res.statusCode));
+              finish(reject, new ApiError(`Risposta non valida da ${apiPath}`, res.statusCode));
             }
           });
         },
       );
+      // Scadenza totale assoluta: anche se il server invia 1 byte al secondo non può bloccare pollAll()
+      const deadline = setTimeout(
+        () => req.destroy(new ApiError(`Timeout totale dopo ${totalDeadlineMs} ms`)),
+        totalDeadlineMs,
+      );
+      deadline.unref();
       req.on('socket', (socket) => {
         if (!server.fingerprint) return;
         const check = () => {
@@ -92,7 +107,9 @@ export function createClient(server, { timeoutMs }) {
         else socket.once('secureConnect', check);
       });
       req.on('timeout', () => req.destroy(new ApiError(`Timeout dopo ${timeoutMs} ms`)));
-      req.on('error', (err) => reject(err instanceof ApiError ? err : new ApiError(humanizeNetError(err))));
+      req.on('error', (err) =>
+        finish(reject, err instanceof ApiError ? err : new ApiError(humanizeNetError(err))),
+      );
       req.end();
     });
   }

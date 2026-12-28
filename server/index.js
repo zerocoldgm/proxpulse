@@ -43,6 +43,10 @@ async function main() {
     const { restricted, fixed, entries } = services.access.describe();
     if (restricted) log.info(`Pannello raggiungibile solo da: ${[...fixed, ...entries].join(', ')}`);
   });
+  // Protezione contro connessioni lente / socket appesi (Slowloris) senza disturbare SSE live
+  server.headersTimeout = 15_000;
+  server.requestTimeout = 60_000;
+  server.keepAliveTimeout = 65_000;
   const stopPoller = services.poller.start();
   const stopBackups = services.backups.start();
 
