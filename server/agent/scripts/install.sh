@@ -53,6 +53,14 @@ install_files() {
     die "Il file scaricato da $URL non è l'agent ProxPulse: controlla l'indirizzo."
   fi
   chmod 755 "$BIN.new"
+  local new_ver check_ver
+  new_ver=$(sed -n 's/^AGENT_VERSION=\([0-9]\{1,4\}\)$/\1/p' "$BIN.new" | head -n1)
+  check_ver=$(bash "$BIN.new" version 2>/dev/null || true)
+  if [ -n "$check_ver" ] && [ "$check_ver" != "$new_ver" ]; then
+    rm -f "$BIN.new"
+    die "Verifica dell'agent scaricato non superata: l'installazione precedente non è stata toccata."
+  fi
+  [ -f "$BIN" ] && cp -p "$BIN" "$BIN.prev" 2>/dev/null || true
   mv "$BIN.new" "$BIN"
 
   echo "→ Salvo la configurazione in /etc/proxpulse-agent.conf"
@@ -245,7 +253,7 @@ main() {
   else
     echo "  Aggiornamento dal pannello: non attivo, si aggiorna solo da questo nodo."
   fi
-  echo "  Comandi utili:  proxpulse-agent test  |  proxpulse-agent update  |  proxpulse-agent uninstall"
+  echo "  Comandi utili:  proxpulse-agent status | test | update | rollback | uninstall"
 
   if [ "$ALL_NODES" = 1 ]; then install_on_cluster; fi
 }

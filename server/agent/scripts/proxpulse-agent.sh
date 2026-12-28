@@ -15,12 +15,15 @@
 #
 # Uso:  proxpulse-agent            invia un report (lo fa il timer systemd ogni minuto)
 #       proxpulse-agent test       invia un report fresco (senza cache) e mostra cosa è stato rilevato
+#       proxpulse-agent status     mostra versione, configurazione e stato del timer systemd
 #       proxpulse-agent update     aggiorna l'agent all'ultima versione, su tutti i nodi del cluster
+#       proxpulse-agent rollback   ripristina la versione precedente salvata prima dell'ultimo aggiornamento
+#       proxpulse-agent version    stampa il numero di versione dell'agent
 #       proxpulse-agent uninstall  rimuove l'agent
 set -uo pipefail
 umask 077   # report, cache e file temporanei leggibili solo da root
 
-AGENT_VERSION=8
+AGENT_VERSION=9
 ROOT="${PROXPULSE_ROOT:-}"   # cartella usata al posto di / : serve solo alle prove automatiche
 BIN="$ROOT/usr/local/bin/proxpulse-agent"
 CONF="$ROOT/etc/proxpulse-agent.conf"
@@ -30,9 +33,59 @@ VERBOSE=0
 UPDATE=0
 
 case "${1:-}" in
+  version | --version | -V)
+    printf '%s\n' "$AGENT_VERSION"
+    exit 0 ;;
+  rollback)
+    if [ ! -f "$BIN.prev" ]; then
+      echo "✗ Nessuna versione precedente disponibile per il rollback ($BIN.prev mancante)." >&2
+      exit 1
+    fi
+    if ! bash -n "$BIN.prev" 2>/dev/null || ! grep -q '^AGENT_VERSION=[0-9]' "$BIN.prev"; then
+      echo "✗ La copia precedente in $BIN.prev non è valida: rollback annullato." >&2
+      exit 1
+    fi
+    prev_ver=$(sed -n 's/^AGENT_VERSION=\([0-9]\{1,4\}\)$/\1/p' "$BIN.prev" | head -n1)
+    cp "$BIN.prev" "$BIN.restore" && chmod 755 "$BIN.restore" && mv "$BIN.restore" "$BIN" || exit 1
+    rm -f "$WORKDIR/update-failed"
+    echo "✓ Agent ripristinato alla versione precedente (v${prev_ver:-?})."
+    exit 0 ;;
+  status)
+    echo "ProxPulse agent v$AGENT_VERSION"
+    if [ -r "$CONF" ]; then
+      # shellcheck disable=SC1090
+      . "$CONF"
+      echo "  Server:        ${PROXPULSE_URL:-non configurato}"
+      if [ -n "${PROXPULSE_TOKEN:-}" ]; then
+        echo "  Token:         definitivo (ppa_…)"
+      elif [ -n "${PROXPULSE_SITE_TOKEN:-}" ]; then
+        echo "  Token:         registrazione sede (in attesa primo invio)"
+      else
+        echo "  Token:         mancante"
+      fi
+      if [ -n "${PROXPULSE_UPDATE_KEY:-}" ]; then
+        echo "  Update remoto: attivo (firma Ed25519 verificata)"
+      else
+        echo "  Update remoto: non attivo (solo aggiornamento manuale)"
+      fi
+    else
+      echo "  Config:        mancante ($CONF)"
+    fi
+    if [ -f "$BIN.prev" ]; then
+      prev_v=$(sed -n 's/^AGENT_VERSION=\([0-9]\{1,4\}\)$/\1/p' "$BIN.prev" | head -n1)
+      echo "  Rollback:      disponibile (v${prev_v:-?})"
+    fi
+    if [ -s "$WORKDIR/update-failed" ]; then
+      echo "  Ultimo errore: $(head -c 20 "$WORKDIR/update-failed" | tr -cd 'a-z')"
+    fi
+    if command -v systemctl >/dev/null; then
+      tstate=$(systemctl is-active proxpulse-agent.timer 2>/dev/null || echo "non attivo")
+      echo "  Timer systemd: $tstate"
+    fi
+    exit 0 ;;
   uninstall)
     systemctl disable --now proxpulse-agent.timer 2>/dev/null
-    rm -f "$UNIT.service" "$UNIT.timer"
+    rm -f "$UNIT.service" "$UNIT.timer" "$BIN.prev"
     systemctl daemon-reload 2>/dev/null
     rm -rf "$CONF" "$WORKDIR" "$BIN"
     echo "Agent ProxPulse rimosso."
@@ -40,7 +93,7 @@ case "${1:-}" in
   update) UPDATE=1 ;;
   test|-v) VERBOSE=1 ;;
   "") ;;
-  *) echo "Uso: proxpulse-agent [test|update|uninstall]" >&2; exit 2 ;;
+  *) echo "Uso: proxpulse-agent [test|status|update|rollback|version|uninstall]" >&2; exit 2 ;;
 esac
 
 [ -r "$CONF" ] || { echo "Configurazione $CONF mancante: reinstalla l'agent dal pannello ProxPulse." >&2; exit 1; }
@@ -57,12 +110,19 @@ AUTH_TOKEN="${PROXPULSE_TOKEN:-${PROXPULSE_SITE_TOKEN:-}}"
 # salvati qui, su tutti i nodi del cluster. Parte solo a mano, da root su questo nodo: l'agent non
 # esegue mai nulla su richiesta del server.
 if [ "$UPDATE" = 1 ]; then
-  FETCH=(curl -fsSL --max-time 30)
+  FETCH=(curl -fsSL --max-time 30 --max-filesize 500000)
   [ "${PROXPULSE_INSECURE:-0}" = 1 ] && FETCH+=(-k)
-  if ! mkdir -p "$WORKDIR" || ! "${FETCH[@]}" "$PROXPULSE_URL/agent/install.sh" -o "$WORKDIR/install.sh"; then
+  if ! mkdir -p "$WORKDIR" || ! "${FETCH[@]}" "$PROXPULSE_URL/agent/install.sh" -o "$WORKDIR/install.sh.new"; then
+    rm -f "$WORKDIR/install.sh.new"
     echo "✗ Non riesco a scaricare l'aggiornamento da $PROXPULSE_URL" >&2
     exit 1
   fi
+  if ! bash -n "$WORKDIR/install.sh.new" 2>/dev/null || ! grep -q 'proxpulse-agent' "$WORKDIR/install.sh.new"; then
+    rm -f "$WORKDIR/install.sh.new"
+    echo "✗ Il file di aggiornamento scaricato da $PROXPULSE_URL non è valido: l'agent attuale non è stato toccato." >&2
+    exit 1
+  fi
+  mv "$WORKDIR/install.sh.new" "$WORKDIR/install.sh"
   exec bash "$WORKDIR/install.sh" --all-nodes
 fi
 
@@ -330,7 +390,7 @@ section tools
 echo "$TOOLS" >> "$OUT"
 
 # ---------------- Invio ----------------
-URL_RE='^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?$'
+URL_RE='^https?://[][A-Za-z0-9._:-]+(/[A-Za-z0-9._/-]*)?$'
 BODY_OPTS=(-H "Content-Type: text/plain")
 if command -v gzip >/dev/null && gzip -c "$OUT" > "$OUT.gz"; then
   BODY_OPTS+=(-H "Content-Encoding: gzip" --data-binary "@$OUT.gz")
@@ -394,13 +454,37 @@ move_to() {
   echo "Agent spostato sul nuovo indirizzo di ProxPulse: $new"
 }
 
+# Aggiorna in modo sicuro il file systemd se il nodo proveniva da una versione precedente senza limiti leggeri.
+ensure_systemd_limits() {
+  [ -f "$UNIT.service" ] || return 0
+  if grep -q '^IOSchedulingClass=idle' "$UNIT.service" 2>/dev/null && grep -q '^MemoryMax=' "$UNIT.service" 2>/dev/null; then
+    return 0
+  fi
+  cat > "$UNIT.service.new" <<'UNIT'
+[Unit]
+Description=ProxPulse agent - invio stato del server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/proxpulse-agent
+Nice=10
+IOSchedulingClass=idle
+CPUQuota=15%
+MemoryMax=128M
+TimeoutStartSec=180
+UNIT
+  mv "$UNIT.service.new" "$UNIT.service" && systemctl daemon-reload 2>/dev/null || true
+}
+
 # Aggiornamento proposto dal pannello ProxPulse. Vale solo se all'installazione su questo nodo è stata
 # indicata una chiave di firma (PROXPULSE_UPDATE_KEY). Il nuovo script viene installato soltanto se è
-# firmato con quella chiave ed è una versione successiva a questa: chi controlla ProxPulse può
-# riproporre una versione che hai firmato tu, non far eseguire codice suo né tornare a una vecchia.
+# firmato con quella chiave, supera il controllo sintattico e risponde correttamente al self-check:
+# prima della sostituzione atomica viene salvata una copia in $BIN.prev per eventuale rollback.
 # Dopo un rifiuto si riprova al massimo una volta l'ora; il motivo viene comunicato a ProxPulse.
 self_update() {
-  local offered=$1 new="$WORKDIR/update" failed="$WORKDIR/update-failed" why="" version=""
+  local offered=$1 new="$WORKDIR/update" failed="$WORKDIR/update-failed" why="" version="" check_ver=""
   [ -n "${PROXPULSE_UPDATE_KEY:-}" ] || return 0
   [[ "$offered" =~ ^[0-9]{1,4}$ ]] || return 0
   [ "$offered" -gt "$AGENT_VERSION" ] || return 0
@@ -416,15 +500,29 @@ self_update() {
     why=signature
   else
     version=$(sed -n 's/^AGENT_VERSION=\([0-9]\{1,4\}\)$/\1/p' "$new" | head -n1)
-    if [ "${version:-0}" -le "$AGENT_VERSION" ] || ! bash -n "$new" 2>/dev/null; then why=version; fi
+    if [ "${version:-0}" -le "$AGENT_VERSION" ] || ! bash -n "$new" 2>/dev/null; then
+      why=version
+    else
+      chmod 755 "$new"
+      check_ver=$(bash "$new" version 2>/dev/null || true)
+      if [ -n "$check_ver" ] && [ "$check_ver" != "$version" ]; then why=version; fi
+    fi
   fi
 
-  if [ -z "$why" ] && cp "$new" "$BIN.new" && chmod 755 "$BIN.new" && mv "$BIN.new" "$BIN"; then
-    rm -f "$failed"
-    echo "Agent aggiornato dalla versione $AGENT_VERSION alla $version (firma verificata)."
+  if [ -z "$why" ]; then
+    [ -f "$BIN" ] && cp -p "$BIN" "$BIN.prev" 2>/dev/null || true
+    if cp "$new" "$BIN.new" && chmod 755 "$BIN.new" && mv "$BIN.new" "$BIN"; then
+      ensure_systemd_limits
+      rm -f "$failed"
+      echo "Agent aggiornato dalla versione $AGENT_VERSION alla $version (firma verificata)."
+    else
+      rm -f "$BIN.new"
+      echo "download" > "$failed"
+      echo "✗ Aggiornamento proposto da ProxPulse non installato (download)." >&2
+    fi
   else
-    echo "${why:-download}" > "$failed"
-    echo "✗ Aggiornamento proposto da ProxPulse non installato (${why:-download})." >&2
+    echo "$why" > "$failed"
+    echo "✗ Aggiornamento proposto da ProxPulse non installato ($why)." >&2
   fi
   rm -f "$new" "$new.sig" "$new.signers"
 }

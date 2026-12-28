@@ -6,7 +6,8 @@ COPY . .
 RUN npm run build && npm prune --omit=dev
 
 FROM node:22-alpine
-ENV NODE_ENV=production PORT=8080 DATA_DIR=/data
+ARG APP_COMMIT=""
+ENV NODE_ENV=production PORT=8080 DATA_DIR=/data APP_COMMIT=$APP_COMMIT
 WORKDIR /app
 # Aggiornamenti di sicurezza del sistema usciti dopo l'immagine di base. npm, yarn e corepack servono
 # solo per costruire: nell'immagine che gira non ci sono, così non vanno tenuti aggiornati né difesi.

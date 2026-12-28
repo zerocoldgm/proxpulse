@@ -498,3 +498,63 @@ test('comando unico di sede (--site-token): registra il cluster e distribuisce i
   assert.equal((await onNode('pve1', agentOf('pve1'), [])).code, 0);
   assert.equal((await onNode('pve2', agentOf('pve2'), [])).code, 0);
 });
+
+test('agent v9: version, status, backup .prev, upgrade limiti systemd e rollback sicuro', async () => {
+  const mine = signingKey('firma-rb');
+  const own = await nodeWithKey('nodo-rb', mine);
+  downgrade('nodo-rb', 1);
+  // simula una vecchia unit systemd senza i limiti leggeri
+  fs.writeFileSync(
+    `${base}/nodo-rb/etc/systemd/system/proxpulse-agent.service`,
+    '[Service]\nType=oneshot\nExecStart=/usr/local/bin/proxpulse-agent\n',
+  );
+  services.agentUpdates.setKey(mine.publicLine);
+  services.agentUpdates.setSignature(mine.sign(realScript));
+  services.agentUpdates.request(own.id);
+
+  // l'aggiornamento salva .prev, installa la nuova versione e aggiorna i limiti systemd
+  let run = await onNode('nodo-rb', agentOf('nodo-rb'), []);
+  assert.equal(run.code, 0, run.output);
+  assert.equal(versionOf('nodo-rb'), AGENT_VERSION);
+  assert.ok(fs.existsSync(`${base}/nodo-rb/usr/local/bin/proxpulse-agent.prev`));
+  const unit = read('nodo-rb', 'etc/systemd/system/proxpulse-agent.service');
+  assert.match(unit, /IOSchedulingClass=idle/);
+  assert.match(unit, /MemoryMax=128M/);
+
+  // version e status mostrano le informazioni diagnostiche e la disponibilità del rollback
+  run = await onNode('nodo-rb', agentOf('nodo-rb'), ['version']);
+  assert.equal(run.code, 0, run.output);
+  assert.equal(run.output.trim(), String(AGENT_VERSION));
+
+  run = await onNode('nodo-rb', agentOf('nodo-rb'), ['status']);
+  assert.equal(run.code, 0, run.output);
+  assert.match(run.output, new RegExp(`ProxPulse agent v${AGENT_VERSION}`));
+  assert.match(run.output, /Update remoto:\s+attivo/);
+  assert.match(run.output, /Rollback:\s+disponibile \(v1\)/);
+
+  // rollback ripristina la versione salvata in .prev
+  run = await onNode('nodo-rb', agentOf('nodo-rb'), ['rollback']);
+  assert.equal(run.code, 0, run.output);
+  assert.match(run.output, /ripristinato alla versione precedente \(v1\)/);
+  assert.equal(versionOf('nodo-rb'), 1);
+});
+
+test('"proxpulse-agent update" rifiuta un install.sh corrotto senza toccare l’agent funzionante', async () => {
+  const own = standalone('nodo-bad-upd');
+  let run = await onNode('nodo-bad-upd', `${scripts}/install.sh`, ['--url', url, '--token', own.token]);
+  assert.equal(run.code, 0, run.output);
+  const before = read('nodo-bad-upd', 'usr/local/bin/proxpulse-agent');
+
+  const fake = express().get('/agent/install.sh', (_req, res) => res.send('<html>502 Bad Gateway</html>'));
+  const listener = fake.listen(0, '127.0.0.1');
+  await new Promise((r) => listener.once('listening', r));
+  try {
+    pointTo('nodo-bad-upd', `http://127.0.0.1:${listener.address().port}`);
+    run = await onNode('nodo-bad-upd', agentOf('nodo-bad-upd'), ['update']);
+    assert.equal(run.code, 1);
+    assert.match(run.output, /non è valido/);
+    assert.equal(read('nodo-bad-upd', 'usr/local/bin/proxpulse-agent'), before);
+  } finally {
+    listener.close();
+  }
+});

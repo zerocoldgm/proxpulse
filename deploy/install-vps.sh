@@ -291,8 +291,11 @@ chmod 600 "$ENV_FILE"
 mkdir -p data
 chown 1000:1000 data # utente "node" del container
 chmod 700 data
-docker build -q -t "$IMAGE" . >/dev/null
-c_ok "Immagine di ProxPulse pronta"
+APP_COMMIT=$(git rev-parse --short HEAD 2>/dev/null || echo "")
+docker build -q --build-arg "APP_COMMIT=$APP_COMMIT" -t "$IMAGE" . >/dev/null
+chmod +x "$APP_DIR/deploy/update.sh" "$APP_DIR/deploy/backup.sh"
+ln -sfn "$APP_DIR/deploy/update.sh" /usr/local/bin/proxpulse-update
+c_ok "Immagine di ProxPulse pronta (comando rapido: proxpulse-update)"
 
 if [ -n "$RESTORE_FILE" ]; then restore_backup; fi
 
@@ -359,4 +362,4 @@ echo
 echo "  Backup adesso:       bash deploy/backup.sh   (i backup automatici sono in $APP_DIR/data/backups)"
 echo "  Cambiare password:   bash deploy/install-vps.sh --reset-password"
 echo "  White list:          dal pannello (Sicurezza); dal server: bash deploy/install-vps.sh --app-only --allow-ip X"
-echo "  Aggiornare:          bash deploy/update.sh"
+echo "  Aggiornare:          proxpulse-update  (backup + rollback automatico; --check per verificare)"

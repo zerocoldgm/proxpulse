@@ -362,6 +362,21 @@ test('aggiornamento degli agent dal pannello: chiave con password, firma control
     ['on', 'on', 'other-key', 'off'],
   );
 
+  // update-all avvia l'aggiornamento su tutti i server pronti non ancora richiesti
+  const srv2 = await (await req('/api/servers', { method: 'POST', body: { name: 'Sede firmata 2' } })).json();
+  const tok2 = (await (await req(`/api/servers/${srv2.id}/agent`)).json()).token;
+  await fetch(`${base}/api/agent/report`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${tok2}` },
+    body: `===PP:meta===\nagent_version=1\nhostname=n-all\nproduct=pve\nupdate_key=${mine.key}\n`,
+  });
+  const bulk = await req('/api/agents/update-all', { method: 'POST', body: {} });
+  assert.equal(bulk.status, 200);
+  const bulkJson = await bulk.json();
+  assert.equal(bulkJson.requestedCount, 1);
+  assert.ok(bulkJson.servers.find((s) => s.id === srv2.id).updateRequestedAt);
+  await req(`/api/servers/${srv2.id}`, { method: 'DELETE' });
+
   // cambiare chiave invalida la firma: niente più proposte né firma servita
   assert.equal((await put('/api/agents/signing-key', { key: other.key, password: PASSWORD })).status, 200);
   assert.equal((await signing()).signed, false);

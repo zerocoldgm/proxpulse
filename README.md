@@ -98,7 +98,7 @@ Alla fine apri `https://tuodominio` e accedi.
 
 | Operazione | Comando (nella cartella `/opt/proxpulse`) |
 |---|---|
-| Aggiornare ProxPulse | `bash deploy/update.sh` |
+| Aggiornare ProxPulse (sicuro, con backup e rollback automatico) | `proxpulse-update` (oppure `bash deploy/update.sh`, `--check` per controllare, `--rollback` per tornare indietro) |
 | Cambiare password | `bash deploy/install-vps.sh --reset-password` |
 | Indirizzi ammessi al pannello | dal pannello: **Sicurezza** (dal server: `bash deploy/install-vps.sh --app-only --allow-ip …`) |
 | Backup adesso | `bash deploy/backup.sh` (oppure dal pannello: **Backup**) |

@@ -13,7 +13,10 @@ x-hardening: &hardening
 services:
   proxpulse:
     <<: *hardening
-    build: .
+    build:
+      context: .
+      args:
+        APP_COMMIT: ${APP_COMMIT:-}
     image: proxpulse:local
     env_file: .env
     environment:

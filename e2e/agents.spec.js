@@ -60,6 +60,7 @@ test('aggiornamento dal pannello: si chiede per i nodi che accettano la chiave i
   // dove non c'è nulla da aggiornare il pulsante non compare
   await expect(card(page, 'Milano').getByRole('button', { name: /^Aggiorna gli agent/ })).toHaveCount(0);
 
+  await expect(page.getByRole('button', { name: 'Aggiorna tutti (1)' })).toBeVisible();
   await roma.getByRole('button', { name: 'Aggiorna gli agent di PVE laboratorio' }).click();
   await expect(page.getByRole('main').getByRole('status').first()).toContainText(
     'Aggiornamento richiesto per "PVE laboratorio"',
@@ -68,6 +69,19 @@ test('aggiornamento dal pannello: si chiede per i nodi che accettano la chiave i
     roma.getByText('Aggiornamento richiesto: i nodi lo installano al prossimo invio'),
   ).toBeVisible();
   await expect(roma.getByRole('button', { name: /^Aggiorna gli agent/ })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^Aggiorna tutti/ })).toHaveCount(0);
+});
+
+test('stato versione ProxPulse (VPS), comando sicuro proxpulse-update e comandi rapidi nodi', async ({
+  page,
+}) => {
+  await page.goto('/agents');
+  await expect(page.getByRole('heading', { level: 2, name: 'Aggiornamento ProxPulse (VPS)' })).toBeVisible();
+  await expect(page.getByText('proxpulse-update', { exact: true })).toBeVisible();
+  await expect(page.getByText('proxpulse-agent status', { exact: true })).toBeVisible();
+  await expect(page.getByText('proxpulse-agent rollback', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Controlla' }).click();
+  await expect(page.getByText('Aggiornato').first()).toBeVisible();
 });
 
 test('chiave di firma: si sostituisce con la password, la firma va rifatta e viene controllata', async ({
