@@ -557,16 +557,23 @@ export default function Layout({ onLogout, demo }) {
           </button>
           <Link
             to="/wallboard"
-            className="inline-flex items-center gap-2 rounded-lg border border-accent/55 bg-accent/15 px-3 py-1.5 text-xs font-semibold text-accent-text shadow-[0_0_16px_-6px_rgb(59_130_246/0.6)] transition hover:bg-accent/25"
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-accent/55 bg-accent/15 px-2.5 py-1.5 text-xs font-semibold text-accent-text shadow-[0_0_16px_-6px_rgb(59_130_246/0.6)] transition hover:bg-accent/25 sm:gap-2 sm:px-3"
             aria-label="Apri Modalità TV / Wallboard"
             title="Apri la vista a schermo intero per monitor da ufficio / sala controllo"
           >
             <Tv className="h-3.5 w-3.5 shrink-0" />
-            <span>Modalità TV</span>
+            <span>
+              <span className="hidden sm:inline">Modalità </span>TV
+            </span>
           </Link>
-          <button type="button" className="btn-primary py-1.5 text-xs" onClick={() => setQuickAdd('choose')}>
+          <button
+            type="button"
+            className="btn-primary shrink-0 px-2.5 py-1.5 text-xs sm:px-3"
+            onClick={() => setQuickAdd('choose')}
+            aria-label="Aggiungi sede o server"
+          >
             <Plus className="h-3.5 w-3.5" />
-            <span>Aggiungi</span>
+            <span className="hidden sm:inline">Aggiungi</span>
           </button>
           <button
             type="button"

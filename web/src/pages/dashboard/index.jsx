@@ -15,7 +15,6 @@ import {
   FileKey2,
   Globe,
   FileText,
-  Tv,
 } from 'lucide-react';
 import { useData } from '../../data.jsx';
 import {
@@ -135,14 +134,8 @@ export default function Dashboard() {
               title="Esporta un riepilogo completo in PDF o stampa"
             >
               <FileText className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Report PDF</span>
+              <span>Report PDF</span>
             </button>
-            <Link
-              to="/wallboard"
-              className="btn-ghost border-accent/40 text-accent-text py-1.5 text-xs sm:hidden"
-            >
-              <Tv className="h-3.5 w-3.5" /> TV
-            </Link>
             <ViewSwitch
               label="Modalità panoramica"
               value={view}
