@@ -1,8 +1,8 @@
 import { Link } from 'react-router-dom';
 import { Server, Database, ArrowUpRight, CircleAlert, HardDrive, Layers } from 'lucide-react';
-import { StatusBadge, Bar, RingGauge, TypeBadge, MaintenanceBadge, tone } from '../../components/ui.jsx';
+import { StatusBadge, Bar, TypeBadge, MaintenanceBadge, tone } from '../../components/ui.jsx';
 import { diskStatus, hwDriveStatus, poolStatus } from '../../../../shared/health.js';
-import { bytes, pct, ago } from '../../format.js';
+import { pct, ago } from '../../format.js';
 
 /** Raccoglie i LED dei dischi fisici del server (SMART + controller RAID senza duplicati di seriale). */
 function diskLedsOf(s, thresholds) {
@@ -33,7 +33,6 @@ function diskLedsOf(s, thresholds) {
     });
   }
 
-  // Ordina mettendo prima eventuali dischi critici/warning così saltano subito all'occhio
   const rank = { critical: 0, warning: 1, pending: 2, ok: 3 };
   return leds.sort((a, b) => (rank[a.status] ?? 2) - (rank[b.status] ?? 2));
 }
@@ -76,26 +75,28 @@ export function ServerCard({ s, thresholds, headingLevel = 'h4' }) {
   return (
     <Link
       to={`/servers/${s.id}`}
-      className="card group relative flex flex-col overflow-hidden transition hover:-translate-y-0.5 hover:border-line-strong"
+      className="card group relative flex min-w-0 flex-col overflow-hidden transition hover:-translate-y-0.5 hover:border-line-strong"
     >
-      <div className={`absolute inset-x-0 top-0 h-1 ${tone(st).bg} ${st === 'ok' ? 'opacity-65' : ''}`} />
-      <div className="flex items-start gap-3 p-5 pb-4">
+      <div className={`absolute inset-x-0 top-0 h-1 ${tone(st).bg}`} />
+
+      {/* 1. Intestazione compatta */}
+      <div className="flex items-start gap-3 px-4 pb-3 pt-4">
         <span
-          className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-line bg-surface-2 ${tone(st).text}`}
+          className={`grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-line bg-surface-2 ${tone(st).text}`}
         >
-          {s.type === 'pbs' ? <Database className="h-5 w-5" /> : <Server className="h-5 w-5" />}
+          {s.type === 'pbs' ? <Database className="h-4 w-4" /> : <Server className="h-4 w-4" />}
         </span>
         <div className="min-w-0 flex-1">
           {headingLevel === 'h3' ? (
-            <h3 className="truncate font-semibold" title={s.name}>
+            <h3 className="truncate text-sm font-bold text-fg" title={s.name}>
               {s.name}
             </h3>
           ) : (
-            <h4 className="truncate font-semibold" title={s.name}>
+            <h4 className="truncate text-sm font-bold text-fg" title={s.name}>
               {s.name}
             </h4>
           )}
-          <div className="mt-1 flex items-center gap-2">
+          <div className="mt-0.5 flex items-center gap-1.5">
             <TypeBadge type={s.type} />
             <span className="truncate font-mono text-[11px] text-muted">
               {s.nodes.length > 1
@@ -104,7 +105,7 @@ export function ServerCard({ s, thresholds, headingLevel = 'h4' }) {
             </span>
           </div>
           {s.maintenanceUntil && (
-            <div className="mt-2">
+            <div className="mt-1.5">
               <MaintenanceBadge untilIso={s.maintenanceUntil} />
             </div>
           )}
@@ -112,11 +113,12 @@ export function ServerCard({ s, thresholds, headingLevel = 'h4' }) {
         <StatusBadge status={st} />
       </div>
 
+      {/* 2. Corpo ordinato: Dischi/RAID + metriche essenziali */}
       {s.reachable ? (
-        <div className="flex flex-1 flex-col gap-3.5 px-5 pb-5">
-          {/* Striscia LED visuale dei dischi + stato RAID immediato */}
-          <div className="rounded-xl border border-line bg-surface-2/60 p-3">
-            <div className="mb-2 flex items-center justify-between gap-2 text-xs">
+        <div className="flex flex-1 flex-col gap-3 px-4 pb-4">
+          {/* Blocco Dischi + LED + RAID */}
+          <div className="rounded-xl border border-line bg-surface-2/50 px-3 py-2.5">
+            <div className="mb-1.5 flex items-center justify-between gap-2 text-xs">
               <span className="inline-flex items-center gap-1.5 font-medium text-fg">
                 <HardDrive className={`h-3.5 w-3.5 ${tone(diskSt).text}`} />
                 {failed
@@ -140,21 +142,19 @@ export function ServerCard({ s, thresholds, headingLevel = 'h4' }) {
                 </span>
               )}
             </div>
-
-            {/* Mini LED per ogni disco fisico (verde / ambra / rosso pulsante) */}
             {leds.length > 0 && (
               <div className="flex flex-wrap gap-1" aria-hidden="true">
                 {leds.slice(0, 18).map((l) => (
                   <span
                     key={l.key}
                     title={l.tip}
-                    className={`h-2.5 min-w-[12px] flex-1 rounded-[3px] transition ${
+                    className={`h-2 min-w-[10px] flex-1 rounded-[2px] ${
                       l.status === 'critical'
-                        ? 'bg-crit shadow-[0_0_8px_rgb(242_84_73/0.8)]'
+                        ? 'bg-crit'
                         : l.status === 'warning'
-                          ? 'bg-warn shadow-[0_0_6px_rgb(245_158_11/0.6)]'
+                          ? 'bg-warn'
                           : l.status === 'ok'
-                            ? 'bg-ok/80'
+                            ? 'bg-ok'
                             : 'bg-surface-3'
                     }`}
                   />
@@ -166,65 +166,63 @@ export function ServerCard({ s, thresholds, headingLevel = 'h4' }) {
             )}
           </div>
 
-          {/* Anelli CPU / RAM + barra storage principale */}
-          {(avgCpu !== null || memPct !== null) && (
-            <div className="grid grid-cols-2 gap-2.5">
-              {avgCpu !== null && (
-                <div className="flex items-center justify-between rounded-xl border border-line bg-surface-2/40 px-3 py-2">
-                  <div>
-                    <div className="text-[10px] font-medium uppercase tracking-wider text-faint">CPU</div>
-                    <div className="text-sm font-semibold tabular-nums">{avgCpu.toFixed(0)}%</div>
-                  </div>
-                  <RingGauge value={avgCpu} size={34} stroke={3} warn={80} crit={95} showLabel={false} />
+          {/* Riga compatta CPU · RAM · Storage principale */}
+          {(avgCpu !== null || memPct !== null || topStorage) && (
+            <div className="grid grid-cols-3 gap-2 text-xs">
+              <div className="rounded-lg border border-line/80 bg-surface-2/35 px-2.5 py-1.5">
+                <div className="text-[10px] font-semibold uppercase text-faint">CPU</div>
+                <div className="font-mono text-xs font-bold tabular-nums text-fg">
+                  {avgCpu !== null ? `${avgCpu.toFixed(0)}%` : '—'}
                 </div>
-              )}
-              {memPct !== null && (
-                <div className="flex items-center justify-between rounded-xl border border-line bg-surface-2/40 px-3 py-2">
-                  <div>
-                    <div className="text-[10px] font-medium uppercase tracking-wider text-faint">RAM</div>
-                    <div className="text-sm font-semibold tabular-nums">{memPct.toFixed(0)}%</div>
-                  </div>
-                  <RingGauge value={memPct} size={34} stroke={3} warn={85} crit={95} showLabel={false} />
-                </div>
-              )}
-            </div>
-          )}
-
-          {topStorage && (
-            <div>
-              <div className="mb-1 flex justify-between text-[11px]">
-                <span className="truncate text-muted">{topStorage.name}</span>
-                <span className="tabular-nums text-muted">
-                  <span className="mr-1.5 text-faint">
-                    {bytes(topStorage.used)} / {bytes(topStorage.total)}
-                  </span>
-                  {pct(topStorage.used, topStorage.total).toFixed(0)}%
-                </span>
               </div>
-              <Bar value={pct(topStorage.used, topStorage.total)} />
+              <div className="rounded-lg border border-line/80 bg-surface-2/35 px-2.5 py-1.5">
+                <div className="text-[10px] font-semibold uppercase text-faint">RAM</div>
+                <div className="font-mono text-xs font-bold tabular-nums text-fg">
+                  {memPct !== null ? `${memPct.toFixed(0)}%` : '—'}
+                </div>
+              </div>
+              <div className="min-w-0 rounded-lg border border-line/80 bg-surface-2/35 px-2.5 py-1.5">
+                <div className="truncate text-[10px] font-semibold uppercase text-faint">
+                  {topStorage ? topStorage.name : 'Spazio'}
+                </div>
+                <div className="mt-0.5 flex items-center gap-1.5">
+                  {topStorage ? (
+                    <>
+                      <Bar value={pct(topStorage.used, topStorage.total)} />
+                      <span className="shrink-0 font-mono text-[10px] font-bold tabular-nums text-fg">
+                        {pct(topStorage.used, topStorage.total).toFixed(0)}%
+                      </span>
+                    </>
+                  ) : (
+                    <span className="font-mono text-xs text-muted">—</span>
+                  )}
+                </div>
+              </div>
             </div>
           )}
 
+          {/* Segnalazione principale compatta (1 sola riga) */}
           {mainIssue && (
             <p
-              className={`mt-auto flex items-start gap-2 rounded-xl border px-3 py-2 text-xs ${tone(mainIssue.severity).soft}`}
+              className={`mt-auto flex items-center gap-2 rounded-lg border px-2.5 py-1.5 text-[11px] ${tone(mainIssue.severity).soft}`}
             >
-              <CircleAlert className="mt-px h-3.5 w-3.5 shrink-0" />
-              <span className="line-clamp-2">{mainIssue.message}</span>
+              <CircleAlert className="h-3.5 w-3.5 shrink-0" />
+              <span className="truncate">{mainIssue.message}</span>
             </p>
           )}
         </div>
       ) : (
-        <div className="flex flex-1 flex-col justify-end gap-2 px-5 pb-5">
+        <div className="flex flex-1 flex-col justify-end px-4 pb-4">
           <p
-            className={`rounded-xl border px-3 py-2.5 text-xs ${s.pending || s.awaitingAgent ? tone('pending').soft : tone('offline').soft}`}
+            className={`rounded-xl border px-3 py-2 text-xs ${s.pending || s.awaitingAgent ? tone('pending').soft : tone('offline').soft}`}
           >
             {s.pending ? 'Verifica in corso…' : s.error || 'Server non raggiungibile'}
           </p>
         </div>
       )}
 
-      <div className="flex items-center justify-between border-t border-line px-5 py-2.5 text-[11px] text-faint">
+      {/* 3. Footer leggero */}
+      <div className="flex items-center justify-between border-t border-line/80 px-4 py-2 text-[11px] text-faint">
         <span>
           {s.mode === 'agent'
             ? s.lastReportAt
@@ -233,7 +231,7 @@ export function ServerCard({ s, thresholds, headingLevel = 'h4' }) {
             : `${s.latencyMs != null ? `${s.latencyMs} ms · ` : ''}${ago(s.lastCheck)}`}
         </span>
         <span className="inline-flex items-center gap-1 font-medium text-muted transition group-hover:text-accent-text">
-          Dettagli <ArrowUpRight className="h-3.5 w-3.5" />
+          Apri <ArrowUpRight className="h-3 w-3" />
         </span>
       </div>
     </Link>
