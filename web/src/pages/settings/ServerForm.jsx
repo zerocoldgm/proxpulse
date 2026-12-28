@@ -278,7 +278,7 @@ export function ServerForm({ initial, sites, onClose, onSaved }) {
             />
           </Field>
         </div>
-        <Field label="Note sede / Referente">
+        <Field label="Note operative / Referente">
           <input
             className="input"
             value={f.notes || ''}
