@@ -4,6 +4,7 @@ import { test, expect, sidebarSites } from './fixtures.js';
 for (const [path, heading] of [
   ['/alerts', 'Avvisi'],
   ['/disks', 'Dischi'],
+  ['/certs', 'Certificati TLS'],
   ['/settings', 'Sedi e server'],
   ['/agents', 'Agent'],
   ['/updates', 'Aggiornamenti'],

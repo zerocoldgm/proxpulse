@@ -12,6 +12,7 @@ import {
   LayoutGrid,
   Network,
   Cpu,
+  FileKey2,
 } from 'lucide-react';
 import { useData } from '../../data.jsx';
 import {
@@ -31,6 +32,7 @@ import { groupBySite } from '../../sites.js';
 import { ServerCard, plural } from './ServerCard.jsx';
 import { FillingUp } from './FillingUp.jsx';
 import { useSitesFilter } from './SitesFilter.jsx';
+import { certDaysLeft, certStatus } from '../../../../shared/health.js';
 
 export default function Dashboard() {
   const { overview, error } = useData();
@@ -96,6 +98,19 @@ export default function Dashboard() {
   const nodesOnlinePct = summary.nodes.total
     ? Math.round((summary.nodes.online / summary.nodes.total) * 100)
     : 100;
+
+  const expiringCerts = servers
+    .flatMap((s) =>
+      (s.certs || [])
+        .map((c) => ({
+          serverId: s.id,
+          node: c.node,
+          status: certStatus(c, thresholds),
+          days: certDaysLeft(c) ?? 0,
+        }))
+        .filter((x) => x.status === 'warning' || x.status === 'critical'),
+    )
+    .sort((a, b) => a.days - b.days);
 
   return (
     <>
@@ -198,6 +213,45 @@ export default function Dashboard() {
           />
         )}
       </div>
+
+      {/* Avviso immediato in cima alla panoramica se ci sono certificati TLS in scadenza */}
+      {expiringCerts.length > 0 && (
+        <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-warn/45 bg-warn/[0.06] px-4 py-3.5">
+          <div className="flex min-w-0 flex-wrap items-center gap-3">
+            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-warn/35 bg-warn/15 text-warn">
+              <FileKey2 className="h-4 w-4" />
+            </span>
+            <div className="min-w-0">
+              <div className="text-sm font-semibold text-fg">
+                {expiringCerts.length === 1
+                  ? '1 certificato TLS da rinnovare'
+                  : `${expiringCerts.length} certificati TLS da rinnovare`}
+              </div>
+              <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs">
+                {expiringCerts.slice(0, 4).map((c) => (
+                  <span
+                    key={`${c.serverId}|${c.node}`}
+                    className={`rounded-full border px-2 py-0.5 font-medium ${
+                      c.status === 'critical'
+                        ? 'border-crit/40 bg-crit/10 text-crit'
+                        : 'border-warn/40 bg-warn/10 text-warn'
+                    }`}
+                  >
+                    {c.node} · {c.days < 0 ? 'SCADUTO' : `${c.days}g`}
+                  </span>
+                ))}
+                {expiringCerts.length > 4 && (
+                  <span className="text-muted">+{expiringCerts.length - 4} altri</span>
+                )}
+              </div>
+            </div>
+          </div>
+          <Link to="/certs" className="btn-primary px-3.5 py-2 text-xs">
+            <FileKey2 className="h-3.5 w-3.5" />
+            Gestisci e rinnova →
+          </Link>
+        </div>
+      )}
 
       {/* Protagonista visuale: Mappa Topologica Interattiva */}
       {view === 'map' && (

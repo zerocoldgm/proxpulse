@@ -15,6 +15,7 @@ const placeholder = (s, hwraid) => ({
   reachable: false,
   status: s.enabled === false ? 'disabled' : 'pending',
   nodes: [],
+  certs: [],
   disks: [],
   pools: [],
   storages: [],

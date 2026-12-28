@@ -15,6 +15,7 @@ import {
   CircleCheck,
   ShieldCheck,
   ShieldAlert,
+  FileKey2,
 } from 'lucide-react';
 import {
   Card,
@@ -105,13 +106,52 @@ export function Details({ s, thresholds, hwCard, backupsCard, trendsCard, onRefr
 
   const certs = s.certs || [];
   const certByNode = new Map(certs.map((c) => [c.node, c]));
-  const hasCertAlert = certs.some((c) => {
-    const st = certStatus(c, thresholds);
-    return st === 'warning' || st === 'critical';
-  });
+  const expiringCerts = certs
+    .map((c) => ({ cert: c, status: certStatus(c, thresholds), days: certDaysLeft(c) ?? 0 }))
+    .filter((x) => x.status === 'warning' || x.status === 'critical')
+    .sort((a, b) => a.days - b.days);
+  const hasCertAlert = expiringCerts.length > 0;
+  const hasCritCert = expiringCerts.some((x) => x.status === 'critical');
 
   return (
     <div className="space-y-6">
+      {/* Banner immediato in cima alla pagina se un certificato TLS richiede rinnovo */}
+      {hasCertAlert && (
+        <div
+          className={`flex flex-wrap items-center justify-between gap-3 rounded-2xl border px-4 py-3.5 ${
+            hasCritCert ? 'border-crit/45 bg-crit/[0.06]' : 'border-warn/45 bg-warn/[0.06]'
+          }`}
+        >
+          <div className="flex min-w-0 items-center gap-3">
+            <span
+              className={`grid h-9 w-9 shrink-0 place-items-center rounded-xl border ${
+                hasCritCert ? 'border-crit/35 bg-crit/15 text-crit' : 'border-warn/35 bg-warn/15 text-warn'
+              }`}
+            >
+              <FileKey2 className="h-4 w-4" />
+            </span>
+            <div className="min-w-0">
+              <div className="text-sm font-semibold text-fg">
+                {expiringCerts.length === 1
+                  ? `Certificato TLS da rinnovare su ${expiringCerts[0].cert.node} (${
+                      expiringCerts[0].days < 0
+                        ? 'scaduto'
+                        : `scade tra ${expiringCerts[0].days} ${expiringCerts[0].days === 1 ? 'giorno' : 'giorni'}`
+                    })`
+                  : `${expiringCerts.length} certificati TLS da rinnovare su questo server`}
+              </div>
+              <div className="mt-0.5 text-xs text-muted">
+                Procedura guidata 1-2-3 pronta da copiare — nessuna VM viene riavviata.
+              </div>
+            </div>
+          </div>
+          <a href="#server-tls-certs" className="btn-primary px-3.5 py-2 text-xs">
+            <FileKey2 className="h-3.5 w-3.5" />
+            Apri guida rinnovo ↓
+          </a>
+        </div>
+      )}
+
       {/* 4 KPI visuali con anelli circolari di salute */}
       <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
         <VisualKpi

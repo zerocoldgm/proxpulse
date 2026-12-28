@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
   ShieldCheck,
   ShieldAlert,
@@ -8,6 +9,7 @@ import {
   Terminal,
   RefreshCw,
   CheckCircle2,
+  ArrowUpRight,
 } from 'lucide-react';
 import { Card, CardHeader, StatusBadge, StatusDot } from '../../components/ui.jsx';
 import { CodeLine } from '../../components/CodeLine.jsx';
@@ -146,11 +148,21 @@ function buildSteps(serverType, serverMode, cert) {
   };
 }
 
-function CertRow({ cert, serverType, serverMode, thresholds, onRefresh, refreshing }) {
+export function CertRow({
+  cert,
+  serverType,
+  serverMode,
+  thresholds,
+  onRefresh,
+  refreshing,
+  serverLabel = '',
+  serverLink = '',
+  defaultOpen = undefined,
+}) {
   const status = certStatus(cert, thresholds);
   const days = certDaysLeft(cert);
   const needsAction = status === 'warning' || status === 'critical';
-  const [open, setOpen] = useState(needsAction);
+  const [open, setOpen] = useState(defaultOpen ?? needsAction);
   const guide = buildSteps(serverType, serverMode, cert);
   const expiresLabel = cert.notAfter ? dateTime(cert.notAfter).split(',')[0] : '—';
 
@@ -173,6 +185,24 @@ function CertRow({ cert, serverType, serverMode, thresholds, onRefresh, refreshi
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0 flex-1">
+          {serverLabel && (
+            <div className="mb-1 flex flex-wrap items-center gap-2 text-xs text-muted">
+              {serverLink ? (
+                <Link
+                  to={serverLink}
+                  className="inline-flex items-center gap-1 font-medium text-accent-text hover:underline"
+                >
+                  <span>{serverLabel}</span>
+                  <ArrowUpRight className="h-3 w-3" />
+                </Link>
+              ) : (
+                <span className="font-medium text-muted">{serverLabel}</span>
+              )}
+              <span className="rounded bg-surface-3 px-1.5 py-0.5 font-mono text-[10px] uppercase text-muted">
+                {serverType}
+              </span>
+            </div>
+          )}
           <div className="flex flex-wrap items-center gap-2">
             <StatusDot status={status} size="h-2.5 w-2.5" pulse={status === 'critical'} />
             <span className="font-semibold">{cert.node}</span>

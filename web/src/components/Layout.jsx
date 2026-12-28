@@ -4,6 +4,7 @@ import {
   WifiOff,
   LayoutDashboard,
   HardDrive,
+  FileKey2,
   BellRing,
   Server,
   LogOut,
@@ -79,9 +80,9 @@ const LED_BG = {
 };
 
 /**
- * @param {{ to: string, icon: import('react').ElementType, label: string, badge?: number, end?: boolean, collapsed?: boolean }} props
+ * @param {{ to: string, icon: import('react').ElementType, label: string, badge?: number, badgeLabel?: string, end?: boolean, collapsed?: boolean }} props
  */
-function NavItem({ to, icon: Icon, label, badge, end, collapsed }) {
+function NavItem({ to, icon: Icon, label, badge, badgeLabel = 'problemi aperti', end, collapsed }) {
   return (
     <NavLink
       to={to}
@@ -107,12 +108,15 @@ function NavItem({ to, icon: Icon, label, badge, end, collapsed }) {
               className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-[#dc2626]"
               aria-hidden="true"
             />
-            <span className="sr-only"> {badge} problemi aperti</span>
+            <span className="sr-only">
+              {' '}
+              {badge} {badgeLabel}
+            </span>
           </>
         ) : (
           <span className="rounded-full bg-[#dc2626] px-1.5 py-0.5 text-[10px] font-semibold leading-none text-white">
             {badge}
-            <span className="sr-only"> problemi aperti</span>
+            <span className="sr-only"> {badgeLabel}</span>
           </span>
         )
       ) : null}
@@ -201,6 +205,7 @@ export default function Layout({ onLogout, demo }) {
 
   const showSystem = systemOpen || inSystemRoute;
   const alerts = overview?.issues?.filter((i) => i.severity !== 'info').length || 0;
+  const expiringCerts = overview?.summary?.certs?.expiring || 0;
   const servers = overview?.servers || [];
   const sites = groupBySite(servers);
   const onlineCount = overview?.summary?.servers?.online ?? 0;
@@ -243,6 +248,14 @@ export default function Layout({ onLogout, demo }) {
           )}
           <NavItem to="/" end icon={LayoutDashboard} label="Panoramica" collapsed={isCollapsed} />
           <NavItem to="/disks" icon={HardDrive} label="Dischi e RAID" collapsed={isCollapsed} />
+          <NavItem
+            to="/certs"
+            icon={FileKey2}
+            label="Certificati TLS"
+            badge={expiringCerts}
+            badgeLabel="da rinnovare"
+            collapsed={isCollapsed}
+          />
           <NavItem to="/alerts" icon={BellRing} label="Avvisi" badge={alerts} collapsed={isCollapsed} />
           <NavItem to="/settings" icon={Server} label="Sedi e server" collapsed={isCollapsed} />
 

@@ -46,4 +46,10 @@ test('certificati TLS dei nodi: scadenza in evidenza e guida al rinnovo pronta',
   await expect(tls).toContainText('pveproxy-ssl.pem');
   await expect(tls).toContainText('pvenode acme cert renew --force && proxpulse-agent test');
   await expect(tls.getByRole('button', { name: /Ho rinnovato/ })).toBeVisible();
+
+  // anche la pagina dedicata Certificati TLS nel menu raccoglie tutti i certificati con guida immediata
+  await page.getByRole('link', { name: /Certificati TLS/ }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Certificati TLS' })).toBeVisible();
+  await expect(page.getByRole('main')).toContainText('pbs-milano');
+  await expect(page.getByRole('main')).toContainText('proxmox-backup-manager cert update --force');
 });
