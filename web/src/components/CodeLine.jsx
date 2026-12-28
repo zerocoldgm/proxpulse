@@ -33,7 +33,10 @@ export function CodeLine({ code }) {
   };
   return (
     <div className="group relative rounded-xl border border-line bg-bg/80">
-      <pre className="overflow-x-auto whitespace-pre-wrap break-words px-4 py-3 pr-24 font-mono text-[12px] leading-relaxed text-fg/90">
+      <pre
+        tabIndex={0}
+        className="overflow-x-auto whitespace-pre-wrap break-words px-4 py-3 pr-24 font-mono text-[12px] leading-relaxed text-fg/90"
+      >
         {code.split(/ (?=--)/).map((part, i) =>
           i === 0 ? (
             part
