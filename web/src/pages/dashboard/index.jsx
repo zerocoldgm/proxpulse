@@ -579,7 +579,7 @@ export default function Dashboard() {
                       className="inline-flex items-center gap-2 text-sm font-bold text-fg hover:text-accent-text"
                     >
                       <MapPin className="h-4 w-4 text-accent-text" />
-                      <span>{g.name}</span>
+                      <h3>{g.name}</h3>
                       <StatusBadge status={g.status} />
                     </Link>
                     {!g.unassigned && (
