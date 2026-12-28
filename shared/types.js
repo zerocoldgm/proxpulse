@@ -50,6 +50,7 @@
  * @property {'on' | 'off' | 'other-key'} [remote]  aggiornamento dal pannello: attivo, non attivo, o attivo
  *                                        con una chiave diversa da quella impostata nel pannello
  * @property {string} [updateError]      perché il nodo ha rifiutato l'ultimo aggiornamento proposto
+ * @property {string[]} [missingTools]   tool controller RAID consigliati ma non installati sul nodo
  */
 
 /**

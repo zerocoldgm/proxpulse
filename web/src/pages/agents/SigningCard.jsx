@@ -23,6 +23,11 @@ const DOWNLOAD = {
   windows: `curl.exe -fsSLo "${SCRIPT_FILE}" ${SOURCE}`,
   unix: `curl -fsSLo "${SCRIPT_FILE}" ${SOURCE}`,
 };
+/** Comando unico rapido: scarica, firma e stampa/copia la firma in un solo passaggio. */
+const QUICK_SIGN = {
+  windows: `$s="${SCRIPT_FILE}"; curl.exe -fsSLo $s ${SOURCE}; ssh-keygen -Y sign -n proxpulse-agent -f "${KEY_FILE}" $s; Get-Content -Raw "$s.sig" | Set-Clipboard`,
+  unix: `s="${SCRIPT_FILE}" && curl -fsSLo "$s" ${SOURCE} && ssh-keygen -Y sign -n proxpulse-agent -f "${KEY_FILE}" "$s" && cat "$s.sig"`,
+};
 /** @type {[string, string][]} */
 const SYSTEMS = [
   ['windows', 'Windows'],
@@ -121,6 +126,13 @@ function SignatureForm({ version, onSaved }) {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm text-muted">Sul tuo computer, dove tieni la chiave:</p>
         <Segmented value={system} onChange={setSystem} options={SYSTEMS} label="Sistema del tuo computer" />
+      </div>
+      <div className="rounded-xl border border-accent/30 bg-accent/[0.06] p-3.5">
+        <p className="mb-2 text-xs font-medium text-fg">
+          Metodo rapido (1 solo comando
+          {system === 'windows' ? ' — copia la firma negli appunti' : ''}):
+        </p>
+        <CodeLine code={QUICK_SIGN[system]} />
       </div>
       <ol className="space-y-4">
         <Step n="1">

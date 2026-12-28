@@ -47,7 +47,7 @@ export function createServices({
   const settings = createSettings({ store });
   const access = createAccess({ settings, fixed: config.allowIps });
   const agentUpdates = createAgentUpdates({ settings });
-  const release = createReleaseChecker({ demo: config.demoMode });
+  const release = createReleaseChecker({ settings, demo: config.demoMode });
   const servers = createServers({ store, crypto });
   const notifySettings = createNotifySettings({ store, crypto });
   const alerts = createAlerts({ store, staleMin, startedAt });

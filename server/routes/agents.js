@@ -3,8 +3,8 @@ import { agentFleet } from '../core/agents.js';
 import { AgentUpdateError } from '../core/agent-updates.js';
 import { log } from '../lib/log.js';
 
-/** Pagina Agent: stato degli agent, chiave e firma degli aggiornamenti, richiesta di aggiornamento e versione server. */
-export function agentFleetRoutes({ servers, reports, poller, agentUpdates, release, auth }) {
+/** Pagina Agent: stato degli agent dei nodi Proxmox, chiave/firma Ed25519 e aggiornamento remoto. */
+export function agentFleetRoutes({ servers, reports, poller, agentUpdates, auth }) {
   const r = Router();
   const state = () => agentFleet({ servers, reports, poller, agentUpdates });
   /** Esegue la modifica e risponde con il nuovo stato; un dato non valido diventa un errore 400. */
@@ -19,17 +19,6 @@ export function agentFleetRoutes({ servers, reports, poller, agentUpdates, relea
   };
 
   r.get('/agents', (_req, res) => res.json(state()));
-
-  /** Versione corrente di ProxPulse e disponibilità di nuove release su GitHub. */
-  r.get('/agents/version', async (_req, res) => {
-    if (!release) return res.json({ currentVersion: '0.0.0', updateAvailable: false });
-    res.json(await release.check({ force: false }));
-  });
-
-  r.post('/agents/version/check', async (_req, res) => {
-    if (!release) return res.json({ currentVersion: '0.0.0', updateAvailable: false });
-    res.json(await release.check({ force: true }));
-  });
 
   /** Chiave pubblica di firma: finirà nei comandi di installazione, quindi serve di nuovo la password. */
   r.put('/agents/signing-key', auth.requirePassword, (req, res) =>

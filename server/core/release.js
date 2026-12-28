@@ -8,6 +8,8 @@ import { AGENT_VERSION } from '../agent/report.js';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const REPO = 'zerocoldgm/proxpulse';
 const CACHE_MS = 6 * 60 * 60 * 1000;
+const HISTORY_KEY = 'versionHistory';
+const MAX_HISTORY = 20;
 
 /** Legge la versione da package.json una sola volta. */
 function readPackageVersion() {
@@ -55,11 +57,29 @@ export function isNewerSemver(/** @type {string} */ current, /** @type {string} 
   return false;
 }
 
+/** Converte una lista di commit dell'API GitHub nel formato compatto per il pannello. */
+function mapCommits(/** @type {any[]} */ list) {
+  return (Array.isArray(list) ? list : [])
+    .slice(0, 8)
+    .map((c) => ({
+      sha: typeof c?.sha === 'string' ? c.sha.slice(0, 7) : '',
+      message: String(c?.commit?.message || '')
+        .split('\n')[0]
+        .trim()
+        .slice(0, 140),
+      date: typeof c?.commit?.committer?.date === 'string' ? c.commit.committer.date : null,
+      url: typeof c?.html_url === 'string' ? c.html_url : null,
+    }))
+    .filter((c) => c.sha && c.message);
+}
+
 /**
- * Controllo aggiornamenti del software ProxPulse (VPS) verso GitHub Releases / branch main.
+ * Controllo aggiornamenti del software ProxPulse (VPS) verso GitHub Releases / branch main,
+ * con changelog dei commit e cronologia automatica delle versioni installate.
  * Non invia mai dati dei server; memorizza l'esito in cache per 6 ore; in modalità demo non esce su internet.
  *
  * @param {object} [opts]
+ * @param {{ get: (key: string) => any, set: (key: string, value: any) => void }} [opts.settings]
  * @param {boolean} [opts.demo]
  * @param {typeof fetch} [opts.fetcher]
  * @param {() => number} [opts.now]
@@ -67,6 +87,7 @@ export function isNewerSemver(/** @type {string} */ current, /** @type {string} 
  * @param {string | null} [opts.currentCommit]
  */
 export function createReleaseChecker({
+  settings,
   demo = false,
   fetcher = fetch,
   now = Date.now,
@@ -76,6 +97,7 @@ export function createReleaseChecker({
   /** @type {any} */
   let cached = null;
   let checkedAtMs = 0;
+  let bootRecorded = false;
 
   const baseInfo = () => ({
     currentVersion,
@@ -86,6 +108,48 @@ export function createReleaseChecker({
     fallbackCommand: 'sudo bash /opt/proxpulse/deploy/update.sh',
   });
 
+  /**
+   * Registra automaticamente la build attuale nella cronologia quando la VPS parte con una versione o
+   * un commit diverso dal precedente.
+   * @returns {{ version: string, commit: string | null, agentVersion: number, seenAt: string }[]}
+   */
+  function history() {
+    if (!settings) {
+      return [
+        {
+          version: currentVersion,
+          commit: currentCommit,
+          agentVersion: AGENT_VERSION,
+          seenAt: new Date(now()).toISOString(),
+        },
+      ];
+    }
+    const raw = settings.get(HISTORY_KEY);
+    /** @type {{ version: string, commit: string | null, agentVersion: number, seenAt: string }[]} */
+    const list = Array.isArray(raw) ? raw : [];
+    if (!bootRecorded) {
+      bootRecorded = true;
+      const head = list[0];
+      const same =
+        head &&
+        head.version === currentVersion &&
+        (head.commit || null) === (currentCommit || null) &&
+        head.agentVersion === AGENT_VERSION;
+      if (!same) {
+        const entry = {
+          version: currentVersion,
+          commit: currentCommit,
+          agentVersion: AGENT_VERSION,
+          seenAt: new Date(now()).toISOString(),
+        };
+        const next = [entry, ...list].slice(0, MAX_HISTORY);
+        settings.set(HISTORY_KEY, next);
+        return next;
+      }
+    }
+    return list;
+  }
+
   /** Restituisce l'ultimo stato noto senza bloccare su chiamate di rete. */
   function status() {
     if (cached) return cached;
@@ -95,6 +159,9 @@ export function createReleaseChecker({
       latestCommit: null,
       latestUrl: null,
       latestDate: null,
+      releaseNotes: null,
+      commits: [],
+      behindCount: 0,
       updateAvailable: false,
       checkedAt: null,
       checkError: null,
@@ -102,17 +169,34 @@ export function createReleaseChecker({
     };
   }
 
-  /** Interroga GitHub (Releases, con fallback all'ultimo commit su main) rispettando la cache di 6 ore. */
+  /** Interroga GitHub (Releases + changelog commit su main) rispettando la cache di 6 ore. */
   async function check({ force = false } = {}) {
     if (demo) {
+      const iso = new Date(now()).toISOString();
       cached = {
         ...baseInfo(),
         latestTag: `v${currentVersion}`,
         latestCommit: currentCommit,
         latestUrl: `https://github.com/${REPO}`,
-        latestDate: new Date(now()).toISOString(),
+        latestDate: iso,
+        releaseNotes: null,
+        commits: [
+          {
+            sha: currentCommit || '7e7c46e',
+            message: 'Aggiornamenti sicuri con backup preventivo, verifica avvio e rollback automatico',
+            date: iso,
+            url: `https://github.com/${REPO}/commits/main`,
+          },
+          {
+            sha: '6702e49',
+            message: 'Cockpit visuale per sedi e singoli server con schede nodi e Bay dischi integrati',
+            date: iso,
+            url: `https://github.com/${REPO}/commits/main`,
+          },
+        ],
+        behindCount: 0,
         updateAvailable: false,
-        checkedAt: new Date(now()).toISOString(),
+        checkedAt: iso,
         checkError: null,
         demo: true,
       };
@@ -135,12 +219,16 @@ export function createReleaseChecker({
         const rel = await relRes.json();
         const tag = typeof rel.tag_name === 'string' ? rel.tag_name : null;
         const updateAvailable = Boolean(tag && isNewerSemver(currentVersion, tag));
+        const body = typeof rel.body === 'string' ? rel.body.trim().slice(0, 1500) : null;
         cached = {
           ...baseInfo(),
           latestTag: tag,
           latestCommit: null,
           latestUrl: typeof rel.html_url === 'string' ? rel.html_url : `https://github.com/${REPO}/releases`,
           latestDate: typeof rel.published_at === 'string' ? rel.published_at : null,
+          releaseNotes: body || null,
+          commits: [],
+          behindCount: 0,
           updateAvailable,
           checkedAt: new Date(now()).toISOString(),
           checkError: null,
@@ -150,7 +238,7 @@ export function createReleaseChecker({
         return cached;
       }
 
-      // Nessuna release formale pubblicata: confronta con l'ultimo commit su main
+      // Nessuna release formale pubblicata: confronta con main e raccoglie il changelog
       const commitRes = await fetcher(`https://api.github.com/repos/${REPO}/commits/main`, {
         headers,
         signal: AbortSignal.timeout(5000),
@@ -161,12 +249,40 @@ export function createReleaseChecker({
       const updateAvailable = Boolean(
         sha && currentCommit && sha.toLowerCase() !== currentCommit.toLowerCase(),
       );
+
+      let commits = [];
+      let behindCount = 0;
+      if (updateAvailable && currentCommit) {
+        try {
+          const cmpRes = await fetcher(
+            `https://api.github.com/repos/${REPO}/compare/${currentCommit}...main`,
+            {
+              headers,
+              signal: AbortSignal.timeout(5000),
+            },
+          );
+          if (cmpRes.ok) {
+            const cmp = await cmpRes.json();
+            behindCount = Number(cmp.ahead_by) || 0;
+            commits = mapCommits([...(cmp.commits || [])].reverse());
+          }
+        } catch {
+          /* changelog opzionale */
+        }
+      }
+      if (!commits.length) {
+        commits = mapCommits([c]);
+      }
+
       cached = {
         ...baseInfo(),
         latestTag: null,
         latestCommit: sha,
         latestUrl: typeof c.html_url === 'string' ? c.html_url : `https://github.com/${REPO}/commits/main`,
         latestDate: typeof c.commit?.committer?.date === 'string' ? c.commit.committer.date : null,
+        releaseNotes: null,
+        commits,
+        behindCount,
         updateAvailable,
         checkedAt: new Date(now()).toISOString(),
         checkError: null,
@@ -186,5 +302,5 @@ export function createReleaseChecker({
     }
   }
 
-  return { status, check };
+  return { status, check, history };
 }

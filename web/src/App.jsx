@@ -16,6 +16,7 @@ import Backup from './pages/backup/index.jsx';
 import Notifications from './pages/notifications/index.jsx';
 import Security from './pages/security/index.jsx';
 import Agents from './pages/agents/index.jsx';
+import Updates from './pages/updates/index.jsx';
 
 /** ProxPulse non risponde all'apertura: non è il momento di chiedere la password. */
 function Unreachable({ onRetry }) {
@@ -80,6 +81,7 @@ export default function App() {
             <Route path="alerts" element={<Alerts />} />
             <Route path="settings" element={<Settings />} />
             <Route path="agents" element={<Agents />} />
+            <Route path="updates" element={<Updates />} />
             <Route path="notifications" element={<Notifications />} />
             <Route path="backup" element={<Backup />} />
             <Route path="security" element={<Security />} />

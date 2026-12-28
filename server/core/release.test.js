@@ -87,4 +87,22 @@ test('release checker: rileva release GitHub, usa la cache e gestisce fallback/e
   const demoRes = await demoChecker.check({ force: true });
   assert.equal(demoCalls, 0);
   assert.equal(demoRes.updateAvailable, false);
+  assert.ok(demoRes.commits.length >= 1);
+});
+
+test('versionHistory registra automaticamente le nuove build senza duplicare quella corrente', () => {
+  const bag = new Map();
+  const settings = { get: (k) => bag.get(k), set: (k, v) => bag.set(k, v) };
+
+  const c1 = createReleaseChecker({ settings, currentVersion: '0.1.0', currentCommit: 'aaaa111' });
+  assert.equal(c1.history().length, 1);
+  // chiamate successive con la stessa build non duplicano la riga
+  assert.equal(c1.history().length, 1);
+
+  const c2 = createReleaseChecker({ settings, currentVersion: '0.2.0', currentCommit: 'bbbb222' });
+  const h = c2.history();
+  assert.equal(h.length, 2);
+  assert.equal(h[0].version, '0.2.0');
+  assert.equal(h[0].commit, 'bbbb222');
+  assert.equal(h[1].version, '0.1.0');
 });

@@ -72,16 +72,24 @@ test('aggiornamento dal pannello: si chiede per i nodi che accettano la chiave i
   await expect(page.getByRole('button', { name: /^Aggiorna tutti/ })).toHaveCount(0);
 });
 
-test('stato versione ProxPulse (VPS), comando sicuro proxpulse-update e comandi rapidi nodi', async ({
-  page,
-}) => {
+test('sezioni separate: Agent per i nodi Proxmox e Aggiornamenti per la VPS', async ({ page }) => {
   await page.goto('/agents');
-  await expect(page.getByRole('heading', { level: 2, name: 'Aggiornamento ProxPulse (VPS)' })).toBeVisible();
-  await expect(page.getByText('proxpulse-update', { exact: true })).toBeVisible();
   await expect(page.getByText('proxpulse-agent status', { exact: true })).toBeVisible();
   await expect(page.getByText('proxpulse-agent rollback', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Controlla' }).click();
-  await expect(page.getByText('Aggiornato').first()).toBeVisible();
+  await expect(page.getByText('proxpulse-update', { exact: true })).toHaveCount(0);
+
+  await page.goto('/updates');
+  await expect(page.getByRole('heading', { level: 1, name: 'Aggiornamenti' })).toBeVisible();
+  await expect(page.getByText('proxpulse-update', { exact: true })).toBeVisible();
+  await expect(page.getByText('proxpulse-update --check', { exact: true })).toBeVisible();
+  await expect(page.getByText('proxpulse-update --rollback', { exact: true })).toBeVisible();
+  await expect(card(page, 'Checklist pre-aggiornamento')).toBeVisible();
+  await expect(card(page, 'Cronologia versioni sulla VPS')).toBeVisible();
+
+  await page.getByLabel(/release specifica/i).fill('v1.2.0');
+  await expect(page.getByText('proxpulse-update v1.2.0', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Controlla aggiornamenti' }).click();
+  await expect(page.getByText('Aggiornato all’ultima versione')).toBeVisible();
 });
 
 test('chiave di firma: si sostituisce con la password, la firma va rifatta e viene controllata', async ({

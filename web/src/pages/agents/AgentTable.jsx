@@ -58,6 +58,9 @@ function NodeCells({ node, latest }) {
         {node.updateError && (
           <p className="mt-1 text-xs text-warn">Aggiornamento rifiutato: {node.updateError}</p>
         )}
+        {node.missingTools && node.missingTools.length > 0 && (
+          <p className="mt-1 text-xs text-warn">Tool RAID mancante: {node.missingTools.join(', ')}</p>
+        )}
       </td>
       <td className="px-3 py-3 tabular-nums">
         {node.agentVersion === null ? (

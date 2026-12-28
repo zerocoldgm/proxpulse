@@ -22,6 +22,7 @@ const installed = (r, signingKey) => {
     system: r.system || '',
     remote: !r.updateKey ? 'off' : r.updateKey === signingKey ? 'on' : 'other-key',
     updateError: (state === 'outdated' && UPDATE_ERROR[r.updateError]) || '',
+    missingTools: Array.isArray(r.missingTools) ? r.missingTools : [],
   };
 };
 

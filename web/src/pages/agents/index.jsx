@@ -2,12 +2,12 @@ import { useState } from 'react';
 import {
   CircuitBoard,
   Download,
-  ExternalLink,
+  FlaskConical,
+  Loader2,
   MapPin,
-  RefreshCw,
-  Rocket,
   ShieldCheck,
   Terminal,
+  Wrench,
 } from 'lucide-react';
 import AgentModal from '../../components/AgentModal.jsx';
 import { CodeLine } from '../../components/CodeLine.jsx';
@@ -15,17 +15,8 @@ import { api } from '../../api.js';
 import { ActionResult, useAction } from '../../components/feedback.jsx';
 import { useData } from '../../data.jsx';
 import { Loading, useApi } from '../../useApi.jsx';
-import {
-  Card,
-  CardHeader,
-  PageHeader,
-  Panel,
-  RingGauge,
-  StatusBadge,
-  StatusDot,
-} from '../../components/ui.jsx';
+import { Card, CardHeader, PageHeader, Panel, RingGauge, StatusDot } from '../../components/ui.jsx';
 import { groupBySite } from '../../sites.js';
-import { ago } from '../../format.js';
 import { AgentTable } from './AgentTable.jsx';
 import { SigningCard } from './SigningCard.jsx';
 
@@ -34,12 +25,13 @@ import { SigningCard } from './SigningCard.jsx';
 
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
-/** Stato visivo della flotta agent con anello circolare e pulsante "Aggiorna tutti" in 1 clic. */
-function FleetSummary({ fleet, readyCount, busy, onUpdateAll }) {
+/** Stato visivo della flotta agent con anello di salute, rollout Canary (1 di prova) e Aggiorna tutti. */
+function FleetSummary({ fleet, readyServers, inProgress, busy, onCanary, onUpdateAll }) {
   const nodes = fleet.servers.flatMap((s) => s.nodes);
   const count = (state) => nodes.filter((n) => n.state === state).length;
   const okCount = count('ok');
   const pctOk = nodes.length ? Math.round((okCount / nodes.length) * 100) : 100;
+  const missingToolsNodes = nodes.filter((n) => (n.missingTools || []).length > 0).length;
   const todo = [
     count('outdated') && `${count('outdated')} da aggiornare`,
     count('stale') && plural(count('stale'), 'non risponde', 'non rispondono'),
@@ -47,115 +39,85 @@ function FleetSummary({ fleet, readyCount, busy, onUpdateAll }) {
   ].filter(Boolean);
 
   return (
-    <Panel className="flex flex-col justify-between gap-4 p-5">
-      <div className="flex items-start justify-between gap-4">
-        <div className="flex min-w-0 items-start gap-3.5">
+    <Panel className="space-y-4 p-5">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div className="flex min-w-0 items-center gap-4">
           <StatusDot status={todo.length ? 'warning' : 'ok'} size="h-3 w-3" />
           <div className="min-w-0">
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-muted">
-              Flotta agent (v{fleet.latest})
-            </div>
-            <div className="mt-1 text-lg font-semibold leading-snug">
+            <div className="text-lg font-semibold leading-snug">
               {todo.length
                 ? `${plural(nodes.length - okCount, 'nodo', 'nodi')} da sistemare su ${nodes.length}`
                 : `Agent aggiornato su ${plural(nodes.length, 'nodo', 'nodi')}`}
             </div>
-            <div className="mt-1 text-xs text-muted">
+            <div className="mt-0.5 text-xs text-muted">
               {todo.length ? `${todo.join(' · ')} · ` : ''}ultima versione dell'agent: {fleet.latest}
             </div>
           </div>
         </div>
-        {nodes.length > 0 && <RingGauge value={pctOk} size={48} stroke={3.5} invert warn={99} crit={70} />}
+        <div className="flex items-center gap-3">
+          {missingToolsNodes > 0 && (
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-warn/35 bg-warn/10 px-3 py-1 text-xs font-medium text-warn">
+              <Wrench className="h-3.5 w-3.5" />
+              {plural(missingToolsNodes, 'nodo', 'nodi')} con tool RAID da installare
+            </span>
+          )}
+          {nodes.length > 0 && <RingGauge value={pctOk} size={48} stroke={3.5} invert warn={99} crit={70} />}
+        </div>
       </div>
 
-      {readyCount > 0 ? (
+      {inProgress.length > 0 && (
+        <div className="flex items-center gap-3 rounded-xl border border-info/35 bg-info/10 px-4 py-3 text-xs text-info">
+          <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
+          <span>
+            <span className="font-semibold">
+              Aggiornamento in corso su {plural(inProgress.length, 'server', 'server')}
+            </span>{' '}
+            ({inProgress.map((s) => s.name).join(', ')}): i nodi installano la v{fleet.latest} al prossimo
+            invio, entro 60 secondi.
+          </span>
+        </div>
+      )}
+
+      {readyServers.length > 0 ? (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-accent/35 bg-accent/10 px-4 py-3">
           <span className="text-xs text-fg">
-            <span className="font-semibold">{plural(readyCount, 'server pronto', 'server pronti')}</span> per
-            l'aggiornamento remoto verificato (firma Ed25519 + rollback automatico)
+            <span className="font-semibold">
+              {plural(readyServers.length, 'server pronto', 'server pronti')}
+            </span>{' '}
+            per l'aggiornamento remoto verificato (firma Ed25519 + test avvio + backup{' '}
+            <span className="font-mono">.prev</span>)
           </span>
-          <button type="button" className="btn-primary py-1.5 text-xs" onClick={onUpdateAll} disabled={busy}>
-            <Download className="h-3.5 w-3.5" /> Aggiorna tutti ({readyCount})
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            {readyServers.length > 1 && (
+              <button
+                type="button"
+                className="btn-ghost py-1.5 text-xs"
+                onClick={() => onCanary(readyServers[0])}
+                disabled={busy}
+                title={`Aggiorna solo "${readyServers[0].name}" come prova prima degli altri`}
+              >
+                <FlaskConical className="h-3.5 w-3.5" /> Aggiorna 1 di prova ({readyServers[0].name})
+              </button>
+            )}
+            <button
+              type="button"
+              className="btn-primary py-1.5 text-xs"
+              onClick={onUpdateAll}
+              disabled={busy}
+            >
+              <Download className="h-3.5 w-3.5" /> Aggiorna tutti ({readyServers.length})
+            </button>
+          </div>
         </div>
       ) : (
         <div className="flex items-center gap-2 text-xs text-muted">
           <ShieldCheck className="h-4 w-4 shrink-0 text-ok" />
           <span>
-            Ogni aggiornamento degli agent verifica firma Ed25519, sintassi e avvio, mantenendo la copia
-            precedente pronta per rollback.
+            Ogni aggiornamento degli agent verifica firma Ed25519, sintassi bash e avvio, salvando
+            automaticamente la copia precedente in <span className="font-mono">.prev</span> per rollback.
           </span>
         </div>
       )}
-    </Panel>
-  );
-}
-
-/** Stato versione di ProxPulse sulla VPS con controllo nuove release su GitHub e comando sicuro. */
-function ServerVersionCard({ info, checking, onCheck }) {
-  const versionLabel = info
-    ? `v${info.currentVersion}${info.currentCommit ? ` · ${info.currentCommit}` : ''}`
-    : '—';
-  const latestLabel = info?.latestTag || info?.latestCommit || null;
-
-  return (
-    <Panel className="flex flex-col justify-between gap-4 p-5">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="flex items-start gap-3">
-          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-[#3b82f6] to-[#1d4ed8] text-white shadow-[0_8px_18px_-6px_rgb(37_99_235/0.55)]">
-            <Rocket className="h-5 w-5" />
-          </span>
-          <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <h2 className="text-sm font-semibold">Aggiornamento ProxPulse (VPS)</h2>
-              {info && (
-                <StatusBadge
-                  status={info.updateAvailable ? 'info' : 'ok'}
-                  label={info.updateAvailable ? `Disponibile ${latestLabel}` : 'Aggiornato'}
-                />
-              )}
-            </div>
-            <p className="mt-1 font-mono text-xs text-muted">
-              Versione installata: <span className="text-fg">{versionLabel}</span>
-              {info?.checkedAt && !info.demo ? ` · controllato ${ago(info.checkedAt)}` : ''}
-            </p>
-          </div>
-        </div>
-        <button
-          type="button"
-          className="btn-ghost px-2.5 py-1.5 text-xs"
-          onClick={onCheck}
-          disabled={checking}
-        >
-          <RefreshCw className={`h-3.5 w-3.5 ${checking ? 'animate-spin' : ''}`} /> Controlla
-        </button>
-      </div>
-
-      {info?.checkError && (
-        <p className="text-xs text-warn">Controllo su GitHub non riuscito: {info.checkError}</p>
-      )}
-
-      <div className="space-y-2">
-        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
-          <span>Comando sicuro sulla VPS (backup + verifica avvio + rollback automatico):</span>
-          {info?.latestUrl && info.updateAvailable && (
-            <a
-              href={info.latestUrl}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center gap-1 font-medium text-accent-text hover:underline"
-            >
-              Note release <ExternalLink className="h-3 w-3" />
-            </a>
-          )}
-        </div>
-        <CodeLine code={info?.updateCommand || 'proxpulse-update'} />
-        <p className="text-[11px] text-faint">
-          Torna indietro in qualsiasi momento con{' '}
-          <span className="font-mono text-muted">proxpulse-update --rollback</span> (oppure{' '}
-          <span className="font-mono text-muted">sudo bash /opt/proxpulse/deploy/update.sh</span>).
-        </p>
-      </div>
     </Panel>
   );
 }
@@ -163,9 +125,7 @@ function ServerVersionCard({ info, checking, onCheck }) {
 export default function Agents() {
   const { overview } = useData();
   const { data, error, reload } = useApi('/agents', { refreshOn: overview });
-  const { data: versionInfo, reload: reloadVersion } = useApi('/agents/version');
   const [commandFor, setCommandFor] = useState(/** @type {AgentServer | null} */ (null));
-  const [checkingVersion, setCheckingVersion] = useState(false);
   const fleet = /** @type {AgentFleet | null} */ (data);
   const [busy, result, run] = useAction();
 
@@ -186,17 +146,8 @@ export default function Agents() {
         : 'Tutti i server idonei sono già in aggiornamento o aggiornati.';
     });
 
-  const checkRelease = async () => {
-    setCheckingVersion(true);
-    try {
-      await api.post('/agents/version/check', {});
-      await reloadVersion();
-    } finally {
-      setCheckingVersion(false);
-    }
-  };
-
   const readyServers = (fleet?.servers || []).filter((s) => s.canUpdate && !s.updateRequestedAt);
+  const inProgress = (fleet?.servers || []).filter((s) => Boolean(s.updateRequestedAt));
 
   return (
     <>
@@ -204,23 +155,22 @@ export default function Agents() {
         icon={CircuitBoard}
         iconTone="violet"
         title="Agent"
-        subtitle="Aggiornamenti sicuri di ProxPulse e degli agent su tutti i nodi delle sedi"
+        subtitle="Versione, stato e aggiornamento remoto firmato degli agent sui nodi Proxmox VE e PBS"
       />
       {!fleet ? (
         <Loading error={error} />
       ) : (
         <div className="space-y-6">
-          <div className="grid gap-4 xl:grid-cols-2">
-            {fleet.servers.length > 0 && (
-              <FleetSummary
-                fleet={fleet}
-                readyCount={readyServers.length}
-                busy={busy}
-                onUpdateAll={updateAll}
-              />
-            )}
-            <ServerVersionCard info={versionInfo} checking={checkingVersion} onCheck={checkRelease} />
-          </div>
+          {fleet.servers.length > 0 && (
+            <FleetSummary
+              fleet={fleet}
+              readyServers={readyServers}
+              inProgress={inProgress}
+              busy={busy}
+              onCanary={update}
+              onUpdateAll={updateAll}
+            />
+          )}
 
           <ActionResult result={result} />
 
@@ -247,19 +197,19 @@ export default function Agents() {
               <CardHeader
                 icon={Terminal}
                 title="Comandi rapidi sui nodi"
-                subtitle="Diagnostica, aggiornamento e rollback sempre disponibili via SSH"
+                subtitle="Diagnostica, aggiornamento manuale e rollback immediato via SSH"
               />
               <div className="space-y-4 p-5 text-sm text-muted">
                 <div className="space-y-1.5">
                   <p>
-                    <span className="font-medium text-fg">Aggiorna tutto il cluster</span> dal nodo (con
-                    controllo integrità automatico):
+                    <span className="font-medium text-fg">Aggiorna tutto il cluster</span> dal nodo (verifica
+                    integrità prima di applicare):
                   </p>
                   <CodeLine code="proxpulse-agent update" />
                 </div>
                 <div className="space-y-1.5">
                   <p>
-                    <span className="font-medium text-fg">Verifica stato, versione e timer</span> del nodo:
+                    <span className="font-medium text-fg">Verifica versione, configurazione e timer</span>:
                   </p>
                   <CodeLine code="proxpulse-agent status" />
                 </div>

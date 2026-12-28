@@ -8,6 +8,7 @@ import { authRoutes } from './routes/auth.js';
 import { agentScriptRoutes, agentReportRoutes } from './routes/agent.js';
 import { serverRoutes } from './routes/servers.js';
 import { agentFleetRoutes } from './routes/agents.js';
+import { updateRoutes } from './routes/updates.js';
 import { overviewRoutes } from './routes/overview.js';
 import { backupRoutes, RESTORE_BODY_LIMIT } from './routes/backup.js';
 import { notificationRoutes } from './routes/notifications.js';
@@ -49,6 +50,7 @@ export function createApp({ auth, services }) {
   api.use(auth.requireAuth);
   api.use(serverRoutes(services));
   api.use(agentFleetRoutes({ ...services, auth }));
+  api.use(updateRoutes(services));
   api.use(overviewRoutes(services));
   api.use(backupRoutes({ ...services, auth }));
   api.use(notificationRoutes(services));

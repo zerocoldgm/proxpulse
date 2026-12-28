@@ -22,6 +22,7 @@ import {
   Plus,
   ChevronDown,
   SlidersHorizontal,
+  Rocket,
 } from 'lucide-react';
 import Logo from './Logo.jsx';
 import QuickAddModal from './QuickAddModal.jsx';
@@ -34,7 +35,7 @@ import { ago, until, STATUS_LABEL } from '../format.js';
 import { groupBySite } from '../sites.js';
 
 const COLLAPSE_KEY = 'pp_sidebar_collapsed';
-const SYSTEM_PATHS = ['/agents', '/notifications', '/backup', '/security'];
+const SYSTEM_PATHS = ['/agents', '/updates', '/notifications', '/backup', '/security'];
 
 /**
  * @param {{ to: string, icon: import('react').ElementType, label: string, badge?: number, end?: boolean, collapsed?: boolean }} props
@@ -182,6 +183,7 @@ export default function Layout({ onLogout, demo }) {
             <>
               <div className="my-2 border-t border-line/70" aria-hidden="true" />
               <NavItem to="/agents" icon={CircuitBoard} label="Agent" collapsed />
+              <NavItem to="/updates" icon={Rocket} label="Aggiornamenti" collapsed />
               <NavItem to="/notifications" icon={Send} label="Notifiche" collapsed />
               <NavItem to="/backup" icon={DatabaseBackup} label="Backup" collapsed />
               <NavItem to="/security" icon={ShieldCheck} label="Sicurezza" collapsed />
@@ -205,6 +207,7 @@ export default function Layout({ onLogout, demo }) {
               {showSystem && (
                 <div className="mt-1 space-y-0.5">
                   <NavItem to="/agents" icon={CircuitBoard} label="Agent" />
+                  <NavItem to="/updates" icon={Rocket} label="Aggiornamenti" />
                   <NavItem to="/notifications" icon={Send} label="Notifiche" />
                   <NavItem to="/backup" icon={DatabaseBackup} label="Backup" />
                   <NavItem to="/security" icon={ShieldCheck} label="Sicurezza" />
