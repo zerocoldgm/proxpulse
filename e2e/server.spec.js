@@ -100,7 +100,7 @@ test('Proxmox Fleet Pack: link rapidi, Passaporto DMI/Bond, inventario VM/CT, Ag
   const arch1 = page.getByRole('region', { name: 'Architettura interna pve01' });
   await expect(arch1).toContainText('PowerEdge R750');
   await expect(arch1).toContainText('7X9K2M3');
-  await expect(arch1).toContainText('Rete Fisica, Bond & NTP');
+  await expect(arch1).toContainText('Rete Fisica, Bond/LACP & Orologio NTP');
   await page.getByRole('button', { name: /pve02/ }).first().click();
   const arch2 = page.getByRole('region', { name: 'Architettura interna pve02' });
   await expect(arch2).toContainText('bond0');
@@ -113,6 +113,7 @@ test('Proxmox Fleet Pack: link rapidi, Passaporto DMI/Bond, inventario VM/CT, Ag
   await expect(page.getByRole('table')).toContainText('web01');
 
   // Aggiornamenti & Kernel sui nodi Proxmox dentro /updates
+  await page.getByRole('button', { name: 'Impostazioni' }).click();
   await page.getByRole('link', { name: 'Aggiornamenti', exact: true }).click();
   await expect(page.getByText('Aggiornamenti & Kernel sui nodi Proxmox')).toBeVisible();
   await expect(page.getByText('Riavvio richiesto').first()).toBeVisible();
