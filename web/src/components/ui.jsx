@@ -19,6 +19,15 @@ const TONE = {
 /** Colori di uno stato; uno stato sconosciuto ha quelli neutri. */
 export const tone = (/** @type {string} */ s) => TONE[/** @type {keyof typeof TONE} */ (s)] || TONE.pending;
 
+const ICON_BADGE = {
+  blue: 'from-[#3b82f6] to-[#1d4ed8] shadow-[0_8px_20px_-6px_rgb(37_99_235/0.55)]',
+  orange: 'from-[#f97316] to-[#ea580c] shadow-[0_8px_20px_-6px_rgb(249_115_22/0.5)]',
+  emerald: 'from-[#10b981] to-[#059669] shadow-[0_8px_20px_-6px_rgb(16_185_129/0.5)]',
+  rose: 'from-[#f43f5e] to-[#e11d48] shadow-[0_8px_20px_-6px_rgb(244_63_94/0.5)]',
+  violet: 'from-[#8b5cf6] to-[#6d28d9] shadow-[0_8px_20px_-6px_rgb(139_92_246/0.5)]',
+  cyan: 'from-[#06b6d4] to-[#0284c7] shadow-[0_8px_20px_-6px_rgb(6_182_212/0.5)]',
+};
+
 /**
  * Pallino colorato dello stato. Da solo il colore non basta: dove accanto non c'è già un testo
  * con lo stato, `label` lo dice a chi usa un lettore di schermo (e nel suggerimento al passaggio).
@@ -42,10 +51,74 @@ export function StatusBadge({ status, label, className = '' }) {
   const t = tone(status);
   return (
     <span
-      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium ${t.soft} ${className}`}
+      className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-xs font-medium ${t.soft} ${className}`}
     >
       <StatusDot status={status} size="h-1.5 w-1.5" pulse={false} />
       {label || STATUS_LABEL[status] || status}
+    </span>
+  );
+}
+
+/**
+ * Mini anello percentuale circolare (stile AtlasPVE) per CPU, RAM, storage e usura SSD.
+ * @param {{ value: number, size?: number, stroke?: number, warn?: number, crit?: number, showLabel?: boolean, invert?: boolean }} props
+ */
+export function RingGauge({
+  value,
+  size = 34,
+  stroke = 3,
+  warn = 85,
+  crit = 95,
+  showLabel = true,
+  invert = false,
+}) {
+  const v = Math.max(0, Math.min(100, Number.isFinite(value) ? value : 0));
+  const r = (size - stroke) / 2;
+  const c = 2 * Math.PI * r;
+  const offset = c * (1 - v / 100);
+  const strokeColor = invert
+    ? v <= crit
+      ? 'var(--color-crit)'
+      : v <= warn
+        ? 'var(--color-warn)'
+        : 'var(--color-ok)'
+    : v >= crit
+      ? 'var(--color-crit)'
+      : v >= warn
+        ? 'var(--color-warn)'
+        : 'var(--color-accent)';
+  return (
+    <span
+      className="relative inline-grid shrink-0 place-items-center"
+      style={{ width: size, height: size }}
+      aria-hidden="true"
+    >
+      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} className="-rotate-90">
+        <circle
+          cx={size / 2}
+          cy={size / 2}
+          r={r}
+          fill="none"
+          stroke="var(--color-surface-3)"
+          strokeWidth={stroke}
+        />
+        <circle
+          cx={size / 2}
+          cy={size / 2}
+          r={r}
+          fill="none"
+          stroke={strokeColor}
+          strokeWidth={stroke}
+          strokeLinecap="round"
+          strokeDasharray={c}
+          strokeDashoffset={offset}
+        />
+      </svg>
+      {showLabel && (
+        <span className="absolute text-[9px] font-semibold tabular-nums leading-none text-fg">
+          {Math.round(v)}%
+        </span>
+      )}
     </span>
   );
 }
@@ -111,7 +184,8 @@ export function ScrollX({ label, className = '', children }) {
 /** @param {{ value: number, warn?: number, crit?: number, className?: string }} props */
 export function Bar({ value, warn = 85, crit = 95, className = '' }) {
   const v = Math.max(0, Math.min(100, value || 0));
-  const color = v >= crit ? 'bg-crit' : v >= warn ? 'bg-warn' : 'bg-gradient-to-r from-accent to-accent-2';
+  const color =
+    v >= crit ? 'bg-crit' : v >= warn ? 'bg-warn' : 'bg-gradient-to-r from-[#3b82f6] to-[#2563eb]';
   return (
     <div className={`h-1.5 w-full overflow-hidden rounded-full bg-surface-3 ${className}`}>
       <div
@@ -128,15 +202,15 @@ export function Bar({ value, warn = 85, crit = 95, className = '' }) {
  */
 export function Stat({ icon: Icon, label, value, sub, status, to }) {
   const t = status ? tone(status) : null;
-  const className = `card group relative block overflow-hidden p-4 ${to ? 'transition hover:border-line-strong' : ''}`;
+  const className = `card group relative block overflow-hidden p-4 ${to ? 'transition hover:-translate-y-0.5 hover:border-line-strong' : ''}`;
   const body = (
     <>
       {t && status !== 'ok' && <div className={`absolute inset-x-0 top-0 h-0.5 ${t.bg}`} />}
       <div className="flex items-start justify-between">
-        <span className="text-xs font-medium uppercase tracking-wider text-muted">{label}</span>
+        <span className="text-[11px] font-semibold uppercase tracking-wider text-muted">{label}</span>
         {Icon && (
           <span
-            className={`grid h-8 w-8 place-items-center rounded-lg border border-line bg-surface-2 ${t ? t.text : 'text-muted'}`}
+            className={`grid h-8 w-8 place-items-center rounded-xl border border-line bg-surface-2 ${t ? t.text : 'text-accent-text'}`}
           >
             <Icon className="h-4 w-4" />
           </span>
@@ -177,7 +251,7 @@ export function TypeBadge({ type }) {
       PBS
     </span>
   ) : (
-    <span className="rounded-md border border-accent/30 bg-accent/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold tracking-wider text-accent">
+    <span className="rounded-md border border-pve/30 bg-pve/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold tracking-wider text-pve">
       PVE
     </span>
   );
@@ -190,16 +264,63 @@ export function useTitle(/** @type {string | undefined} */ title) {
   }, [title]);
 }
 
-/** @param {{ title: string, subtitle?: Node, right?: Node }} props */
-export function PageHeader({ title, subtitle, right }) {
+/**
+ * Intestazione di pagina con icona squircle colorata (opzionale) e titolo.
+ * @param {{ title: string, subtitle?: Node, right?: Node, icon?: Icon, iconTone?: keyof typeof ICON_BADGE }} props
+ */
+export function PageHeader({ title, subtitle, right, icon: Icon, iconTone = 'blue' }) {
   useTitle(title);
   return (
-    <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
-      <div>
-        <h1 className="text-xl font-semibold tracking-tight">{title}</h1>
-        {subtitle && <p className="mt-1 text-sm text-muted">{subtitle}</p>}
+    <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
+      <div className="flex min-w-0 items-center gap-3.5">
+        {Icon && (
+          <span
+            className={`grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-gradient-to-br text-white ${ICON_BADGE[iconTone] || ICON_BADGE.blue}`}
+            aria-hidden="true"
+          >
+            <Icon className="h-5 w-5" />
+          </span>
+        )}
+        <div className="min-w-0">
+          <h1 className="text-xl font-semibold tracking-tight">{title}</h1>
+          {subtitle && <p className="mt-0.5 text-sm text-muted">{subtitle}</p>}
+        </div>
       </div>
       {right}
+    </div>
+  );
+}
+
+/**
+ * Selettore vista stile pill (es. Lista | Mappa | Bay dischi).
+ * @param {{ value: string, onChange: (v: string) => void, options: { id: string, label: string, icon?: Icon }[], label: string }} props
+ */
+export function ViewSwitch({ value, onChange, options, label }) {
+  return (
+    <div
+      role="group"
+      aria-label={label}
+      className="inline-flex items-center gap-1 rounded-xl border border-line bg-surface p-1"
+    >
+      {options.map(({ id, label: text, icon: Icon }) => {
+        const active = value === id;
+        return (
+          <button
+            key={id}
+            type="button"
+            aria-pressed={active}
+            onClick={() => onChange(id)}
+            className={`inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-medium transition ${
+              active
+                ? 'bg-gradient-to-b from-[#2563eb] to-[#1d4ed8] text-white shadow-[0_4px_14px_-4px_rgb(37_99_235/0.7)]'
+                : 'text-muted hover:bg-surface-2 hover:text-fg'
+            }`}
+          >
+            {Icon && <Icon className="h-3.5 w-3.5" />}
+            {text}
+          </button>
+        );
+      })}
     </div>
   );
 }

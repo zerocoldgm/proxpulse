@@ -1,3 +1,4 @@
+import { ShieldCheck } from 'lucide-react';
 import { Loading, useApi } from '../../useApi.jsx';
 import { PageHeader } from '../../components/ui.jsx';
 import { AccessCard } from './AccessCard.jsx';
@@ -7,7 +8,12 @@ export default function Security() {
   const { data: access, error, reload } = useApi('/access');
   return (
     <>
-      <PageHeader title="Sicurezza" subtitle="Da dove si può aprire questo pannello" />
+      <PageHeader
+        icon={ShieldCheck}
+        iconTone="emerald"
+        title="Sicurezza"
+        subtitle="Da dove si può aprire questo pannello"
+      />
       {!access ? (
         <Loading error={error} />
       ) : (

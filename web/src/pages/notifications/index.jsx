@@ -57,6 +57,8 @@ export default function Notifications() {
   return (
     <form onSubmit={submit}>
       <PageHeader
+        icon={Send}
+        iconTone="blue"
         title="Notifiche"
         subtitle="Un avviso quando un server va offline, un disco si guasta o un RAID si degrada"
         right={

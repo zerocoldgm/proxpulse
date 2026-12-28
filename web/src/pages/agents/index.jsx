@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { MapPin, Terminal } from 'lucide-react';
+import { CircuitBoard, MapPin, Terminal } from 'lucide-react';
 import AgentModal from '../../components/AgentModal.jsx';
 import { CodeLine } from '../../components/CodeLine.jsx';
 import { api } from '../../api.js';
@@ -59,7 +59,12 @@ export default function Agents() {
 
   return (
     <>
-      <PageHeader title="Agent" subtitle="Versione e stato dell'agent su ogni nodo delle sedi" />
+      <PageHeader
+        icon={CircuitBoard}
+        iconTone="violet"
+        title="Agent"
+        subtitle="Versione e stato dell'agent su ogni nodo delle sedi"
+      />
       {!fleet ? (
         <Loading error={error} />
       ) : (

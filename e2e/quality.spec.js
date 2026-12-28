@@ -176,3 +176,23 @@ test('un server che non esiste più mostra una pagina chiara, un indirizzo sbagl
   await expect(page).toHaveURL(/\/$/);
   expect(errors.length).toBeGreaterThan(0);
 });
+
+test('accessibilità delle viste Mappa, Bay dischi e tema chiaro', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Mappa', exact: true }).click();
+  expect(await a11yProblems(page), 'mappa panoramica dark').toEqual([]);
+
+  await page.goto('/disks');
+  await page.getByRole('button', { name: 'Mappa RAID' }).click();
+  expect(await a11yProblems(page), 'mappa RAID dark').toEqual([]);
+
+  await page.getByRole('button', { name: 'Bay dischi' }).click();
+  expect(await a11yProblems(page), 'bay dischi dark').toEqual([]);
+
+  await page.getByRole('button', { name: 'Attiva tema chiaro' }).click();
+  await expect(page.locator('html')).toHaveClass(/\blight\b/);
+  expect(await a11yProblems(page), 'bay dischi light').toEqual([]);
+
+  await page.goto('/');
+  expect(await a11yProblems(page), 'panoramica light').toEqual([]);
+});

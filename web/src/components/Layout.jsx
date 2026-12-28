@@ -1,5 +1,5 @@
-import { NavLink, Outlet, useLocation } from 'react-router-dom';
-import { useState } from 'react';
+import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
+import { useEffect, useState } from 'react';
 import {
   WifiOff,
   LayoutDashboard,
@@ -15,38 +15,71 @@ import {
   Send,
   ShieldCheck,
   CircuitBoard,
+  Sun,
+  Moon,
+  PanelLeftClose,
+  PanelLeftOpen,
 } from 'lucide-react';
 import Logo from './Logo.jsx';
 import { ErrorBoundary } from './ErrorBoundary.jsx';
 import { StatusDot, TypeBadge } from './ui.jsx';
 import { useDialog } from './useDialog.js';
 import { useData } from '../data.jsx';
+import { useTheme } from '../theme.jsx';
 import { ago, until, STATUS_LABEL } from '../format.js';
 import { groupBySite } from '../sites.js';
 
-/** @param {{ to: string, icon: import('react').ElementType, label: string, badge?: number, end?: boolean }} props */
-function NavItem({ to, icon: Icon, label, badge, end }) {
+const COLLAPSE_KEY = 'pp_sidebar_collapsed';
+
+/**
+ * @param {{ to: string, icon: import('react').ElementType, label: string, badge?: number, end?: boolean, collapsed?: boolean }} props
+ */
+function NavItem({ to, icon: Icon, label, badge, end, collapsed }) {
   return (
     <NavLink
       to={to}
       end={end}
+      title={collapsed ? label : undefined}
       className={({ isActive }) =>
-        `group flex items-center gap-3 rounded-lg px-3 py-2 text-sm transition ${
+        `group relative flex items-center gap-3 rounded-xl px-3 py-2 text-sm transition ${
+          collapsed ? 'justify-center px-2' : ''
+        } ${
           isActive
-            ? 'bg-surface-3 text-fg shadow-[inset_2px_0_0_0_var(--color-accent)]'
+            ? 'bg-gradient-to-r from-[#2563eb] to-[#1d4ed8] font-medium text-white shadow-[0_6px_18px_-6px_rgb(37_99_235/0.65)]'
             : 'text-muted hover:bg-surface-2 hover:text-fg'
         }`
       }
     >
-      <Icon className="h-4 w-4" />
-      <span className="flex-1">{label}</span>
+      <Icon className="h-4 w-4 shrink-0" />
+      {!collapsed && <span className="flex-1 truncate">{label}</span>}
+      {collapsed && <span className="sr-only">{label}</span>}
       {badge ? (
-        <span className="rounded-full bg-crit/25 px-1.5 text-[11px] font-semibold text-fg">
-          {badge}
-          <span className="sr-only"> problemi aperti</span>
-        </span>
+        collapsed ? (
+          <>
+            <span
+              className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-[#dc2626]"
+              aria-hidden="true"
+            />
+            <span className="sr-only"> {badge} problemi aperti</span>
+          </>
+        ) : (
+          <span className="rounded-full bg-[#dc2626] px-1.5 py-0.5 text-[10px] font-semibold leading-none text-white">
+            {badge}
+            <span className="sr-only"> problemi aperti</span>
+          </span>
+        )
       ) : null}
     </NavLink>
+  );
+}
+
+/** Intestazione di gruppo nella barra laterale (nascosta quando compressa). */
+function SectionLabel({ label, collapsed }) {
+  if (collapsed) return <div className="my-2 border-t border-line/70" aria-hidden="true" />;
+  return (
+    <div className="mt-4 mb-1.5 px-3 text-[10px] font-semibold uppercase tracking-[0.12em] text-faint">
+      {label}
+    </div>
   );
 }
 
@@ -55,7 +88,7 @@ function MobileMenu({ onClose, children }) {
   const ref = useDialog(onClose);
   return (
     <div className="fixed inset-0 z-40 lg:hidden">
-      <div className="absolute inset-0 bg-black/60" onClick={onClose} />
+      <div className="absolute inset-0 bg-black/60 backdrop-blur-[2px]" onClick={onClose} />
       <aside
         ref={ref}
         tabIndex={-1}
@@ -90,72 +123,157 @@ function StaleBanner({ error, since }) {
 
 export default function Layout({ onLogout, demo }) {
   const { overview, error, loading, refresh } = useData();
+  const { theme, toggle: toggleTheme } = useTheme();
   const loc = useLocation();
   // il menu mobile resta aperto solo sulla pagina in cui è stato aperto
   const [openOn, setOpenOn] = useState(/** @type {string | null} */ (null));
   const open = openOn === loc.pathname;
   const setOpen = (/** @type {boolean} */ v) => setOpenOn(v ? loc.pathname : null);
+  const [collapsed, setCollapsed] = useState(() => {
+    try {
+      return localStorage.getItem(COLLAPSE_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem(COLLAPSE_KEY, collapsed ? '1' : '0');
+    } catch {
+      /* ignore */
+    }
+  }, [collapsed]);
 
   const alerts = overview?.issues?.filter((i) => i.severity !== 'info').length || 0;
   const servers = overview?.servers || [];
+  const onlineCount = overview?.summary?.servers?.online ?? 0;
+  const totalCount = overview?.summary?.servers?.total ?? servers.length;
 
-  const sidebar = (
+  const renderSidebar = (/** @type {boolean} */ isCollapsed) => (
     <div className="flex h-full flex-col">
-      <div className="flex items-center gap-2.5 px-5 py-5">
-        <Logo />
-        <div>
-          <div className="text-[15px] font-semibold leading-tight tracking-tight">ProxPulse</div>
-          <div className="text-[11px] text-muted">Proxmox VE · Backup Server</div>
-        </div>
-      </div>
-      <nav className="space-y-1 px-3">
-        <NavItem to="/" end icon={LayoutDashboard} label="Panoramica" />
-        <NavItem to="/disks" icon={HardDrive} label="Dischi e RAID" />
-        <NavItem to="/alerts" icon={BellRing} label="Avvisi" badge={alerts} />
-        <NavItem to="/settings" icon={Server} label="Sedi e server" />
-        <NavItem to="/agents" icon={CircuitBoard} label="Agent" />
-        <NavItem to="/notifications" icon={Send} label="Notifiche" />
-        <NavItem to="/backup" icon={DatabaseBackup} label="Backup" />
-        <NavItem to="/security" icon={ShieldCheck} label="Sicurezza" />
-      </nav>
-      <div className="mt-6 px-5 text-[11px] font-medium uppercase tracking-wider text-faint">Sedi</div>
-      <nav aria-label="Sedi" className="mt-2 flex-1 space-y-3 overflow-y-auto px-3 pb-3">
-        {groupBySite(servers).map((g) => (
-          <div key={g.name} role="group" aria-label={g.name}>
-            <div className="flex items-center gap-2 px-3 py-1 text-xs font-medium text-fg/80">
-              <StatusDot status={g.status} size="h-2 w-2" pulse={false} label={STATUS_LABEL[g.status]} />
-              <span className="truncate">{g.name}</span>
-            </div>
-            <div className="ml-[17px] space-y-0.5 border-l border-line pl-2">
-              {g.servers.map((s) => (
-                <NavLink
-                  key={s.id}
-                  to={`/servers/${s.id}`}
-                  className={({ isActive }) =>
-                    `flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-sm transition ${isActive ? 'bg-surface-3 text-fg' : 'text-muted hover:bg-surface-2 hover:text-fg'}`
-                  }
-                >
-                  <StatusDot status={s.status} size="h-2 w-2" label={STATUS_LABEL[s.status]} />
-                  <span className="flex-1 truncate">{s.name}</span>
-                  <TypeBadge type={s.type} />
-                </NavLink>
-              ))}
+      <div
+        className={`flex items-center gap-2.5 border-b border-line/70 ${isCollapsed ? 'justify-center px-2 py-4' : 'px-4 py-4'}`}
+      >
+        <Logo className="h-8 w-8 shrink-0" />
+        {!isCollapsed && (
+          <div className="min-w-0">
+            <div className="text-[15px] font-semibold leading-tight tracking-tight">ProxPulse</div>
+            <div className="truncate text-[11px] text-muted">
+              {totalCount ? `${onlineCount}/${totalCount} server online` : 'Proxmox VE · Backup Server'}
             </div>
           </div>
-        ))}
-        {!servers.length && <p className="px-3 py-1 text-xs text-faint">Nessuna sede configurata</p>}
-      </nav>
-      <div className="border-t border-line p-3">
-        {demo && (
-          <div className="mb-2 flex items-center gap-2 rounded-lg border border-info/25 bg-info/10 px-3 py-2 text-xs text-info">
-            <FlaskConical className="h-3.5 w-3.5" /> Modalità demo: dati simulati
+        )}
+      </div>
+
+      <div className="flex-1 overflow-y-auto px-2.5 py-2">
+        <nav aria-label="Principale" className="space-y-0.5">
+          {!isCollapsed && (
+            <div className="mb-1.5 mt-1 px-3 text-[10px] font-semibold uppercase tracking-[0.12em] text-faint">
+              Generale
+            </div>
+          )}
+          <NavItem to="/" end icon={LayoutDashboard} label="Panoramica" collapsed={isCollapsed} />
+          <NavItem to="/alerts" icon={BellRing} label="Avvisi" badge={alerts} collapsed={isCollapsed} />
+
+          <SectionLabel label="Infrastruttura" collapsed={isCollapsed} />
+          <NavItem to="/disks" icon={HardDrive} label="Dischi e RAID" collapsed={isCollapsed} />
+          <NavItem to="/settings" icon={Server} label="Sedi e server" collapsed={isCollapsed} />
+          <NavItem to="/agents" icon={CircuitBoard} label="Agent" collapsed={isCollapsed} />
+
+          <SectionLabel label="Sistema" collapsed={isCollapsed} />
+          <NavItem to="/notifications" icon={Send} label="Notifiche" collapsed={isCollapsed} />
+          <NavItem to="/backup" icon={DatabaseBackup} label="Backup" collapsed={isCollapsed} />
+          <NavItem to="/security" icon={ShieldCheck} label="Sicurezza" collapsed={isCollapsed} />
+        </nav>
+
+        {!isCollapsed && (
+          <>
+            <SectionLabel label="Sedi" collapsed={false} />
+            <nav aria-label="Sedi" className="space-y-3 pb-3">
+              {groupBySite(servers).map((g) => (
+                <div key={g.name} role="group" aria-label={g.name}>
+                  <div className="flex items-center gap-2 px-3 py-1 text-xs font-medium text-fg/85">
+                    <StatusDot
+                      status={g.status}
+                      size="h-2 w-2"
+                      pulse={false}
+                      label={STATUS_LABEL[g.status]}
+                    />
+                    <span className="truncate">{g.name}</span>
+                  </div>
+                  <div className="ml-[17px] space-y-0.5 border-l border-line pl-2">
+                    {g.servers.map((s) => (
+                      <NavLink
+                        key={s.id}
+                        to={`/servers/${s.id}`}
+                        className={({ isActive }) =>
+                          `flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs transition ${
+                            isActive
+                              ? 'bg-accent/15 font-medium text-accent-text'
+                              : 'text-muted hover:bg-surface-2 hover:text-fg'
+                          }`
+                        }
+                      >
+                        <StatusDot status={s.status} size="h-1.5 w-1.5" label={STATUS_LABEL[s.status]} />
+                        <span className="flex-1 truncate">{s.name}</span>
+                        <TypeBadge type={s.type} />
+                      </NavLink>
+                    ))}
+                  </div>
+                </div>
+              ))}
+              {!servers.length && <p className="px-3 py-1 text-xs text-faint">Nessuna sede configurata</p>}
+            </nav>
+          </>
+        )}
+      </div>
+
+      <div className="space-y-1 border-t border-line p-2.5">
+        {demo && !isCollapsed && (
+          <div className="mb-1.5 flex items-center gap-2 rounded-xl border border-info/25 bg-info/10 px-3 py-2 text-xs text-info">
+            <FlaskConical className="h-3.5 w-3.5 shrink-0" /> Modalità demo: dati simulati
           </div>
         )}
         <button
-          onClick={onLogout}
-          className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm text-muted transition hover:bg-surface-2 hover:text-fg"
+          type="button"
+          onClick={toggleTheme}
+          title={theme === 'dark' ? 'Passa al tema chiaro' : 'Passa al tema scuro'}
+          className={`flex w-full items-center gap-3 rounded-xl px-3 py-2 text-sm text-muted transition hover:bg-surface-2 hover:text-fg ${
+            isCollapsed ? 'justify-center px-2' : ''
+          }`}
         >
-          <LogOut className="h-4 w-4" /> Esci
+          {theme === 'dark' ? <Sun className="h-4 w-4 shrink-0" /> : <Moon className="h-4 w-4 shrink-0" />}
+          {!isCollapsed && <span>{theme === 'dark' ? 'Tema chiaro' : 'Tema scuro'}</span>}
+          {isCollapsed && <span className="sr-only">{theme === 'dark' ? 'Tema chiaro' : 'Tema scuro'}</span>}
+        </button>
+        <button
+          type="button"
+          onClick={onLogout}
+          title={isCollapsed ? 'Esci' : undefined}
+          className={`flex w-full items-center gap-3 rounded-xl px-3 py-2 text-sm text-crit/90 transition hover:bg-crit/10 hover:text-crit ${
+            isCollapsed ? 'justify-center px-2' : ''
+          }`}
+        >
+          <LogOut className="h-4 w-4 shrink-0" />
+          {!isCollapsed && <span>Esci</span>}
+          {isCollapsed && <span className="sr-only">Esci</span>}
+        </button>
+        <button
+          type="button"
+          onClick={() => setCollapsed((c) => !c)}
+          aria-label={isCollapsed ? 'Espandi barra laterale' : 'Comprimi barra laterale'}
+          className={`hidden w-full items-center gap-3 rounded-xl px-3 py-2 text-xs text-faint transition hover:bg-surface-2 hover:text-fg lg:flex ${
+            isCollapsed ? 'justify-center px-2' : ''
+          }`}
+        >
+          {isCollapsed ? (
+            <PanelLeftOpen className="h-4 w-4 shrink-0" />
+          ) : (
+            <>
+              <PanelLeftClose className="h-4 w-4 shrink-0" />
+              <span>Comprimi</span>
+            </>
+          )}
         </button>
       </div>
     </div>
@@ -163,12 +281,16 @@ export default function Layout({ onLogout, demo }) {
 
   return (
     <div className="flex h-full">
-      <aside className="hidden w-64 shrink-0 border-r border-line bg-surface/60 backdrop-blur lg:block">
-        {sidebar}
+      <aside
+        className={`hidden shrink-0 border-r border-line bg-surface/85 backdrop-blur transition-[width] duration-200 lg:block ${
+          collapsed ? 'w-[68px]' : 'w-64'
+        }`}
+      >
+        {renderSidebar(collapsed)}
       </aside>
-      {open && <MobileMenu onClose={() => setOpen(false)}>{sidebar}</MobileMenu>}
+      {open && <MobileMenu onClose={() => setOpen(false)}>{renderSidebar(false)}</MobileMenu>}
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-line bg-bg/75 px-4 backdrop-blur lg:px-8">
+        <header className="sticky top-0 z-30 flex h-14 items-center gap-2.5 border-b border-line bg-surface/80 px-4 backdrop-blur lg:px-8">
           <button
             className="btn-ghost px-2 lg:hidden"
             onClick={() => setOpen(!open)}
@@ -178,7 +300,32 @@ export default function Layout({ onLogout, demo }) {
             {open ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
           </button>
           <div className="flex-1" />
-          {overview && <span className="text-xs text-muted">Aggiornato {ago(overview.generatedAt)}</span>}
+          {overview && (
+            <span className="hidden text-xs text-muted sm:inline">
+              Aggiornato {ago(overview.generatedAt)}
+            </span>
+          )}
+          <button
+            type="button"
+            className="btn-ghost px-2.5 py-1.5"
+            onClick={toggleTheme}
+            aria-label={theme === 'dark' ? 'Attiva tema chiaro' : 'Attiva tema scuro'}
+            title={theme === 'dark' ? 'Tema chiaro' : 'Tema scuro'}
+          >
+            {theme === 'dark' ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
+          </button>
+          <Link
+            to="/alerts"
+            aria-label={alerts ? `Vai agli avvisi (${alerts} attivi)` : 'Vai agli avvisi'}
+            className="btn-ghost relative px-2.5 py-1.5"
+          >
+            <BellRing className="h-3.5 w-3.5" />
+            {alerts > 0 && (
+              <span className="absolute -right-1 -top-1 rounded-full bg-[#dc2626] px-1.5 py-0.5 text-[10px] font-semibold leading-none text-white">
+                {alerts > 99 ? '99+' : alerts}
+              </span>
+            )}
+          </Link>
           <button className="btn-ghost py-1.5" onClick={refresh} disabled={loading} aria-label="Aggiorna">
             <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
             <span className="hidden sm:inline">Aggiorna</span>
@@ -186,7 +333,7 @@ export default function Layout({ onLogout, demo }) {
         </header>
         {error && <StaleBanner error={error} since={overview?.generatedAt} />}
         <main className="flex-1 overflow-y-auto px-4 py-6 lg:px-8">
-          <div className="mx-auto max-w-7xl">
+          <div className="mx-auto max-w-[1400px]">
             <ErrorBoundary resetKey={loc.pathname}>
               <Outlet />
             </ErrorBoundary>

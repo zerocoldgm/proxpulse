@@ -1,5 +1,6 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
+import { ThemeProvider } from './theme.jsx';
 import App from './App.jsx';
 import './index.css';
 
@@ -8,6 +9,8 @@ if (!root) throw new Error('Manca #root in index.html');
 
 createRoot(root).render(
   <StrictMode>
-    <App />
+    <ThemeProvider>
+      <App />
+    </ThemeProvider>
   </StrictMode>,
 );

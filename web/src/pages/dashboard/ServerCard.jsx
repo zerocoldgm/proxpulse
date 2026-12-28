@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom';
 import { Server, Database, ArrowUpRight, CircleAlert } from 'lucide-react';
-import { StatusBadge, Bar, TypeBadge, MaintenanceBadge, tone } from '../../components/ui.jsx';
+import { StatusBadge, Bar, RingGauge, TypeBadge, MaintenanceBadge, tone } from '../../components/ui.jsx';
 import { diskStatus, hwDriveStatus, poolStatus } from '../../../../shared/health.js';
 import { bytes, pct, ago } from '../../format.js';
 
@@ -104,8 +104,28 @@ export function ServerCard({ s, thresholds }) {
             />
           </div>
           <div className="space-y-2.5">
-            {avgCpu !== null && <Meter label="CPU" value={avgCpu} />}
-            {memPct !== null && <Meter label="RAM" value={memPct} />}
+            {(avgCpu !== null || memPct !== null) && (
+              <div className="grid grid-cols-2 gap-2">
+                {avgCpu !== null && (
+                  <div className="flex items-center justify-between rounded-xl border border-line bg-surface-2/50 px-3 py-2">
+                    <div>
+                      <div className="text-[10px] uppercase tracking-wider text-faint">CPU</div>
+                      <div className="text-xs font-semibold tabular-nums">{avgCpu.toFixed(0)}%</div>
+                    </div>
+                    <RingGauge value={avgCpu} size={32} stroke={3} warn={80} crit={95} showLabel={false} />
+                  </div>
+                )}
+                {memPct !== null && (
+                  <div className="flex items-center justify-between rounded-xl border border-line bg-surface-2/50 px-3 py-2">
+                    <div>
+                      <div className="text-[10px] uppercase tracking-wider text-faint">RAM</div>
+                      <div className="text-xs font-semibold tabular-nums">{memPct.toFixed(0)}%</div>
+                    </div>
+                    <RingGauge value={memPct} size={32} stroke={3} warn={85} crit={95} showLabel={false} />
+                  </div>
+                )}
+              </div>
+            )}
             {topStorages.map((x) => (
               <Meter
                 key={x.node + x.name}

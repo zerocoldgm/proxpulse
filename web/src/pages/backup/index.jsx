@@ -1,4 +1,4 @@
-import { Info, ShieldCheck } from 'lucide-react';
+import { DatabaseBackup, Info, ShieldCheck } from 'lucide-react';
 import { useData } from '../../data.jsx';
 import { Loading, useApi } from '../../useApi.jsx';
 import { Card, CardHeader, PageHeader } from '../../components/ui.jsx';
@@ -23,6 +23,8 @@ export default function Backup() {
   return (
     <>
       <PageHeader
+        icon={DatabaseBackup}
+        iconTone="cyan"
         title="Backup e migrazione"
         subtitle="Per cambiare server senza ricollegare i nodi delle sedi"
       />

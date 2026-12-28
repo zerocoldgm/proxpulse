@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Server,
@@ -9,6 +10,9 @@ import {
   Plus,
   ShieldAlert,
   MapPin,
+  LayoutDashboard,
+  List,
+  Network,
 } from 'lucide-react';
 import { useData } from '../../data.jsx';
 import {
@@ -19,8 +23,10 @@ import {
   StatusDot,
   Empty,
   PageHeader,
+  ViewSwitch,
   tone,
 } from '../../components/ui.jsx';
+import { InfraTopology } from '../../components/InfraTopology.jsx';
 import { Loading } from '../../useApi.jsx';
 import { ProblemServers, hasProblems } from '../../components/ProblemServers.jsx';
 import { STATUS_LABEL } from '../../format.js';
@@ -32,6 +38,7 @@ import { useSitesFilter } from './SitesFilter.jsx';
 export default function Dashboard() {
   const { overview, error } = useData();
   const [filter, setFilter] = useSitesFilter();
+  const [view, setView] = useState('list');
   if (!overview) return <Loading error={error} />;
   const { summary, servers, issues, thresholds } = overview;
   const active = issues.filter((i) => i.severity !== 'info');
@@ -52,10 +59,16 @@ export default function Dashboard() {
   if (!servers.length)
     return (
       <>
-        <PageHeader title="Panoramica" subtitle="Stato complessivo dell'infrastruttura" />
+        <PageHeader
+          icon={LayoutDashboard}
+          iconTone="blue"
+          title="Panoramica"
+          subtitle="Stato complessivo dell'infrastruttura"
+        />
         <Panel>
           <Empty icon={Server} title="Nessun server collegato">
-            Aggiungi il primo server di una sede: basta un comando sui nodi Proxmox VE o Backup Server.
+            Aggiungi il primo server o collega un'intera sede con un solo comando sui nodi Proxmox VE o Backup
+            Server.
             <div className="mt-5">
               <Link to="/settings" className="btn-primary">
                 <Plus className="h-4 w-4" /> Aggiungi server
@@ -69,13 +82,26 @@ export default function Dashboard() {
   return (
     <>
       <PageHeader
+        icon={LayoutDashboard}
+        iconTone="blue"
         title="Panoramica"
         subtitle="Stato complessivo dell'infrastruttura Proxmox"
         right={
-          <div className="flex items-center gap-2 rounded-full border border-line bg-surface px-3 py-1.5 text-sm">
-            <StatusDot status={overall} />
-            <span className="text-muted">Infrastruttura:</span>
-            <span className={`font-medium ${tone(overall).text}`}>{STATUS_LABEL[overall]}</span>
+          <div className="flex flex-wrap items-center gap-3">
+            <ViewSwitch
+              label="Modalità panoramica"
+              value={view}
+              onChange={setView}
+              options={[
+                { id: 'list', label: 'Lista', icon: List },
+                { id: 'map', label: 'Mappa', icon: Network },
+              ]}
+            />
+            <div className="flex items-center gap-2 rounded-full border border-line bg-surface px-3 py-1.5 text-sm">
+              <StatusDot status={overall} />
+              <span className="text-muted">Infrastruttura:</span>
+              <span className={`font-medium ${tone(overall).text}`}>{STATUS_LABEL[overall]}</span>
+            </div>
           </div>
         }
       />
@@ -170,55 +196,64 @@ export default function Dashboard() {
         />
       </div>
 
-      <ProblemServers servers={servers} />
-      <FillingUp servers={servers} />
-
-      <section aria-labelledby="dashboard-sites">
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <h2 id="dashboard-sites" className="text-sm font-semibold">
-              Sedi
-            </h2>
-            <Segmented
-              label="Server da mostrare"
-              value={filter}
-              onChange={setFilter}
-              options={[
-                ['all', `Tutti (${servers.length})`],
-                ['problems', `Con problemi (${withProblems.length})`],
-              ]}
-            />
-          </div>
-          <Link to="/settings" className="text-xs text-muted hover:text-accent">
-            Gestisci →
-          </Link>
+      {view === 'map' ? (
+        <div className="space-y-6">
+          <InfraTopology overview={overview} />
+          <ProblemServers servers={servers} />
         </div>
-        {groups.length ? (
-          <div className="space-y-6">
-            {groups.map((g) => (
-              <div key={g.name}>
-                <div className="mb-2.5 flex items-center gap-2 text-sm">
-                  <MapPin className="h-4 w-4 text-muted" />
-                  <h3 className="font-semibold">{g.name}</h3>
-                  <StatusBadge status={g.status} />
-                  <span className="text-xs text-muted">{g.servers.length} server</span>
-                </div>
-                <div className="grid gap-4 md:grid-cols-2 2xl:grid-cols-3">
-                  {g.shown.map((s) => (
-                    <ServerCard key={s.id} s={s} thresholds={thresholds} />
-                  ))}
-                </div>
+      ) : (
+        <>
+          <ProblemServers servers={servers} />
+          <FillingUp servers={servers} />
+
+          <section aria-labelledby="dashboard-sites">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <h2 id="dashboard-sites" className="text-sm font-semibold">
+                  Sedi
+                </h2>
+                <Segmented
+                  label="Server da mostrare"
+                  value={filter}
+                  onChange={setFilter}
+                  options={[
+                    ['all', `Tutti (${servers.length})`],
+                    ['problems', `Con problemi (${withProblems.length})`],
+                  ]}
+                />
               </div>
-            ))}
-          </div>
-        ) : (
-          <Panel>
-            <Empty icon={Server} title="Nessun server con problemi">
-              Tutte le sedi collegate funzionano correttamente.
-            </Empty>
-          </Panel>
-        )}
-      </section>
+              <Link to="/settings" className="text-xs text-muted hover:text-accent-text">
+                Gestisci →
+              </Link>
+            </div>
+            {groups.length ? (
+              <div className="space-y-6">
+                {groups.map((g) => (
+                  <div key={g.name}>
+                    <div className="mb-2.5 flex items-center gap-2 text-sm">
+                      <MapPin className="h-4 w-4 text-muted" />
+                      <h3 className="font-semibold">{g.name}</h3>
+                      <StatusBadge status={g.status} />
+                      <span className="text-xs text-muted">{g.servers.length} server</span>
+                    </div>
+                    <div className="grid gap-4 md:grid-cols-2 2xl:grid-cols-3">
+                      {g.shown.map((s) => (
+                        <ServerCard key={s.id} s={s} thresholds={thresholds} />
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <Panel>
+                <Empty icon={Server} title="Nessun server con problemi">
+                  Tutte le sedi collegate funzionano correttamente.
+                </Empty>
+              </Panel>
+            )}
+          </section>
+        </>
+      )}
     </>
   );
 }

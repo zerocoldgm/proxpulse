@@ -23,7 +23,12 @@ export default function Alerts() {
   if (!data) return <Loading error={loadError} />;
   return (
     <>
-      <PageHeader title="Avvisi" subtitle="Problemi attivi e storico degli ultimi 500 eventi" />
+      <PageHeader
+        icon={BellRing}
+        iconTone="rose"
+        title="Avvisi"
+        subtitle="Problemi attivi e storico degli ultimi 500 eventi"
+      />
       <Card className="mb-6">
         <CardHeader
           icon={BellRing}

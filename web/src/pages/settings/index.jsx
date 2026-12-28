@@ -75,6 +75,8 @@ export default function Settings() {
   return (
     <>
       <PageHeader
+        icon={Server}
+        iconTone="blue"
         title="Sedi e server"
         subtitle="Ogni sede raggruppa i suoi server Proxmox VE e Backup Server: puoi collegarli tutti con un solo comando"
         right={

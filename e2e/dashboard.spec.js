@@ -44,3 +44,25 @@ test('pagina Dischi e RAID indica la sede di ogni disco', async ({ page }) => {
   await page.getByRole('link', { name: 'Dischi e RAID' }).click();
   await expect(page.getByRole('main').getByText('Milano · Cluster produzione').first()).toBeVisible();
 });
+
+test('mappe topologiche interattive, bay dischi e cambio tema chiaro/scuro', async ({ page }) => {
+  // Mappa infrastruttura in Panoramica
+  await page.getByRole('button', { name: 'Mappa', exact: true }).click();
+  await expect(page.getByRole('region', { name: "Topologia dell'infrastruttura" })).toBeVisible();
+  await page.getByRole('button', { name: /Cluster produzione/ }).click();
+  await expect(page.getByRole('link', { name: 'Apri server' })).toBeVisible();
+
+  // Mappa RAID e Bay dischi nella pagina Dischi e RAID
+  await page.getByRole('link', { name: 'Dischi e RAID' }).click();
+  await page.getByRole('button', { name: 'Mappa RAID' }).click();
+  await expect(page.getByRole('region', { name: 'Topologia Storage, RAID e Dischi' })).toBeVisible();
+  await page.getByRole('button', { name: 'Bay dischi' }).click();
+  await expect(page.getByRole('complementary', { name: 'Disco selezionato' })).toBeVisible();
+  await expect(page.getByText('Drive Bay Frontale').first()).toBeVisible();
+
+  // Cambio tema Chiaro / Scuro con salvataggio in html.light / html.dark
+  await page.getByRole('button', { name: 'Attiva tema chiaro' }).click();
+  await expect(page.locator('html')).toHaveClass(/light/);
+  await page.getByRole('button', { name: 'Attiva tema scuro' }).click();
+  await expect(page.locator('html')).toHaveClass(/dark/);
+});
