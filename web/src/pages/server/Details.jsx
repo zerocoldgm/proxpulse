@@ -69,7 +69,7 @@ function nodeDiskLeds(s, nodeName, thresholds) {
   return leds.sort((a, b) => (rank[a.status] ?? 2) - (rank[b.status] ?? 2));
 }
 
-export function Details({ s, thresholds, hwCard, backupsCard, trendsCard }) {
+export function Details({ s, thresholds, hwCard, backupsCard, trendsCard, onRefresh, refreshing }) {
   // Vista visuale integrata per dischi & RAID direttamente dentro la pagina del server
   const [storageView, setStorageView] = useState('bays');
   const [showAllIssues, setShowAllIssues] = useState(false);
@@ -354,7 +354,16 @@ export function Details({ s, thresholds, hwCard, backupsCard, trendsCard }) {
         </div>
       </section>
 
-      {hasCertAlert && <TlsCertCard certs={certs} serverType={s.type} thresholds={thresholds} />}
+      {hasCertAlert && (
+        <TlsCertCard
+          certs={certs}
+          serverType={s.type}
+          serverMode={s.mode}
+          thresholds={thresholds}
+          onRefresh={onRefresh}
+          refreshing={refreshing}
+        />
+      )}
 
       {/* Sezione visuale integrata Storage, RAID e Dischi (Bay dischi | Mappa RAID | Dettagli tecnici) */}
       <section aria-labelledby="server-storage-raid-heading" className="space-y-4">
@@ -514,7 +523,14 @@ export function Details({ s, thresholds, hwCard, backupsCard, trendsCard }) {
 
       {backupsCard}
       {!hasCertAlert && certs.length > 0 && (
-        <TlsCertCard certs={certs} serverType={s.type} thresholds={thresholds} />
+        <TlsCertCard
+          certs={certs}
+          serverType={s.type}
+          serverMode={s.mode}
+          thresholds={thresholds}
+          onRefresh={onRefresh}
+          refreshing={refreshing}
+        />
       )}
       {trendsCard}
 

@@ -185,6 +185,8 @@ export default function ServerDetail() {
         <Details
           s={s}
           thresholds={thresholds}
+          onRefresh={forceRefresh}
+          refreshing={busy}
           hwCard={<HwCard s={s} thresholds={thresholds} onAgent={() => setAgentOpen(true)} />}
           backupsCard={<BackupsCard s={s} server={server} thresholds={thresholds} onChange={load} />}
           trendsCard={<TrendsCard serverId={server.id} />}

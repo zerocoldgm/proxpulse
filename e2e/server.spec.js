@@ -44,5 +44,6 @@ test('certificati TLS dei nodi: scadenza in evidenza e guida al rinnovo pronta',
   const tls = card(page, 'Certificati TLS dei nodi');
   await expect(tls).toBeVisible();
   await expect(tls).toContainText('pveproxy-ssl.pem');
-  await expect(tls).toContainText('pvenode acme cert renew --force');
+  await expect(tls).toContainText('pvenode acme cert renew --force && proxpulse-agent test');
+  await expect(tls.getByRole('button', { name: /Ho rinnovato/ })).toBeVisible();
 });
