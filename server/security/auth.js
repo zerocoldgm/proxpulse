@@ -20,8 +20,16 @@ function parseCookies(header = '') {
   return out;
 }
 
+function appendSetCookie(res, value) {
+  const prev = res.getHeader('Set-Cookie');
+  if (!prev) res.setHeader('Set-Cookie', value);
+  else if (Array.isArray(prev)) res.setHeader('Set-Cookie', [...prev, value]);
+  else res.setHeader('Set-Cookie', [String(prev), value]);
+}
+
 /**
- * Autenticazione a password singola (amministratore) con sessioni lato server.
+ * Autenticazione amministratore con sessioni lato server + 2FA TOTP opzionale (RFC 6238) +
+ * cookie dispositivo fidato (30 giorni).
  * - password verificata contro un hash scrypt (mai confrontata in chiaro)
  * - 5 tentativi falliti per IP (per rete /64 con IPv6) in 15 minuti => blocco di 15 minuti;
  *   il tentativo è contato prima della verifica, così tante richieste insieme non lo aggirano
@@ -38,8 +46,10 @@ export async function createAuth(opts) {
     secureCookies,
     production,
     disabled,
+    twoFactor = null,
   } = opts;
   const cookieName = secureCookies ? '__Host-pp_session' : 'pp_session';
+  const trustCookieName = secureCookies ? '__Host-pp_device' : 'pp_device';
   const sessions = createSessionStore({
     absoluteMs: sessionHours * 60 * MINUTE,
     idleMs: sessionIdleMinutes * MINUTE,
@@ -69,9 +79,9 @@ export async function createAuth(opts) {
     }
   }
 
-  const cookie = (value, maxAgeSec) =>
+  const cookie = (name, value, maxAgeSec) =>
     [
-      `${cookieName}=${value}`,
+      `${name}=${value}`,
       'HttpOnly',
       'SameSite=Strict',
       'Path=/',
@@ -81,7 +91,10 @@ export async function createAuth(opts) {
       .filter(Boolean)
       .join('; ');
 
-  const sessionOf = (req) => sessions.touch(parseCookies(req.headers.cookie).get(cookieName));
+  const sessionIdOf = (req) => parseCookies(req.headers.cookie).get(cookieName);
+  const sessionOf = (req) => sessions.touch(sessionIdOf(req));
+  const isTrustedDevice = (req) =>
+    Boolean(twoFactor?.verifyTrustToken(parseCookies(req.headers.cookie).get(trustCookieName)));
 
   /**
    * Verifica la password con lo stesso limite di tentativi del login.
@@ -109,10 +122,47 @@ export async function createAuth(opts) {
     return null;
   }
 
-  function startSession(req, res) {
-    const id = sessions.create({ ip: req.ip });
+  /** Verifica il secondo fattore TOTP / codice di recupero quando attivo (e il dispositivo non è già fidato). */
+  async function checkSecondFactor(req, totp, event) {
+    if (!twoFactor?.isEnabled() || isTrustedDevice(req)) return null;
+    const raw = typeof totp === 'string' ? totp.trim() : '';
+    if (!raw) {
+      return {
+        status: 401,
+        requires2fa: true,
+        error: 'Inserisci il codice a 6 cifre della tua app Authenticator (o un codice di recupero).',
+      };
+    }
+    const key = clientKey(req.ip);
+    const blocked = perIp.blockedFor(key);
+    if (blocked) {
+      log.security(`${event}_2fa_blocked`, req.ip);
+      return {
+        status: 429,
+        requires2fa: true,
+        error: `Troppi tentativi falliti. Riprova tra ${Math.ceil(blocked / MINUTE)} minuti.`,
+      };
+    }
+    perIp.fail(key);
+    const check = twoFactor.verify(raw);
+    if (!check.ok) {
+      log.security(`${event}_2fa_failed`, req.ip);
+      await sleep(800 + Math.random() * 400);
+      return { status: 401, requires2fa: true, error: 'Codice 2FA non valido' };
+    }
+    perIp.reset(key);
+    if (check.usedRecovery) log.security(`${event}_recovery_code_used`, req.ip);
+    return null;
+  }
+
+  function startSession(req, res, { trustDevice = false } = {}) {
+    const id = sessions.create({ ip: clientKey(req.ip), userAgent: req.headers['user-agent'] });
     log.security('login_ok', req.ip);
-    res.setHeader('Set-Cookie', cookie(id, sessionHours * 3600));
+    appendSetCookie(res, cookie(cookieName, id, sessionHours * 3600));
+    if (trustDevice && twoFactor?.isEnabled()) {
+      const token = twoFactor.issueTrustToken();
+      if (token) appendSetCookie(res, cookie(trustCookieName, token, twoFactor.trustTtlSec));
+    }
   }
 
   return {
@@ -128,24 +178,34 @@ export async function createAuth(opts) {
         ? { status: 401, error: 'Password errata' }
         : await checkPassword(req, req.body?.password, 'login');
       if (failure) return res.status(failure.status).json({ error: failure.error });
-      startSession(req, res);
+
+      const twoFaFailure = await checkSecondFactor(req, req.body?.totp, 'login');
+      if (twoFaFailure) {
+        return res
+          .status(twoFaFailure.status)
+          .json({ error: twoFaFailure.error, requires2fa: Boolean(twoFaFailure.requires2fa) });
+      }
+      startSession(req, res, { trustDevice: Boolean(req.body?.trustDevice) });
       res.json({ ok: true });
     },
 
     /**
-     * Accesso fuori dalla pagina di login (link di emergenza): stessa verifica e stesso limite di
-     * tentativi. Apre la sessione e restituisce null, oppure { status, error } se la password non va.
+     * Accesso fuori dalla pagina di login (sblocco mobile / emergenza): stessa verifica password +
+     * 2FA (se attivo) e stesso limite di tentativi. Apre la sessione e restituisce null oppure { status, error }.
      */
-    async loginWith(req, res, candidate, event) {
+    async loginWith(req, res, candidate, event, { totp = '', trustDevice = false } = {}) {
       const failure = disabled
         ? { status: 401, error: 'Password errata' }
         : await checkPassword(req, candidate, event);
-      if (!failure) startSession(req, res);
-      return failure;
+      if (failure) return failure;
+      const twoFaFailure = await checkSecondFactor(req, totp, event);
+      if (twoFaFailure) return twoFaFailure;
+      startSession(req, res, { trustDevice });
+      return null;
     },
 
     /**
-     * Middleware per le operazioni delicate (backup, ripristino, spostamento agent):
+     * Middleware per le operazioni delicate (backup, ripristino, modifica IP, 2FA, spostamento agent):
      * oltre alla sessione chiede di nuovo la password nel campo "password" del corpo.
      */
     async requirePassword(req, res, next) {
@@ -157,9 +217,40 @@ export async function createAuth(opts) {
     },
 
     logout(req, res) {
-      sessions.destroy(parseCookies(req.headers.cookie).get(cookieName));
-      res.setHeader('Set-Cookie', cookie('', 0));
+      sessions.destroy(sessionIdOf(req));
+      appendSetCookie(res, cookie(cookieName, '', 0));
       res.json({ ok: true });
+    },
+
+    /** Dispositivi/sessioni attive da mostrare nella pagina Sicurezza. */
+    listSessions(req) {
+      const list = sessions.list(sessionIdOf(req));
+      // in modalità demo senza password non viene creata una sessione al login: mostriamo la scheda corrente
+      if (disabled && !list.length) {
+        return [
+          {
+            id: 'demo',
+            ip: clientKey(req.ip),
+            device: `${req.headers['user-agent'] ? 'Questo browser' : 'Sessione demo'} (demo)`,
+            createdAt: new Date().toISOString(),
+            lastSeen: new Date().toISOString(),
+            current: true,
+          },
+        ];
+      }
+      return list;
+    },
+
+    revokeSession(publicId) {
+      return sessions.revokeByPublicId(publicId);
+    },
+
+    revokeOtherSessions(req) {
+      return sessions.revokeOthers(sessionIdOf(req));
+    },
+
+    needsTwoFactor(req) {
+      return Boolean(twoFactor?.isEnabled() && !isTrustedDevice(req));
     },
   };
 }

@@ -5,6 +5,15 @@ const NO_ANSWER = 'ProxPulse non risponde: controlla la connessione e riprova.';
 /** ProxPulse non ha risposto (rete assente, server fermo o in riavvio): diverso da una risposta di errore. */
 export class NetworkError extends Error {}
 
+/** Risposta di errore HTTP con eventuale payload JSON (es. `requires2fa`). */
+export class ApiError extends Error {
+  /** @param {string} message @param {any} [data] */
+  constructor(message, data = {}) {
+    super(message);
+    this.data = data;
+  }
+}
+
 /** Testo da mostrare per un errore qualsiasi. */
 export const errorText = (/** @type {unknown} */ err) => (err instanceof Error ? err.message : String(err));
 
@@ -31,7 +40,7 @@ async function send(method, url, body) {
   if (res.status === 401 && url !== '/login') window.dispatchEvent(new Event('pp:unauthorized'));
   if (!res.ok) {
     const data = await res.json().catch(() => ({}));
-    throw new Error(data.error || `Errore HTTP ${res.status}`);
+    throw new ApiError(data.error || `Errore HTTP ${res.status}`, data);
   }
   return res;
 }

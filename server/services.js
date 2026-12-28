@@ -4,6 +4,7 @@ import { createStore } from './lib/store.js';
 import { createCrypto } from './security/crypto.js';
 import { createSettings } from './core/settings.js';
 import { createAccess } from './core/access.js';
+import { createTwoFactor } from './core/two-factor.js';
 import { createAgentUpdates } from './core/agent-updates.js';
 import { createReleaseChecker } from './core/release.js';
 import { createServers } from './core/servers.js';
@@ -48,6 +49,7 @@ export function createServices({
 
   const settings = createSettings({ store });
   const access = createAccess({ settings, fixed: config.allowIps });
+  const twoFactor = createTwoFactor({ settings, crypto });
   const agentUpdates = createAgentUpdates({ settings });
   const release = createReleaseChecker({ settings, demo: config.demoMode });
   const servers = createServers({ store, crypto });
@@ -97,6 +99,7 @@ export function createServices({
     store,
     settings,
     access,
+    twoFactor,
     agentUpdates,
     release,
     servers,

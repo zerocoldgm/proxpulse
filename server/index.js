@@ -7,12 +7,6 @@ async function main() {
   const { createApp } = await import('./app.js');
   const { createServices } = await import('./services.js');
 
-  const auth = await createAuth({
-    ...config.auth,
-    production: config.production,
-    disabled: config.demoMode && !config.auth.password && !config.auth.passwordHash,
-  });
-
   // tutti i dati vengono letti (e se serve aggiornati di formato) prima di partire: con un file
   // danneggiato ProxPulse si ferma invece di ripartire vuoto e sovrascriverlo
   // nella demo i dati simulati arrivano subito: niente attesa iniziale prima di aprire gli avvisi
@@ -27,6 +21,13 @@ async function main() {
     );
     process.exit(1);
   }
+
+  const auth = await createAuth({
+    ...config.auth,
+    production: config.production,
+    disabled: config.demoMode && !config.auth.password && !config.auth.passwordHash,
+    twoFactor: services.twoFactor,
+  });
 
   if (config.demoMode) {
     const demo = await import('./demo/index.js');

@@ -322,7 +322,7 @@ if [ "$ALLOW_IPS_SET" = 1 ]; then
     panel_access clear
     sed -i '/^ADMIN_ALLOW_IPS=/d' "$ENV_FILE"
   else
-    panel_access add "$ALLOW_IPS" || die "Indirizzi non accettati: $ALLOW_IPS"
+    panel_access add "$ALLOW_IPS" --label Ufficio || die "Indirizzi non accettati: $ALLOW_IPS"
   fi
 fi
 
@@ -339,7 +339,9 @@ c_ok "ProxPulse è pronto: https://$DOMAIN"
 ALLOWED=$(panel_access show 2>/dev/null || true)
 if [ -n "$ALLOWED" ]; then
   echo "  Il pannello risponde solo a questi indirizzi: $ALLOWED"
-  echo "  Se ti risponde \"Accesso non consentito dall'indirizzo X\", aggiungi X:"
+  echo "  Per accedere anche da cellulare 4G o fuori ufficio: apri Impostazioni → Sicurezza"
+  echo "  e inquadra il QR di Accesso Mobile (sblocco a tempo 4h/24h) + attiva il 2FA."
+  echo "  Se resti bloccato fuori, da SSH puoi sempre aggiungere un IP:"
   echo "    bash deploy/install-vps.sh --app-only --allow-ip X"
 else
   c_warn "Il pannello è raggiungibile da qualsiasi indirizzo: per limitarlo, pagina Sicurezza del pannello"

@@ -3,7 +3,7 @@ import { test, expect, card } from './fixtures.js';
 // I test arrivano tutti da 127.0.0.1: limitare il pannello a quell'indirizzo non disturba gli altri.
 const MINE = '127.0.0.1';
 
-test('indirizzi ammessi: si aggiunge il proprio dal pannello e non ci si può chiudere fuori', async ({
+test('indirizzi ammessi: si aggiunge il proprio con etichetta e non ci si può chiudere fuori', async ({
   page,
 }) => {
   await page.goto('/security');
@@ -14,6 +14,7 @@ test('indirizzi ammessi: si aggiunge il proprio dal pannello e non ci si può ch
 
   await access.getByRole('button', { name: 'Aggiungi il mio indirizzo' }).click();
   await expect(list.getByRole('listitem')).toContainText([MINE]);
+  await expect(list.getByRole('listitem')).toContainText(['Ufficio']);
   await access.getByLabel('Password di accesso').fill('demo');
   await access.getByRole('button', { name: 'Salva' }).click();
   await expect(access.getByText('Limite attivo')).toBeVisible();
@@ -36,20 +37,33 @@ test('indirizzi ammessi: si aggiunge il proprio dal pannello e non ci si può ch
   await expect(access.getByText('Nessun limite')).toBeVisible();
 });
 
-test('link di emergenza: si crea, si vede una volta sola e si può disattivare', async ({ page }) => {
+test('accesso mobile 4G (QR + link), 2FA Authenticator e dispositivi connessi', async ({ page }) => {
   await page.goto('/security');
-  const recovery = card(page, 'Link di emergenza');
-  await expect(recovery.getByText('Non attivo')).toBeVisible();
 
-  await recovery.getByLabel('Password di accesso').fill('demo');
-  await recovery.getByRole('button', { name: 'Crea il link' }).click();
-  await expect(recovery.getByText(/\/sblocco\/[\w-]{43}/)).toBeVisible();
-  await expect(recovery.getByText(/Attivo dal/)).toBeVisible();
+  // Link di sblocco mobile con QR code SVG offline
+  const mobile = card(page, 'Accesso Mobile / 4G');
+  await expect(mobile.getByText('Non attivo')).toBeVisible();
+  await mobile.getByLabel('Password di accesso').fill('demo');
+  await mobile.getByRole('button', { name: 'Crea il link' }).click();
+  await expect(mobile.getByText(/\/sblocco\/[\w-]{43}/)).toBeVisible();
+  await expect(mobile.getByRole('img', { name: 'QR code accesso mobile 4G' })).toBeVisible();
+  await expect(mobile.getByText(/Attivo dal/)).toBeVisible();
 
   await page.reload();
-  await expect(recovery.getByText(/Attivo dal/)).toBeVisible();
-  await expect(recovery.getByText(/\/sblocco\//)).toHaveCount(0);
+  await expect(mobile.getByText(/Attivo dal/)).toBeVisible();
+  await expect(mobile.getByText(/\/sblocco\//)).toHaveCount(0);
+  await mobile.getByRole('button', { name: 'Disattiva' }).click();
+  await expect(mobile.getByText('Non attivo')).toBeVisible();
 
-  await recovery.getByRole('button', { name: 'Disattiva' }).click();
-  await expect(recovery.getByText('Non attivo')).toBeVisible();
+  // Setup 2FA mostra il QR code offline per Authenticator
+  const twoFa = card(page, 'Autenticazione a 2 fattori (2FA)');
+  await expect(twoFa.getByText('Non attivo')).toBeVisible();
+  await twoFa.getByLabel('Password di accesso').fill('demo');
+  await twoFa.getByRole('button', { name: 'Configura 2FA' }).click();
+  await expect(twoFa.getByRole('img', { name: 'QR code configurazione 2FA Authenticator' })).toBeVisible();
+  await twoFa.getByRole('button', { name: 'Annulla' }).click();
+
+  // Dispositivi connessi mostra almeno la sessione corrente
+  const sessions = card(page, 'Dispositivi connessi');
+  await expect(sessions.getByText('Questo dispositivo')).toBeVisible();
 });

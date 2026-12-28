@@ -412,7 +412,13 @@ test('5 password errate dallo stesso IP => blocco, anche con tante richieste ins
 /** Un'installazione a sé dietro un proxy (come con Caddy): `from(ip, …)` fa una richiesta da quell'indirizzo. */
 async function behindProxy(settings = {}) {
   const own = testServices({ settings: { trustProxy: 1, ...settings } });
-  const auth = await createAuth({ ...config.auth, password: PASSWORD, production: true, disabled: false });
+  const auth = await createAuth({
+    ...config.auth,
+    password: PASSWORD,
+    production: true,
+    disabled: false,
+    twoFactor: own.twoFactor,
+  });
   const app = createApp({ auth, services: own }).listen(0, '127.0.0.1');
   await new Promise((r) => app.once('listening', r));
   const url = `http://127.0.0.1:${app.address().port}`;
@@ -486,7 +492,28 @@ test('indirizzi ammessi scelti dal pannello: serve la password e non ci si può 
       call('/api/access', { method: 'PUT', body: { entries, password } });
 
     const before = await (await call('/api/access')).json();
-    assert.deepEqual(before, { restricted: false, mine, fixed: [], entries: [], recovery: null });
+    assert.deepEqual(
+      {
+        restricted: before.restricted,
+        mine: before.mine,
+        fixed: before.fixed,
+        entries: before.entries,
+        items: before.items,
+        recovery: before.recovery,
+        twoFactor: before.twoFactor,
+      },
+      {
+        restricted: false,
+        mine,
+        fixed: [],
+        entries: [],
+        items: [],
+        recovery: null,
+        twoFactor: { enabled: false, enabledAt: null, recoveryLeft: 0 },
+      },
+    );
+    assert.equal(before.sessions.length, 1);
+    assert.equal(before.sessions[0].current, true);
 
     assert.equal((await save([mine], 'sbagliata')).status, 403);
     const locked = await save(['198.51.100.0/24']);
@@ -586,6 +613,94 @@ test('link di emergenza: chi è rimasto fuori rientra con codice e password, sen
     // disattivato o sostituito, il vecchio link non vale più
     assert.equal((await call('/api/access/recovery', { method: 'DELETE' })).status, 200);
     assert.equal((await from('198.51.100.9', path)).status, 403);
+  } finally {
+    close();
+  }
+});
+
+test('sblocco mobile a tempo (4h) scade automaticamente, 2FA TOTP protegge login e dispositivi connessi', async () => {
+  const { totpCode } = await import('./security/totp.js');
+  const { services: own, from, login, close } = await behindProxy();
+  const office = '203.0.113.7';
+  const mobile = '198.51.100.44';
+
+  try {
+    const cookieOffice = await login(office);
+    const call = (p, options) => from(office, p, { ...options, headers: { Cookie: cookieOffice } });
+
+    // IP fisso ufficio con etichetta
+    const saved = await (
+      await call('/api/access', {
+        method: 'PUT',
+        body: { entries: [{ ip: office, label: 'Ufficio' }], password: PASSWORD },
+      })
+    ).json();
+    assert.equal(saved.items[0].label, 'Ufficio');
+
+    // Attivazione 2FA TOTP
+    const setup = await (await call('/api/access/2fa/setup', { body: { password: PASSWORD } })).json();
+    assert.match(setup.uri, /^otpauth:\/\/totp\//);
+    const confirmed = await (
+      await call('/api/access/2fa/confirm', { body: { code: totpCode(setup.secret) } })
+    ).json();
+    assert.equal(confirmed.twoFactor.enabled, true);
+    assert.equal(confirmed.recoveryCodes.length, 8);
+
+    // Login da ufficio ora richiede il codice 2FA; con codice + trustDevice rilascia cookie dispositivo fidato
+    const step1 = await from(office, '/api/login', { body: { password: PASSWORD } });
+    assert.equal(step1.status, 401);
+    assert.equal((await step1.json()).requires2fa, true);
+
+    // Usa un codice di recupero monouso con trustDevice=true
+    const recoveryCode = confirmed.recoveryCodes[0];
+    const step2 = await from(office, '/api/login', {
+      body: { password: PASSWORD, totp: recoveryCode, trustDevice: true },
+    });
+    assert.equal(step2.status, 200);
+    const setCookies = step2.headers.getSetCookie();
+    const trustCookie = setCookies.find((c) => c.includes('pp_device='))?.split(';')[0];
+    assert.ok(trustCookie, 'rilascia cookie dispositivo fidato');
+
+    // Lo stesso dispositivo fidato rientra con la sola password (senza ridigitare 2FA)
+    const trustedLogin = await from(office, '/api/login', {
+      body: { password: PASSWORD },
+      headers: { Cookie: trustCookie },
+    });
+    assert.equal(trustedLogin.status, 200);
+
+    // Sblocco mobile da 4G con durata 4 ore + codice di recupero 2FA
+    const created = await (await call('/api/access/recovery', { body: { password: PASSWORD } })).json();
+    const unlockPath = new URL(created.link).pathname;
+    const unlockPage = await from(mobile, unlockPath);
+    assert.match(await unlockPage.text(), /name="totp"/);
+    const unlocked = await from(mobile, unlockPath, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        password: PASSWORD,
+        totp: confirmed.recoveryCodes[1],
+        duration: '4',
+        label: '4G telefono',
+      }).toString(),
+    });
+    assert.equal(unlocked.status, 303);
+    const mobileItem = own.access.describe(mobile).items.find((x) => x.ip === mobile);
+    assert.equal(mobileItem.label, '4G telefono');
+    assert.ok(mobileItem.expiresAt, 'ha una scadenza automatica');
+    assert.equal(own.access.allows(mobile), true);
+    // Dopo 5 ore l'accesso 4G è scaduto automaticamente mentre l'ufficio resta sempre aperto
+    const fiveHoursLater = Date.now() + 5 * 3600 * 1000;
+    assert.equal(own.access.allows(mobile, fiveHoursLater), false);
+    assert.equal(own.access.allows(office, fiveHoursLater), true);
+
+    // Dispositivi connessi: revoca degli altri dispositivi mantiene solo la sessione corrente
+    const revoked = await (await call('/api/access/sessions/revoke-others', { body: {} })).json();
+    assert.ok(revoked.revoked >= 2);
+    assert.equal(revoked.sessions.length, 1);
+
+    // Disattivazione 2FA con password
+    const disabled = await (await call('/api/access/2fa/disable', { body: { password: PASSWORD } })).json();
+    assert.equal(disabled.twoFactor.enabled, false);
   } finally {
     close();
   }

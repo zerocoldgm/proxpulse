@@ -36,8 +36,8 @@ export function createApp({ auth, services }) {
   app.use(agentScriptRoutes(services));
   app.use('/api', agentReportRoutes({ ...services, onReport: poller.recheck }));
 
-  // per chi è rimasto fuori: risponde solo a chi ha il codice del link
-  app.use(accessRecoveryRoutes({ access, auth }));
+  // per chi si collega da mobile/4G o è rimasto fuori: risponde solo a chi ha il codice del link
+  app.use(accessRecoveryRoutes({ access, auth, twoFactor: services.twoFactor }));
 
   // da qui in giù è il pannello
   app.use(onlyFrom(access.allows));
@@ -54,7 +54,7 @@ export function createApp({ auth, services }) {
   api.use(overviewRoutes(services));
   api.use(backupRoutes({ ...services, auth }));
   api.use(notificationRoutes(services));
-  api.use(accessRoutes({ access, auth, config }));
+  api.use(accessRoutes({ access, twoFactor: services.twoFactor, auth, config }));
   api.use((_req, res) => res.status(404).json({ error: 'Endpoint inesistente' }));
   app.use('/api', api);
 
