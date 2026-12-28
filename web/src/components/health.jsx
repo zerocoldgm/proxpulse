@@ -323,7 +323,7 @@ export function IssueList({
     );
   return (
     <>
-      <ul className="space-y-2.5 p-4">
+      <ul className="space-y-2.5 p-3 sm:p-4">
         {issues.map((i, idx) => {
           const CatIcon = CAT_ICON[i.category] || SEV_ICON[i.severity] || Info;
           const showGuide = i.severity !== 'info';
@@ -333,9 +333,9 @@ export function IssueList({
           return (
             <li
               key={(i.key || i.message) + idx}
-              className={`rounded-2xl border border-line border-l-4 p-4 transition-colors ${leftCls}`}
+              className={`min-w-0 overflow-hidden rounded-2xl border border-line border-l-4 p-3.5 transition-colors sm:p-4 ${leftCls}`}
             >
-              <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-start sm:justify-between">
                 <div className="flex min-w-0 flex-1 items-start gap-3">
                   <span
                     className={`mt-0.5 grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-line bg-surface ${t.text}`}
@@ -360,7 +360,7 @@ export function IssueList({
                         </span>
                       )}
                     </div>
-                    <p className="mt-1.5 text-sm font-medium leading-snug text-fg">{i.message}</p>
+                    <p className="mt-1.5 break-words text-sm font-medium leading-snug text-fg">{i.message}</p>
                     <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
                       {showServer && i.server && (
                         <Link
@@ -380,7 +380,7 @@ export function IssueList({
                   </div>
                 </div>
 
-                <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                <div className="flex max-w-full flex-wrap items-center gap-1.5">
                   {showGuide && (
                     <button
                       type="button"
