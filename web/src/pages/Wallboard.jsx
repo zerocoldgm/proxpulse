@@ -8,6 +8,7 @@ import {
   FileKey2,
   Globe,
   HardDrive,
+  HeartPulse,
   LayoutGrid,
   MapPin,
   Maximize2,
@@ -26,6 +27,7 @@ import { RingGauge, StatusBadge, StatusDot, TypeBadge, useTitle } from '../compo
 import { ItalyGeoMap } from '../components/ItalyGeoMap.jsx';
 import { InfraTopology } from '../components/InfraTopology.jsx';
 import { DriveBayView } from '../components/DriveBayView.jsx';
+import { PulseEcgBoard } from '../components/PulseEcg.jsx';
 import { useData } from '../data.jsx';
 import { Loading } from '../useApi.jsx';
 import { groupBySite } from '../sites.js';
@@ -45,6 +47,7 @@ const SCENES = [
   { id: 'sites', label: 'Stato Sedi', icon: LayoutGrid },
   { id: 'geo', label: 'Mappa Italia', icon: Globe },
   { id: 'topology', label: 'Topologia Live', icon: Network },
+  { id: 'ecg', label: 'ECG Live', icon: HeartPulse },
   { id: 'disks', label: 'Dischi & TLS', icon: HardDrive },
 ];
 
@@ -127,6 +130,10 @@ export default function Wallboard() {
         setCountdown(TOUR_SECONDS);
       }
       if (e.key === '4') {
+        setScene('ecg');
+        setCountdown(TOUR_SECONDS);
+      }
+      if (e.key === '5') {
         setScene('disks');
         setCountdown(TOUR_SECONDS);
       }
@@ -272,7 +279,7 @@ export default function Wallboard() {
                 </span>
               </div>
               <p className="hidden text-xs text-muted sm:block">
-                Centro operativo NOC · usa i tasti 1-4 o lascia attiva la Regia automatica
+                Centro operativo NOC · usa i tasti 1-5 o lascia attiva la Regia automatica
               </p>
             </div>
           </div>
@@ -450,6 +457,8 @@ export default function Wallboard() {
           <ItalyGeoMap overview={overview} compact />
         ) : scene === 'topology' ? (
           <InfraTopology overview={overview} />
+        ) : scene === 'ecg' ? (
+          <PulseEcgBoard overview={overview} />
         ) : scene === 'disks' ? (
           <div className="space-y-6">
             {stats.expiringCerts.length > 0 && (

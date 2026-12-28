@@ -60,3 +60,29 @@ test('vista Hardware Rack 2U e Motherboard live con UPS sul server', async ({ pa
   await expect(page.getByText('Mappa Hardware Interna')).toBeVisible();
   await expect(page.getByText('APC Smart-UPS 1500')).toBeVisible();
 });
+
+test('Pronto Soccorso 1-2-3 sui problemi e Simulatore guasti + ECG + Scudo 3-2-1', async ({ page }) => {
+  // Cliccando Guida 1-2-3 su un problema reale si apre la checklist spuntabile
+  const issues = card(page, 'Problemi rilevati');
+  await issues.getByRole('button', { name: 'Guida 1-2-3' }).first().click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText('0/');
+  await dialog.getByRole('button', { name: 'Segna passo 1 come completato' }).click();
+  await expect(dialog).toContainText('1/');
+  await page.keyboard.press('Escape');
+
+  // Pagina Simulatore guasti, ECG Live e Scudo Backup 3-2-1
+  await page.getByRole('link', { name: 'Simulatore' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Simulatore & Resilienza' })).toBeVisible();
+  await page.getByRole('button', { name: 'Simula' }).first().click();
+  await expect(page.getByRole('region', { name: 'Verdetto della simulazione' })).toContainText(
+    /PERDITA DI QUORUM|PERDITA DATI/,
+  );
+
+  await page.getByRole('button', { name: 'ECG Live' }).click();
+  await expect(page.getByRole('region', { name: 'ProxPulse ECG Live' })).toContainText('FLATLINE');
+
+  await page.getByRole('button', { name: 'Scudo 3-2-1' }).click();
+  await expect(page.getByRole('main')).toContainText("Regola d'oro 3-2-1");
+});

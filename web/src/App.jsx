@@ -14,6 +14,7 @@ const SiteDetail = lazy(() => import('./pages/SiteDetail.jsx'));
 const ServerDetail = lazy(() => import('./pages/server/index.jsx'));
 const Disks = lazy(() => import('./pages/Disks.jsx'));
 const Certs = lazy(() => import('./pages/Certs.jsx'));
+const Simulator = lazy(() => import('./pages/Simulator.jsx'));
 const Alerts = lazy(() => import('./pages/Alerts.jsx'));
 const Settings = lazy(() => import('./pages/settings/index.jsx'));
 const Agents = lazy(() => import('./pages/agents/index.jsx'));
@@ -86,6 +87,7 @@ export default function App() {
               <Route path="servers/:id" element={<ServerDetail />} />
               <Route path="disks" element={<Disks />} />
               <Route path="certs" element={<Certs />} />
+              <Route path="simulator" element={<Simulator />} />
               <Route path="alerts" element={<Alerts />} />
               <Route path="settings" element={<Settings />} />
               <Route path="agents" element={<Agents />} />

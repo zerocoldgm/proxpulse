@@ -9,6 +9,7 @@ const PAGES = [
   '/',
   '/disks',
   '/certs',
+  '/simulator',
   '/alerts',
   '/settings',
   '/agents',

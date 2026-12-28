@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import {
   AlertTriangle,
   CircleAlert,
@@ -8,9 +9,11 @@ import {
   ChevronRight,
   HardDrive,
   UserCheck,
+  LifeBuoy,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { ScrollX, StatusBadge, StatusDot, Bar, tone } from './ui.jsx';
+import { IssueRunbookModal } from './IssueRunbookModal.jsx';
 import { bytes, pct, CATEGORY_LABEL, STATUS_LABEL, ago } from '../format.js';
 import { deviceStatus, diskStatus, nonZero, poolStatus } from '../../../shared/health.js';
 
@@ -275,6 +278,8 @@ export function IssueList({
   onAck,
   empty = 'Nessun problema rilevato. Tutto funziona correttamente.',
 }) {
+  const [guideIssue, setGuideIssue] = useState(/** @type {any | null} */ (null));
+
   if (!issues.length)
     return (
       <div className="flex items-center gap-3 px-5 py-6 text-sm text-muted">
@@ -282,46 +287,67 @@ export function IssueList({
       </div>
     );
   return (
-    <ul className="divide-y divide-line/70">
-      {issues.map((i, idx) => {
-        const Icon = SEV_ICON[i.severity] || Info;
-        return (
-          <li key={(i.key || i.message) + idx} className="flex items-start gap-3 px-5 py-3">
-            <Icon className={`mt-0.5 h-4 w-4 shrink-0 ${tone(i.severity).text}`} />
-            <div className="min-w-0 flex-1">
-              <p className="text-sm">{i.message}</p>
-              <p className="mt-0.5 text-xs text-muted">
-                {showServer && i.server && (
-                  <>
-                    <Link to={i.link || `/servers/${i.serverId}`} className="hover:text-accent">
-                      {i.server}
-                    </Link>{' '}
-                    ·{' '}
-                  </>
+    <>
+      <ul className="divide-y divide-line/70">
+        {issues.map((i, idx) => {
+          const Icon = SEV_ICON[i.severity] || Info;
+          const showGuide = i.severity !== 'info';
+          return (
+            <li key={(i.key || i.message) + idx} className="flex flex-wrap items-start gap-3 px-5 py-3">
+              <Icon className={`mt-0.5 h-4 w-4 shrink-0 ${tone(i.severity).text}`} />
+              <div className="min-w-0 flex-1">
+                <p className="text-sm">{i.message}</p>
+                <p className="mt-0.5 text-xs text-muted">
+                  {showServer && i.server && (
+                    <>
+                      <Link to={i.link || `/servers/${i.serverId}`} className="hover:text-accent">
+                        {i.server}
+                      </Link>{' '}
+                      ·{' '}
+                    </>
+                  )}
+                  {CATEGORY_LABEL[i.category] || i.category}
+                  {i.node && <> · nodo {i.node}</>}
+                  {i.firstSeen && <> · da {ago(i.firstSeen)}</>}
+                  {i.ackedAt && <span className="text-info"> · preso in carico {ago(i.ackedAt)}</span>}
+                </p>
+              </div>
+              <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                {showGuide && (
+                  <button
+                    type="button"
+                    className="btn-ghost border-accent/35 px-2.5 py-1 text-xs text-accent-text hover:bg-accent/15"
+                    onClick={() => setGuideIssue(i)}
+                    title="Apri la procedura guidata passo-passo 1-2-3 per risolvere questo problema"
+                  >
+                    <LifeBuoy className="h-3.5 w-3.5" /> Guida 1-2-3
+                  </button>
                 )}
-                {CATEGORY_LABEL[i.category] || i.category}
-                {i.node && <> · nodo {i.node}</>}
-                {i.firstSeen && <> · da {ago(i.firstSeen)}</>}
-                {i.ackedAt && <span className="text-info"> · preso in carico {ago(i.ackedAt)}</span>}
-              </p>
-            </div>
-            {onAck && i.key && (
-              <button
-                className="btn-ghost shrink-0 px-2.5 py-1 text-xs"
-                onClick={() => onAck(i)}
-                title={
-                  i.ackedAt
-                    ? 'Riattiva i promemoria per questo problema'
-                    : 'Ferma i promemoria: ci stai già lavorando'
-                }
-              >
-                <UserCheck className="h-3.5 w-3.5" />{' '}
-                {i.ackedAt ? 'Annulla presa in carico' : 'Preso in carico'}
-              </button>
-            )}
-          </li>
-        );
-      })}
-    </ul>
+                {onAck && i.key && (
+                  <button
+                    type="button"
+                    className="btn-ghost shrink-0 px-2.5 py-1 text-xs"
+                    onClick={() => onAck(i)}
+                    title={
+                      i.ackedAt
+                        ? 'Riattiva i promemoria per questo problema'
+                        : 'Ferma i promemoria: ci stai già lavorando'
+                    }
+                  >
+                    <UserCheck className="h-3.5 w-3.5" />{' '}
+                    {i.ackedAt ? 'Annulla presa in carico' : 'Preso in carico'}
+                  </button>
+                )}
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+      <IssueRunbookModal
+        key={guideIssue ? guideIssue.key || guideIssue.message : 'none'}
+        issue={guideIssue}
+        onClose={() => setGuideIssue(null)}
+      />
+    </>
   );
 }

@@ -5,6 +5,7 @@ for (const [path, heading] of [
   ['/alerts', 'Avvisi'],
   ['/disks', 'Dischi'],
   ['/certs', 'Certificati TLS'],
+  ['/simulator', 'Simulatore & Resilienza'],
   ['/settings', 'Sedi e server'],
   ['/agents', 'Agent'],
   ['/updates', 'Aggiornamenti'],

@@ -20,6 +20,7 @@ import {
   Sun,
   Tv,
   X,
+  Zap,
 } from 'lucide-react';
 import { useData } from '../data.jsx';
 import { useTheme } from '../theme.jsx';
@@ -113,6 +114,12 @@ function CommandPaletteDialog({ onClose, onQuickAdd, onOpenReport }) {
         title: 'Certificati TLS',
         sub: 'Scadenze 30g/7g e guida 1-2-3 al rinnovo',
         icon: FileKey2,
+      },
+      {
+        to: '/simulator',
+        title: 'Simulatore guasti, ECG & 3-2-1',
+        sub: 'Simula rotture dischi/nodi, battito ECG live e scudo backup',
+        icon: Zap,
       },
       { to: '/alerts', title: 'Avvisi', sub: 'Problemi attivi e cronologia', icon: BellRing },
       { to: '/settings', title: 'Sedi e server', sub: 'Gestione sedi e aggiunta server', icon: Server },

@@ -29,6 +29,7 @@ import {
   Radio,
   Tv,
   Search,
+  Zap,
 } from 'lucide-react';
 import Logo from './Logo.jsx';
 import QuickAddModal from './QuickAddModal.jsx';
@@ -273,6 +274,7 @@ export default function Layout({ onLogout, demo }) {
             collapsed={isCollapsed}
           />
           <NavItem to="/alerts" icon={BellRing} label="Avvisi" badge={alerts} collapsed={isCollapsed} />
+          <NavItem to="/simulator" icon={Zap} label="Simulatore" collapsed={isCollapsed} />
           <NavItem to="/settings" icon={Server} label="Sedi e server" collapsed={isCollapsed} />
           <NavItem to="/wallboard" icon={Tv} label="Modalità TV" collapsed={isCollapsed} />
 
