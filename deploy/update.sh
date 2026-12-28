@@ -50,8 +50,8 @@ docker compose version >/dev/null 2>&1 || die "Docker Compose v2 non trovato"
 cd "$APP_DIR"
 
 wait_healthy() {
-  local cid="" status="" i
-  for i in $(seq 1 30); do
+  local cid="" status=""
+  for _ in $(seq 1 30); do
     cid=$(docker compose ps -q proxpulse 2>/dev/null || true)
     if [ -n "$cid" ]; then
       status=$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$cid" 2>/dev/null || true)
