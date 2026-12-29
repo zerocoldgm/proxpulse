@@ -30,6 +30,7 @@ import {
   Tv,
   Search,
   Zap,
+  Eye,
 } from 'lucide-react';
 import Logo from './Logo.jsx';
 import { ErrorBoundary } from './ErrorBoundary.jsx';
@@ -144,7 +145,10 @@ function StaleBanner({ error, since }) {
   );
 }
 
-export default function Layout({ onLogout, demo }) {
+/**
+ * @param {{ onLogout: () => void, demo?: boolean, readOnly?: boolean, scopedSite?: string | null, viewerLabel?: string | null }} props
+ */
+export default function Layout({ onLogout, demo, readOnly = false, scopedSite = null, viewerLabel = null }) {
   const { overview, error, loading, live, refresh } = useData();
   const { theme, toggle: toggleTheme } = useTheme();
   const loc = useLocation();
@@ -271,46 +275,49 @@ export default function Layout({ onLogout, demo }) {
               Gestione
             </div>
           )}
-          <NavItem to="/settings" icon={Server} label="Sedi e server" collapsed={isCollapsed} />
+          {!readOnly && (
+            <NavItem to="/settings" icon={Server} label="Sedi e server" collapsed={isCollapsed} />
+          )}
           <NavItem to="/simulator" icon={Zap} label="Simulatore" collapsed={isCollapsed} />
 
-          {/* Sezione sistema compatta e richiudibile */}
-          {isCollapsed ? (
-            <>
-              <div className="my-2 border-t border-line/50" aria-hidden="true" />
-              <NavItem to="/agents" icon={CircuitBoard} label="Agent" collapsed />
-              <NavItem to="/updates" icon={Rocket} label="Aggiornamenti" collapsed />
-              <NavItem to="/notifications" icon={Send} label="Notifiche" collapsed />
-              <NavItem to="/backup" icon={DatabaseBackup} label="Backup" collapsed />
-              <NavItem to="/security" icon={ShieldCheck} label="Sicurezza" collapsed />
-            </>
-          ) : (
-            <div className="pt-1.5">
-              <button
-                type="button"
-                onClick={() => setSystemOpen((v) => !v)}
-                aria-expanded={showSystem}
-                className="flex w-full items-center justify-between rounded-xl px-3 py-1.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-faint transition hover:bg-surface-2/80 hover:text-muted"
-              >
-                <span className="inline-flex items-center gap-2">
-                  <SlidersHorizontal className="h-3 w-3" />
-                  Impostazioni
-                </span>
-                <ChevronDown
-                  className={`h-3.5 w-3.5 transition-transform duration-200 ${showSystem ? 'rotate-180' : ''}`}
-                />
-              </button>
-              {showSystem && (
-                <div className="mt-1 space-y-0.5 pl-1">
-                  <NavItem to="/agents" icon={CircuitBoard} label="Agent" />
-                  <NavItem to="/updates" icon={Rocket} label="Aggiornamenti" />
-                  <NavItem to="/notifications" icon={Send} label="Notifiche" />
-                  <NavItem to="/backup" icon={DatabaseBackup} label="Backup" />
-                  <NavItem to="/security" icon={ShieldCheck} label="Sicurezza" />
-                </div>
-              )}
-            </div>
-          )}
+          {/* Sezione sistema compatta e richiudibile (solo amministratore) */}
+          {!readOnly &&
+            (isCollapsed ? (
+              <>
+                <div className="my-2 border-t border-line/50" aria-hidden="true" />
+                <NavItem to="/agents" icon={CircuitBoard} label="Agent" collapsed />
+                <NavItem to="/updates" icon={Rocket} label="Aggiornamenti" collapsed />
+                <NavItem to="/notifications" icon={Send} label="Notifiche" collapsed />
+                <NavItem to="/backup" icon={DatabaseBackup} label="Backup" collapsed />
+                <NavItem to="/security" icon={ShieldCheck} label="Sicurezza" collapsed />
+              </>
+            ) : (
+              <div className="pt-1.5">
+                <button
+                  type="button"
+                  onClick={() => setSystemOpen((v) => !v)}
+                  aria-expanded={showSystem}
+                  className="flex w-full items-center justify-between rounded-xl px-3 py-1.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-faint transition hover:bg-surface-2/80 hover:text-muted"
+                >
+                  <span className="inline-flex items-center gap-2">
+                    <SlidersHorizontal className="h-3 w-3" />
+                    Impostazioni
+                  </span>
+                  <ChevronDown
+                    className={`h-3.5 w-3.5 transition-transform duration-200 ${showSystem ? 'rotate-180' : ''}`}
+                  />
+                </button>
+                {showSystem && (
+                  <div className="mt-1 space-y-0.5 pl-1">
+                    <NavItem to="/agents" icon={CircuitBoard} label="Agent" />
+                    <NavItem to="/updates" icon={Rocket} label="Aggiornamenti" />
+                    <NavItem to="/notifications" icon={Send} label="Notifiche" />
+                    <NavItem to="/backup" icon={DatabaseBackup} label="Backup" />
+                    <NavItem to="/security" icon={ShieldCheck} label="Sicurezza" />
+                  </div>
+                )}
+              </div>
+            ))}
         </nav>
 
         {/* Lista Sedi minimalista e silenziosa (senza riquadri rossi urlanti) */}
@@ -332,18 +339,20 @@ export default function Layout({ onLogout, demo }) {
                     <ChevronsUpDown className="h-3 w-3" />
                   </button>
                 )}
-                <button
-                  type="button"
-                  onClick={() => {
-                    setOpen(false);
-                    setQuickAdd('site');
-                  }}
-                  aria-label="Aggiungi nuova sede"
-                  title="Nuova sede"
-                  className="grid h-6 w-6 place-items-center rounded-lg text-muted transition hover:bg-surface-2 hover:text-accent-text"
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                </button>
+                {!readOnly && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOpen(false);
+                      setQuickAdd('site');
+                    }}
+                    aria-label="Aggiungi nuova sede"
+                    title="Nuova sede"
+                    className="grid h-6 w-6 place-items-center rounded-lg text-muted transition hover:bg-surface-2 hover:text-accent-text"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                  </button>
+                )}
               </div>
             </div>
             <nav aria-label="Sedi" className="space-y-0.5 pb-3">
@@ -548,6 +557,15 @@ export default function Layout({ onLogout, demo }) {
             <span className="hidden xl:inline">Cerca sedi, server, dischi…</span>
             <kbd className="rounded bg-surface-3 px-1.5 py-0.5 font-mono text-[10px] text-muted">Ctrl+K</kbd>
           </button>
+          {readOnly && (
+            <span
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-info/35 bg-info/12 px-2.5 py-1 text-[11px] font-semibold text-info"
+              title={viewerLabel || 'Accesso tecnico in sola lettura'}
+            >
+              <Eye className="h-3 w-3" />
+              <span>Sola lettura{scopedSite ? ` · ${scopedSite}` : ''}</span>
+            </span>
+          )}
           <Link
             to="/wallboard"
             className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-accent/45 bg-accent/12 px-3 py-1.5 text-xs font-semibold text-accent-text transition hover:bg-accent/22"
@@ -559,15 +577,17 @@ export default function Layout({ onLogout, demo }) {
               <span className="hidden sm:inline">Modalità </span>TV
             </span>
           </Link>
-          <button
-            type="button"
-            className="btn-primary shrink-0 rounded-full px-3 py-1.5 text-xs"
-            onClick={() => setQuickAdd('choose')}
-            aria-label="Aggiungi sede o server"
-          >
-            <Plus className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">Aggiungi</span>
-          </button>
+          {!readOnly && (
+            <button
+              type="button"
+              className="btn-primary shrink-0 rounded-full px-3 py-1.5 text-xs"
+              onClick={() => setQuickAdd('choose')}
+              aria-label="Aggiungi sede o server"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Aggiungi</span>
+            </button>
+          )}
           <div className="flex items-center gap-0.5 pl-1">
             <button
               type="button"

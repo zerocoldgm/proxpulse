@@ -28,6 +28,17 @@ export function authRoutes({ auth, demo, audit }) {
     return auth.login(req, res);
   });
   r.post('/logout', (req, res) => auth.logout(req, res));
-  r.get('/me', (req, res) => res.json({ authenticated: auth.isAuthenticated(req), demo }));
+  r.get('/me', (req, res) => {
+    const actor = auth.actorOf
+      ? auth.actorOf(req)
+      : { authenticated: auth.isAuthenticated(req), role: 'admin', site: null, label: null };
+    res.json({
+      authenticated: actor.authenticated,
+      demo,
+      role: actor.authenticated ? actor.role : null,
+      site: actor.site || null,
+      label: actor.label || null,
+    });
+  });
   return r;
 }

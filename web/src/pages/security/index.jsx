@@ -6,6 +6,7 @@ import { RecoveryCard } from './RecoveryCard.jsx';
 import { TwoFactorCard } from './TwoFactorCard.jsx';
 import { SessionsCard } from './SessionsCard.jsx';
 import { AuditLogCard } from './AuditLogCard.jsx';
+import { ViewerTokensCard } from './ViewerTokensCard.jsx';
 
 export default function Security() {
   const { data: access, error, reload } = useApi('/access');
@@ -63,6 +64,7 @@ export default function Security() {
               onChange={reload}
             />
             <SessionsCard sessions={access.sessions || []} onChange={reload} />
+            <ViewerTokensCard tokens={access.viewerTokens || []} onChange={reload} />
           </div>
 
           <AuditLogCard entries={access.audit || []} />

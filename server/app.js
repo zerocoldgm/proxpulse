@@ -12,7 +12,7 @@ import { updateRoutes } from './routes/updates.js';
 import { overviewRoutes } from './routes/overview.js';
 import { backupRoutes, RESTORE_BODY_LIMIT } from './routes/backup.js';
 import { notificationRoutes } from './routes/notifications.js';
-import { accessRecoveryRoutes, accessRoutes } from './routes/access.js';
+import { accessRecoveryRoutes, accessRoutes, viewerEntryRoutes } from './routes/access.js';
 import { log } from './lib/log.js';
 
 const webDist = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../web/dist');
@@ -46,23 +46,37 @@ export function createApp({ auth, services }) {
   app.use(
     accessRecoveryRoutes({ access, auth, twoFactor: services.twoFactor, audit: services.audit, config }),
   );
+  // ingressi revocabili per TV Wallboard (/tv/TOKEN) e Tecnico sola lettura (/vista/TOKEN)
+  app.use(viewerEntryRoutes({ viewerTokens: services.viewerTokens, auth, audit: services.audit }));
 
-  // da qui in giù è il pannello
-  app.use(onlyFrom(access.allows));
+  // da qui in giù è il pannello (i cookie viewer validi e revocabili possono aprire la vista concessa)
+  const ipGate = onlyFrom(access.allows);
+  app.use((req, res, next) => (auth.viewerOf?.(req) ? next() : ipGate(req, res, next)));
 
+  const requireAdmin = auth.requireAdmin || ((_req, _res, next) => next());
   const api = express.Router();
   api.use(requireSameOriginJson({ publicUrl: config.publicUrl }));
-  api.post('/backup/restore', auth.requireAuth, express.json({ limit: RESTORE_BODY_LIMIT }));
+  api.post('/backup/restore', auth.requireAuth, requireAdmin, express.json({ limit: RESTORE_BODY_LIMIT }));
   api.use(express.json({ limit: '100kb' }));
   api.use(authRoutes({ auth, demo: config.demoMode, audit: services.audit }));
   api.use(auth.requireAuth);
-  api.use(serverRoutes(services));
-  api.use(agentFleetRoutes({ ...services, auth }));
-  api.use(updateRoutes(services));
-  api.use(overviewRoutes(services));
-  api.use(backupRoutes({ ...services, auth }));
-  api.use(notificationRoutes(services));
-  api.use(accessRoutes({ access, twoFactor: services.twoFactor, audit: services.audit, auth, config }));
+  api.use(overviewRoutes({ ...services, auth }));
+  api.use(serverRoutes({ ...services, auth }));
+  api.use(requireAdmin, agentFleetRoutes({ ...services, auth }));
+  api.use(requireAdmin, updateRoutes(services));
+  api.use(requireAdmin, backupRoutes({ ...services, auth }));
+  api.use(requireAdmin, notificationRoutes(services));
+  api.use(
+    requireAdmin,
+    accessRoutes({
+      access,
+      twoFactor: services.twoFactor,
+      viewerTokens: services.viewerTokens,
+      audit: services.audit,
+      auth,
+      config,
+    }),
+  );
   api.use((_req, res) => res.status(404).json({ error: 'Endpoint inesistente' }));
   app.use('/api', api);
 

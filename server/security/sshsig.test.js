@@ -6,6 +6,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { fingerprint, normalizeSignature, parsePublicKey, verifySignature } from './sshsig.js';
 import { demoSigner } from '../demo/signing.js';
+import {
+  generateBrowserSigningKey,
+  parseBrowserKeyFile,
+  signSshSig,
+} from '../../web/src/lib/sshsig-browser.js';
 
 // Le firme vere le fa ssh-keygen, come sul computer di chi amministra ProxPulse.
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pp-sig-'));
@@ -88,4 +93,34 @@ test('la firma della demo ha lo stesso formato: la accetta anche ssh-keygen', ()
     /Good "proxpulse-agent" signature/,
   );
   assert.throws(() => execFileSync('ssh-keygen', verify, { input: 'altro contenuto\n', stdio: 'pipe' }));
+});
+
+test('firma Ed25519 generata nel browser (sshsig-browser.js): compatibile al 100% con server e ssh-keygen', async () => {
+  const gen = await generateBrowserSigningKey();
+  const parsedBlob = parsePublicKey(gen.publicKeyLine);
+  assert.equal(parsedBlob, gen.keyBlob);
+  assert.equal(fingerprint(parsedBlob), gen.fingerprint);
+
+  const reloaded = await parseBrowserKeyFile(gen.keyFileText);
+  assert.equal(reloaded.keyBlob, gen.keyBlob);
+  assert.equal(reloaded.fingerprint, gen.fingerprint);
+
+  const message = Buffer.from('#!/usr/bin/env bash\nAGENT_VERSION=16\necho ok\n');
+  const signature = await signSshSig(new Uint8Array(message), {
+    privateKey: reloaded.privateKey,
+    blobBytes: reloaded.blobBytes,
+    namespace: NAMESPACE,
+  });
+
+  assert.equal(verifySignature({ signature, message, keyBlob: gen.keyBlob, namespace: NAMESPACE }), true);
+
+  const signers = path.join(dir, 'browser-signers');
+  const sigFile = path.join(dir, 'browser.sig');
+  fs.writeFileSync(signers, `proxpulse ${gen.publicKeyLine}\n`);
+  fs.writeFileSync(sigFile, signature);
+  const verify = ['-Y', 'verify', '-f', signers, '-I', 'proxpulse', '-n', NAMESPACE, '-s', sigFile];
+  assert.match(
+    execFileSync('ssh-keygen', verify, { input: message, encoding: 'utf8' }),
+    /Good "proxpulse-agent" signature/,
+  );
 });

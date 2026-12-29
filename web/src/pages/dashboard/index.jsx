@@ -50,6 +50,7 @@ import { groupBySite } from '../../sites.js';
 import { ServerCard, plural } from './ServerCard.jsx';
 import { FillingUp, fillingUpItems } from './FillingUp.jsx';
 import { useSitesFilter } from './SitesFilter.jsx';
+import { FirstRunWizard } from './FirstRunWizard.jsx';
 import {
   certDaysLeft,
   certStatus,
@@ -241,7 +242,7 @@ function SiteOverviewCard({ group, thresholds, onAddServer }) {
             Nessun problema
           </span>
         )}
-        {!group.unassigned && (
+        {!group.unassigned && onAddServer && (
           <button
             type="button"
             onClick={() => onAddServer(group.name)}
@@ -255,7 +256,7 @@ function SiteOverviewCard({ group, thresholds, onAddServer }) {
   );
 }
 
-export default function Dashboard() {
+export default function Dashboard({ readOnly = false }) {
   const { overview, error } = useData();
   const [filter, setFilter] = useSitesFilter();
   const [view, setView] = useState('sites');
@@ -283,20 +284,11 @@ export default function Dashboard() {
           title="Panoramica"
           subtitle="Stato in tempo reale e mappa visuale delle tue sedi Proxmox"
         />
-        <Panel>
-          <Empty icon={Server} title="Inizia collegando la tua prima sede">
-            Crea una sede e ottieni un solo comando da incollare sui tuoi server Proxmox VE e Backup Server:
-            compariranno automaticamente qui.
-            <div className="mt-5 flex flex-wrap justify-center gap-2.5">
-              <button type="button" className="btn-primary" onClick={() => setAddTarget({ mode: 'site' })}>
-                <MapPin className="h-4 w-4" /> Nuova sede
-              </button>
-              <button type="button" className="btn-ghost" onClick={() => setAddTarget({ mode: 'server' })}>
-                <Plus className="h-4 w-4" /> Singolo server
-              </button>
-            </div>
-          </Empty>
-        </Panel>
+        <FirstRunWizard
+          readOnly={readOnly}
+          onNewSite={() => setAddTarget({ mode: 'site' })}
+          onNewServer={() => setAddTarget({ mode: 'server' })}
+        />
         {addTarget && (
           <Suspense fallback={null}>
             <QuickAddModal
@@ -545,9 +537,14 @@ export default function Dashboard() {
                 ['problems', `Con problemi (${withProblems.length})`],
               ]}
             />
-            <Link to="/settings" className="text-xs font-medium text-muted transition hover:text-accent-text">
-              Gestisci sedi e server →
-            </Link>
+            {!readOnly && (
+              <Link
+                to="/settings"
+                className="text-xs font-medium text-muted transition hover:text-accent-text"
+              >
+                Gestisci sedi e server →
+              </Link>
+            )}
           </div>
 
           <section aria-labelledby="dashboard-sites">
@@ -561,7 +558,7 @@ export default function Dashboard() {
                     key={g.name}
                     group={g}
                     thresholds={thresholds}
-                    onAddServer={(site) => setAddTarget({ mode: 'server', site })}
+                    onAddServer={readOnly ? null : (site) => setAddTarget({ mode: 'server', site })}
                   />
                 ))}
               </div>
@@ -619,9 +616,14 @@ export default function Dashboard() {
                 ['problems', `Con problemi (${withProblems.length})`],
               ]}
             />
-            <Link to="/settings" className="text-xs font-medium text-muted transition hover:text-accent-text">
-              Gestisci sedi e server →
-            </Link>
+            {!readOnly && (
+              <Link
+                to="/settings"
+                className="text-xs font-medium text-muted transition hover:text-accent-text"
+              >
+                Gestisci sedi e server →
+              </Link>
+            )}
           </div>
           {groups.length ? (
             <div className="space-y-6">
@@ -636,7 +638,7 @@ export default function Dashboard() {
                       <h3>{g.name}</h3>
                       <StatusBadge status={g.status} />
                     </Link>
-                    {!g.unassigned && (
+                    {!g.unassigned && !readOnly && (
                       <button
                         type="button"
                         className="btn-ghost px-2.5 py-1 text-xs"

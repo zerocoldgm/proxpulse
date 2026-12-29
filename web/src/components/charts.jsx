@@ -59,14 +59,25 @@ function labelBelow(points, projection, value) {
 /**
  * Grafico di una serie nel tempo, con soglie, proiezione tratteggiata e dettaglio al passaggio.
  * @param {object} props
- * @param {number[][]} props.points  [[ms, valore %, ...extra]], almeno un punto
- * @param {number[] | null} [props.projection]  [msFine, valore %]
+ * @param {number[][]} props.points  [[ms, valore, ...extra]], almeno un punto
+ * @param {number[] | null} [props.projection]  [msFine, valore]
  * @param {{ value: number, label: string }[]} [props.thresholds]
  * @param {(point: number[]) => string} props.describe  testo del dettaglio di un punto
  * @param {boolean} [props.hourly]
+ * @param {string} [props.unit]  unità asse Y (default "%")
+ * @param {number} [props.max]   massimo asse Y (default 100)
  * @param {string} props.label
  */
-export function TrendChart({ points, projection, thresholds = [], describe, hourly, label }) {
+export function TrendChart({
+  points,
+  projection,
+  thresholds = [],
+  describe,
+  hourly,
+  unit = '%',
+  max = 100,
+  label,
+}) {
   const [ref, width] = useWidth();
   const [hover, setHover] = useState(/** @type {number[] | null} */ (null));
   const w = Math.max(width, 200);
@@ -76,7 +87,8 @@ export function TrendChart({ points, projection, thresholds = [], describe, hour
   const tLast = lastOf(points)[0];
   const t1 = projection ? projection[0] : Math.max(tLast, t0 + 1);
   const x = (t) => PAD.left + ((t - t0) / (t1 - t0 || 1)) * innerW;
-  const y = (v) => PAD.top + (1 - Math.max(0, Math.min(100, v)) / 100) * innerH;
+  const y = (v) => PAD.top + (1 - Math.max(0, Math.min(max, v)) / max) * innerH;
+  const yTicks = [0, Math.round(max / 2), max];
 
   const line = points.map((p, i) => `${i ? 'L' : 'M'}${x(p[0]).toFixed(1)},${y(p[1]).toFixed(1)}`).join('');
   const area = `${line}L${x(tLast).toFixed(1)},${y(0)}L${x(t0).toFixed(1)},${y(0)}Z`;
@@ -103,7 +115,7 @@ export function TrendChart({ points, projection, thresholds = [], describe, hour
           onPointerLeave={() => setHover(null)}
           className="block touch-none"
         >
-          {[0, 50, 100].map((v) => (
+          {yTicks.map((v) => (
             <g key={v}>
               <line
                 x1={PAD.left}
@@ -119,7 +131,8 @@ export function TrendChart({ points, projection, thresholds = [], describe, hour
                 textAnchor="end"
                 className="fill-faint text-[10px] tabular-nums"
               >
-                {v}%
+                {v}
+                {unit}
               </text>
             </g>
           ))}
@@ -207,3 +220,6 @@ export function TrendChart({ points, projection, thresholds = [], describe, hour
 /** Dettaglio di un punto di spazio: percentuale, usato e totale. */
 export const describeSpace = (p) => `${p[1].toFixed(1)}% · ${bytes(p[2])} di ${bytes(p[3])}`;
 export const describeWear = (p) => `${p[1]}% di vita residua`;
+export const describeCpu = (p) => `CPU ${p[1]}%`;
+export const describeRam = (p) => `RAM ${p[1]}%`;
+export const describeTemp = (p) => `${p[1]}°C (picco dischi)`;

@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { validateServer } from '../core/servers.js';
 import { EnrollmentError } from '../core/enrollment.js';
+import { ThresholdsError } from '../core/thresholds.js';
 import { AGENT_VERSION, isOutdated } from '../agent/report.js';
 import { fullName } from '../../shared/servers.js';
 
@@ -31,6 +32,7 @@ const agentNodes = (reports, id) =>
 
 export function serverRoutes({
   config,
+  thresholds,
   servers,
   enrollment,
   poller,
@@ -43,8 +45,23 @@ export function serverRoutes({
   agentUpdates,
   sla,
   audit,
+  auth,
 }) {
   const r = Router();
+  const curThresholds = () => (thresholds?.get ? thresholds.get() : config.thresholds);
+  const requireAdmin = auth?.requireAdmin || ((_req, _res, next) => next());
+  const requireReadOnlyOrAdmin = auth?.requireReadOnlyOrAdmin || ((_req, _res, next) => next());
+  const canViewServer = (req, server) => {
+    const actor = req.actor || { role: 'admin', site: null };
+    if (actor.role === 'admin') return true;
+    if (actor.role !== 'readonly') return false;
+    if (!actor.site) return true;
+    return (
+      String(server.site || '')
+        .trim()
+        .toLowerCase() === actor.site.trim().toLowerCase()
+    );
+  };
   const {
     listServers,
     getServer,
@@ -59,17 +76,17 @@ export function serverRoutes({
   const { checkServer, getSnapshot, pollOne, recheck, forget } = poller;
   const { startMaintenance, endMaintenance, getMaintenance } = maintenance;
 
-  r.get('/servers', (_req, res) => {
+  r.get('/servers', requireAdmin, (_req, res) => {
     res.json(listServers().map((s) => ({ ...s, agentNodes: agentNodes(reports, s.id) })));
   });
 
-  r.get('/servers/:id', (req, res) => {
+  r.get('/servers/:id', requireReadOnlyOrAdmin, (req, res) => {
     const server = getServer(req.params.id);
-    if (!server) return notFound(res);
+    if (!server || !canViewServer(req, server)) return notFound(res);
     res.json({
       server,
       snapshot: getSnapshot(server.id),
-      thresholds: config.thresholds,
+      thresholds: curThresholds(),
       maintenance: getMaintenance()[server.id] || null,
       recurringMaintenance: maintenance.activeScheduleFor?.(server.id) || null,
       sla: sla ? sla.summary(server.id) : null,
@@ -79,6 +96,59 @@ export function serverRoutes({
         .slice(0, 20),
     });
   });
+
+  /** Storico di spazio, CPU, RAM, temperatura dischi e usura SSD (range: 14d o 1y). */
+  r.get('/servers/:id/metrics', requireReadOnlyOrAdmin, (req, res) => {
+    const server = getServer(req.params.id);
+    if (!server || !canViewServer(req, server)) return notFound(res);
+    const range = req.query.range === '1y' ? '1y' : '14d';
+    res.json({ range, series: metrics.getMetrics(req.params.id, range), thresholds: curThresholds() });
+  });
+
+  /** Soglie dinamiche di monitoraggio e guardia anti-flapping. */
+  r.get('/thresholds', requireAdmin, (_req, res) => {
+    res.json({
+      thresholds: curThresholds(),
+      defaults: thresholds?.defaults || config.thresholds,
+      presets: thresholds?.presets || {},
+    });
+  });
+
+  r.put('/thresholds', requireAdmin, (req, res) => {
+    if (!thresholds) return res.status(400).json({ error: 'Soglie dinamiche non disponibili' });
+    try {
+      const saved = thresholds.save(req.body);
+      audit?.record({
+        action: 'thresholds_updated',
+        detail: `Soglie aggiornate (storage ${saved.storageWarn}/${saved.storageCrit}%, temp ${saved.diskTempWarn}/${saved.diskTempCrit}°C, anti-flapping ${saved.flappingChecks}x)`,
+        ip: req.ip,
+        severity: 'info',
+      });
+      poller.recheckAll?.();
+      events?.emit('overview');
+      res.json({ thresholds: saved, defaults: thresholds.defaults, presets: thresholds.presets });
+    } catch (err) {
+      if (err instanceof ThresholdsError) return res.status(400).json({ error: err.message });
+      throw err;
+    }
+  });
+
+  r.post('/thresholds/reset', requireAdmin, (req, res) => {
+    if (!thresholds) return res.status(400).json({ error: 'Soglie dinamiche non disponibili' });
+    const saved = thresholds.reset();
+    audit?.record({
+      action: 'thresholds_reset',
+      detail: 'Soglie di monitoraggio ripristinate ai valori predefiniti',
+      ip: req.ip,
+      severity: 'info',
+    });
+    poller.recheckAll?.();
+    events?.emit('overview');
+    res.json({ thresholds: saved, defaults: thresholds.defaults, presets: thresholds.presets });
+  });
+
+  // Tutte le rotte successive sono operazioni amministrative
+  r.use(requireAdmin);
 
   r.post('/servers', (req, res) => {
     const { errors, value } = validateServer(req.body);
@@ -214,13 +284,6 @@ export function serverRoutes({
     res.json(snap);
   });
 
-  /** Storico di spazio e usura per i grafici (range: 14d o 1y). */
-  r.get('/servers/:id/metrics', (req, res) => {
-    if (!getServer(req.params.id)) return notFound(res);
-    const range = req.query.range === '1y' ? '1y' : '14d';
-    res.json({ range, series: metrics.getMetrics(req.params.id, range), thresholds: config.thresholds });
-  });
-
   /** Esclude o riammette una VM/CT dal controllo dei backup. */
   r.put('/servers/:id/backup-ignore', (req, res) => {
     const list = setBackupIgnore(req.params.id, req.body?.vmid, req.body?.ignore !== false);
@@ -315,7 +378,7 @@ export function serverRoutes({
       latest: AGENT_VERSION,
       // con una chiave di firma il comando può attivare sul nodo l'aggiornamento dal pannello
       updateKey: agentUpdates.key(),
-      staleMin: config.thresholds.agentStaleMin,
+      staleMin: curThresholds().agentStaleMin,
     });
   });
 

@@ -19,9 +19,9 @@ const DAILY_DAYS = 400;
 const SAVE_EVERY_MS = 10 * 60 * 1000;
 const UUID_RE = /^[0-9a-f-]{36}$/;
 
-/** Valori da registrare per uno snapshot: storage, pool ZFS, usura SSD. */
+/** Valori da registrare per uno snapshot: storage, pool ZFS, CPU/RAM nodi, temp max dischi e usura SSD. */
 export function samplesFrom(snap) {
-  const multiNode = new Set(snap.nodes.map((n) => n.name)).size > 1;
+  const multiNode = new Set((snap.nodes || []).map((n) => n.name)).size > 1;
   const out = [];
   for (const s of snap.storages || []) {
     if (!s.total || s.used === null || s.used === undefined) continue;
@@ -44,6 +44,55 @@ export function samplesFrom(snap) {
       name: p.name,
       node: p.node,
       value: [p.alloc, p.size],
+    });
+  }
+  for (const n of snap.nodes || []) {
+    if (!n.online) continue;
+    if (typeof n.cpu === 'number' && Number.isFinite(n.cpu)) {
+      out.push({
+        key: `cpu|${n.name}`,
+        kind: 'cpu',
+        label: `CPU${multiNode ? ` · ${n.name}` : ''}`,
+        name: n.name,
+        node: n.name,
+        value: [Math.max(0, Math.min(100, Math.round(n.cpu * 100)))],
+      });
+    }
+    if (n.maxmem && typeof n.mem === 'number' && Number.isFinite(n.mem)) {
+      out.push({
+        key: `ram|${n.name}`,
+        kind: 'ram',
+        label: `RAM${multiNode ? ` · ${n.name}` : ''}`,
+        name: n.name,
+        node: n.name,
+        value: [Math.max(0, Math.min(100, Math.round((n.mem / n.maxmem) * 100)))],
+      });
+    }
+  }
+  // Temperatura massima dei dischi fisici per nodo (SMART + controller RAID hardware)
+  const maxTempByNode = new Map();
+  for (const d of snap.disks || []) {
+    if (typeof d.temp === 'number' && Number.isFinite(d.temp)) {
+      const prev = maxTempByNode.get(d.node);
+      if (prev === undefined || d.temp > prev) maxTempByNode.set(d.node, Math.round(d.temp));
+    }
+  }
+  for (const h of snap.hwraid || []) {
+    for (const d of h.drives || []) {
+      if (typeof d.tempC === 'number' && Number.isFinite(d.tempC)) {
+        const prev = maxTempByNode.get(h.node);
+        if (prev === undefined || d.tempC > prev) maxTempByNode.set(h.node, Math.round(d.tempC));
+      }
+    }
+  }
+  for (const [node, tempC] of maxTempByNode) {
+    out.push({
+      key: `tmp|${node}`,
+      kind: 'temp',
+      label: `Temp. max dischi${multiNode ? ` · ${node}` : ''}`,
+      name: node,
+      node,
+      value: [tempC],
     });
   }
   for (const d of snap.disks || []) {
@@ -108,6 +157,7 @@ export function forecast(series, now = Date.now()) {
     const daysToFull = perDay > 0 ? Math.max(0, Math.round((total - used) / perDay)) : null;
     return { perDay, daysToFull, r2: Number(fit.r2.toFixed(2)), used, total };
   }
+  if (series.kind !== 'wear') return null;
   const pts = [...series.daily, ...series.hourly];
   if (pts.length < 2 || pts.at(-1)[0] - pts[0][0] < 30 * DAY) return null;
   const fit = linearFit(pts.map((p) => [p[0], p[1]]));
@@ -121,8 +171,9 @@ export function forecast(series, now = Date.now()) {
   };
 }
 
-/** Storico dei server nella cartella `dir` (data/metrics); `thresholds` per gli avvisi di riempimento. */
+/** Storico dei server nella cartella `dir` (data/metrics); `thresholds` (oggetto o funzione) per gli avvisi. */
 export function createMetrics({ dir, thresholds }) {
+  const getThresholds = typeof thresholds === 'function' ? thresholds : () => thresholds;
   const cache = new Map(); // serverId -> { series, savedAt, dirty }
   const file = (id) => path.join(dir, `${id}.json`);
 
@@ -198,7 +249,7 @@ export function createMetrics({ dir, thresholds }) {
    */
   function spaceForecasts(serverId, now = Date.now()) {
     if (!UUID_RE.test(serverId)) return [];
-    const t = thresholds;
+    const t = getThresholds();
     const out = [];
     for (const [key, series] of Object.entries(load(serverId).series)) {
       if (series.kind !== 'space' || series.hourly.at(-1)?.[0] < now - 2 * HOUR) continue;
@@ -243,12 +294,12 @@ export function createMetrics({ dir, thresholds }) {
         points:
           series.kind === 'space'
             ? pts.map(([t, used, total]) => [t, Number(((used / total) * 100).toFixed(2)), used, total])
-            : pts.map(([t, wear]) => [t, wear]),
+            : pts.map(([t, val]) => [t, val]),
         forecast: forecast(series, now),
       });
     }
-    const order = { space: 0, wear: 1 };
-    return out.sort((a, b) => order[a.kind] - order[b.kind] || a.label.localeCompare(b.label));
+    const order = { space: 0, cpu: 1, ram: 2, temp: 3, wear: 4 };
+    return out.sort((a, b) => (order[a.kind] ?? 9) - (order[b.kind] ?? 9) || a.label.localeCompare(b.label));
   }
 
   /** Scrive su disco le serie non ancora salvate (all'arresto, con gli altri dati), isolando gli errori. */

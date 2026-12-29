@@ -5,6 +5,8 @@ import { createCrypto } from './security/crypto.js';
 import { createSettings } from './core/settings.js';
 import { createAccess } from './core/access.js';
 import { createTwoFactor } from './core/two-factor.js';
+import { createViewerTokens } from './core/viewer-tokens.js';
+import { createThresholds } from './core/thresholds.js';
 import { createAgentUpdates } from './core/agent-updates.js';
 import { createReleaseChecker } from './core/release.js';
 import { createServers } from './core/servers.js';
@@ -54,6 +56,8 @@ export function createServices({
   const settings = createSettings({ store });
   const access = createAccess({ settings, fixed: config.allowIps });
   const twoFactor = createTwoFactor({ settings, crypto });
+  const viewerTokens = createViewerTokens({ settings });
+  const thresholds = createThresholds({ settings, defaults: config.thresholds });
   const agentUpdates = createAgentUpdates({ settings });
   const release = createReleaseChecker({ settings, demo: config.demoMode });
   const servers = createServers({ store, crypto });
@@ -67,7 +71,10 @@ export function createServices({
   const audit = createAuditLog({ store });
   const sla = createSla({ store });
   const systemIssues = createSystemIssues({ settings, alerts });
-  const metrics = createMetrics({ dir: path.join(config.dataDir, 'metrics'), thresholds: config.thresholds });
+  const metrics = createMetrics({
+    dir: path.join(config.dataDir, 'metrics'),
+    thresholds: () => thresholds.get(),
+  });
   store.onFlush(() => metrics.flushMetrics());
 
   const notifier = createNotifier({ notifySettings, channels, publicUrl: config.publicUrl, retryDelays });
@@ -88,14 +95,15 @@ export function createServices({
       for (const s of snaps) slaById[s.id] = sla.summary(s.id);
       return {
         servers: snaps,
-        summary: summarize(snaps, config.thresholds),
-        thresholds: config.thresholds,
+        summary: summarize(snaps, thresholds.get()),
+        thresholds: thresholds.get(),
         slaById,
       };
     },
   });
   const poller = createPoller({
     config,
+    thresholds,
     servers,
     alerts,
     diskRadar,
@@ -140,6 +148,8 @@ export function createServices({
     settings,
     access,
     twoFactor,
+    viewerTokens,
+    thresholds,
     agentUpdates,
     release,
     servers,

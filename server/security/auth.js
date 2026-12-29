@@ -47,9 +47,11 @@ export async function createAuth(opts) {
     production,
     disabled,
     twoFactor = null,
+    viewerTokens = null,
   } = opts;
   const cookieName = secureCookies ? '__Host-pp_session' : 'pp_session';
   const trustCookieName = secureCookies ? '__Host-pp_device' : 'pp_device';
+  const viewerCookieName = secureCookies ? '__Host-pp_viewer' : 'pp_viewer';
   const sessions = createSessionStore({
     absoluteMs: sessionHours * 60 * MINUTE,
     idleMs: sessionIdleMinutes * MINUTE,
@@ -81,11 +83,11 @@ export async function createAuth(opts) {
     }
   }
 
-  const cookie = (name, value, maxAgeSec) =>
+  const cookie = (name, value, maxAgeSec, sameSite = 'Strict') =>
     [
       `${name}=${value}`,
       'HttpOnly',
-      'SameSite=Strict',
+      `SameSite=${sameSite}`,
       'Path=/',
       `Max-Age=${Math.max(0, Math.floor(maxAgeSec))}`,
       secureCookies && 'Secure',
@@ -95,6 +97,18 @@ export async function createAuth(opts) {
 
   const sessionIdOf = (req) => parseCookies(req.headers.cookie).get(cookieName);
   const sessionOf = (req) => sessions.touch(sessionIdOf(req));
+  const viewerOf = (req) => {
+    if (!viewerTokens) return null;
+    const raw = parseCookies(req.headers.cookie).get(viewerCookieName);
+    return raw ? viewerTokens.verify(raw) : null;
+  };
+  const actorOf = (req) => {
+    if (sessionOf(req)) return { authenticated: true, role: 'admin', site: null, label: null };
+    const v = viewerOf(req);
+    if (v) return { authenticated: true, role: v.scope, site: v.site || null, label: v.label || null };
+    if (disabled) return { authenticated: true, role: 'admin', site: null, label: null };
+    return { authenticated: false, role: null, site: null, label: null };
+  };
   const isTrustedDevice = (req) =>
     Boolean(twoFactor?.verifyTrustToken(parseCookies(req.headers.cookie).get(trustCookieName)));
 
@@ -168,11 +182,40 @@ export async function createAuth(opts) {
   }
 
   return {
-    isAuthenticated: (req) => disabled || Boolean(sessionOf(req)),
+    isAuthenticated: (req) => actorOf(req).authenticated,
+    actorOf,
+    viewerOf,
+
+    setViewerCookie(res, token, expiresAt = null) {
+      const ttlSec = expiresAt
+        ? Math.max(60, Math.floor((Date.parse(expiresAt) - Date.now()) / 1000))
+        : 365 * 24 * 3600;
+      appendSetCookie(res, cookie(viewerCookieName, token, ttlSec, 'Lax'));
+    },
 
     requireAuth(req, res, next) {
-      if (disabled || sessionOf(req)) return next();
+      const actor = actorOf(req);
+      if (actor.authenticated) {
+        req.actor = actor;
+        return next();
+      }
       res.status(401).json({ error: 'Non autenticato' });
+    },
+
+    requireAdmin(req, res, next) {
+      const actor = req.actor || actorOf(req);
+      if (!actor.authenticated) return res.status(401).json({ error: 'Non autenticato' });
+      if (actor.role !== 'admin')
+        return res.status(403).json({ error: 'Operazione riservata all’amministratore' });
+      next();
+    },
+
+    requireReadOnlyOrAdmin(req, res, next) {
+      const actor = req.actor || actorOf(req);
+      if (!actor.authenticated) return res.status(401).json({ error: 'Non autenticato' });
+      if (actor.role === 'wallboard')
+        return res.status(403).json({ error: 'Accesso limitato alla sola Modalità TV' });
+      next();
     },
 
     async login(req, res) {
@@ -221,6 +264,7 @@ export async function createAuth(opts) {
     logout(req, res) {
       sessions.destroy(sessionIdOf(req));
       appendSetCookie(res, cookie(cookieName, '', 0));
+      appendSetCookie(res, cookie(viewerCookieName, '', 0, 'Lax'));
       res.json({ ok: true });
     },
 

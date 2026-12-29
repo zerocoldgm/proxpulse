@@ -48,9 +48,11 @@ function Unreachable({ onRetry }) {
 }
 
 export default function App() {
-  // null = verifica in corso; poi { authenticated, demo } oppure { unreachable: true }
+  // null = verifica in corso; poi { authenticated, demo, role, site, label } oppure { unreachable: true }
   const [auth, setAuth] = useState(
-    /** @type {{ authenticated?: boolean, demo?: boolean, unreachable?: boolean } | null} */ (null),
+    /** @type {{ authenticated?: boolean, demo?: boolean, role?: 'admin' | 'wallboard' | 'readonly' | null, site?: string | null, label?: string | null, unreachable?: boolean } | null} */ (
+      null
+    ),
   );
 
   const check = useCallback(
@@ -76,6 +78,25 @@ export default function App() {
 
   // l'esito si legge dal server: se la richiesta non è arrivata, la sessione è ancora aperta
   const logout = () => api.post('/logout').then(check, check);
+  const role = auth.role || 'admin';
+
+  // Modalità TV Kiosk dedicata: bloccata sulla sola Wallboard, nessun accesso al pannello admin
+  if (role === 'wallboard') {
+    return (
+      <BrowserRouter>
+        <DataProvider>
+          <Suspense fallback={<Loading />}>
+            <Routes>
+              <Route path="*" element={<Wallboard kiosk kioskLabel={auth.label} onLogout={logout} />} />
+            </Routes>
+          </Suspense>
+          <ToastViewport />
+        </DataProvider>
+      </BrowserRouter>
+    );
+  }
+
+  const readOnly = role === 'readonly';
 
   return (
     <BrowserRouter>
@@ -83,21 +104,35 @@ export default function App() {
         <Suspense fallback={<Loading />}>
           <Routes>
             <Route path="wallboard" element={<Wallboard />} />
-            <Route element={<Layout onLogout={logout} demo={auth.demo} />}>
-              <Route index element={<Dashboard />} />
+            <Route
+              element={
+                <Layout
+                  onLogout={logout}
+                  demo={auth.demo}
+                  readOnly={readOnly}
+                  scopedSite={auth.site}
+                  viewerLabel={auth.label}
+                />
+              }
+            >
+              <Route index element={<Dashboard readOnly={readOnly} />} />
               <Route path="sites/:site" element={<SiteDetail />} />
-              <Route path="servers/:id" element={<ServerDetail />} />
+              <Route path="servers/:id" element={<ServerDetail readOnly={readOnly} />} />
               <Route path="disks" element={<Disks />} />
               <Route path="guests" element={<Guests />} />
               <Route path="certs" element={<Certs />} />
               <Route path="simulator" element={<Simulator />} />
               <Route path="alerts" element={<Alerts />} />
-              <Route path="settings" element={<Settings />} />
-              <Route path="agents" element={<Agents />} />
-              <Route path="updates" element={<Updates />} />
-              <Route path="notifications" element={<Notifications />} />
-              <Route path="backup" element={<Backup />} />
-              <Route path="security" element={<Security />} />
+              {!readOnly && (
+                <>
+                  <Route path="settings" element={<Settings />} />
+                  <Route path="agents" element={<Agents />} />
+                  <Route path="updates" element={<Updates />} />
+                  <Route path="notifications" element={<Notifications />} />
+                  <Route path="backup" element={<Backup />} />
+                  <Route path="security" element={<Security />} />
+                </>
+              )}
               <Route path="*" element={<Navigate to="/" replace />} />
             </Route>
           </Routes>

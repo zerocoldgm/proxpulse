@@ -100,7 +100,11 @@ function diskLedsOf(s, thresholds) {
  * vista a schermo intero con Regia Automatica (Auto-Tour) tra Stato Sedi, Mappa Italia Live,
  * Topologia con flussi animati e Dischi/Certificati TLS.
  */
-export default function Wallboard() {
+export default function Wallboard({
+  kiosk = false,
+  kioskLabel = /** @type {string | null} */ (null),
+  onLogout = /** @type {(() => void) | null} */ (null),
+}) {
   useTitle('Modalità TV');
   const navigate = useNavigate();
   const { overview, error, live } = useData();
@@ -116,7 +120,7 @@ export default function Wallboard() {
     const t = setInterval(() => setNow(new Date()), 1000);
     const onFs = () => setIsFs(Boolean(document.fullscreenElement));
     const onKey = (e) => {
-      if (e.key === 'Escape' && !document.fullscreenElement) navigate('/');
+      if (e.key === 'Escape' && !document.fullscreenElement && !kiosk) navigate('/');
       if (e.key === '1') {
         setScene('sites');
         setCountdown(TOUR_SECONDS);
@@ -145,7 +149,7 @@ export default function Wallboard() {
       document.removeEventListener('fullscreenchange', onFs);
       document.removeEventListener('keydown', onKey);
     };
-  }, [navigate]);
+  }, [navigate, kiosk]);
 
   // Timer Regia Automatica (ruota tra le 4 scene ogni 20 secondi)
   useEffect(() => {
@@ -353,9 +357,22 @@ export default function Wallboard() {
             >
               {isFs ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
             </button>
-            <Link to="/" className="btn-primary py-1.5 text-xs">
-              <ArrowLeft className="h-3.5 w-3.5" /> Esci
-            </Link>
+            {kiosk ? (
+              onLogout ? (
+                <button
+                  type="button"
+                  onClick={onLogout}
+                  className="btn-ghost py-1.5 text-xs"
+                  title={kioskLabel ? `Modalità TV Kiosk (${kioskLabel})` : 'Chiudi sessione TV Kiosk'}
+                >
+                  TV Kiosk
+                </button>
+              ) : null
+            ) : (
+              <Link to="/" className="btn-primary py-1.5 text-xs">
+                <ArrowLeft className="h-3.5 w-3.5" /> Esci
+              </Link>
+            )}
           </div>
         </div>
         {/* Barra avanzamento Regia automatica */}

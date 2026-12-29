@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
-import { api, errorText } from './api.js';
+import { ApiError, NetworkError, errorText } from './api.js';
 
 /** @typedef {{ overview: any, error: string, loading: boolean, live: boolean, refresh: () => Promise<void> }} Data */
 
@@ -7,11 +7,13 @@ const Ctx = createContext(/** @type {Data | null} */ (null));
 const FALLBACK_MS = 15000;
 const LIVE_SYNC_MS = 45000;
 const DEBOUNCE_MS = 350;
+const TIMEOUT_MS = 60_000;
+const NO_ANSWER = 'ProxPulse non risponde: controlla la connessione e riprova.';
 
 /**
  * Panoramica di tutte le sedi: si aggiorna in tempo reale via SSE (/api/events) appena arriva
- * un report da un agent o cambia stato, con fallback automatico a polling se il canale si chiude.
- * Se un aggiornamento fallisce restano i dati precedenti e `error` dice perché.
+ * un report da un agent o cambia stato, con caching ETag (304 Not Modified = 0 byte quando nulla
+ * è cambiato, ideale in 4G) e fallback automatico a polling se il canale si chiude.
  * @param {{ children: import('react').ReactNode }} props
  */
 export function DataProvider({ children }) {
@@ -21,11 +23,37 @@ export function DataProvider({ children }) {
   const [live, setLive] = useState(false);
   const debounce = useRef(/** @type {ReturnType<typeof setTimeout> | null} */ (null));
   const liveRef = useRef(false);
+  const etagRef = useRef('');
 
   const refresh = useCallback(async () => {
     setLoading(true);
     try {
-      setOverview(await api.get('/overview'));
+      let res;
+      try {
+        res = await fetch('/api/overview', {
+          headers: etagRef.current ? { 'If-None-Match': etagRef.current } : undefined,
+          credentials: 'same-origin',
+          signal: AbortSignal.timeout(TIMEOUT_MS),
+        });
+      } catch {
+        throw new NetworkError(NO_ANSWER);
+      }
+      if (res.status >= 502 && res.status <= 504) throw new NetworkError(NO_ANSWER);
+      if (res.status === 401) {
+        window.dispatchEvent(new Event('pp:unauthorized'));
+        return;
+      }
+      if (res.status === 304) {
+        setError('');
+        return;
+      }
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new ApiError(data.error || `Errore HTTP ${res.status}`, data);
+      }
+      const nextEtag = res.headers.get('etag');
+      if (nextEtag) etagRef.current = nextEtag;
+      setOverview(await res.json());
       setError('');
     } catch (e) {
       setError(errorText(e));

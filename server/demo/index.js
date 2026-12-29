@@ -691,15 +691,32 @@ const hash = (str) => [...str].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0
 
 function simulate(sample, at) {
   const ago = (Date.now() - at) / DAY;
-  const wave =
-    Math.sin((at / DAY) * 2 * Math.PI) * 0.002 + Math.sin(hash(sample.key) + at / (7 * DAY)) * 0.003;
+  const h = hash(sample.key);
+  const diurnal = Math.sin((at / DAY) * 2 * Math.PI + (h % 6));
+  const wave = diurnal * 0.002 + Math.sin(h + at / (7 * DAY)) * 0.003;
   if (sample.kind === 'wear') {
-    const perDay = (0.3 + (hash(sample.key) % 5) * 0.25) / 30; // % al giorno
+    const perDay = (0.3 + (h % 5) * 0.25) / 30; // % al giorno
     return [Math.min(100, Math.round(sample.value[0] + perDay * ago))];
+  }
+  if (sample.kind === 'cpu') {
+    const base = sample.value[0];
+    const delta = diurnal * 9 + Math.sin(at / (3 * HOUR) + h) * 5;
+    return [Math.max(2, Math.min(98, Math.round(base + delta)))];
+  }
+  if (sample.kind === 'ram') {
+    const base = sample.value[0];
+    const delta = diurnal * 4 + Math.sin(at / (12 * HOUR) + h) * 3;
+    return [Math.max(8, Math.min(98, Math.round(base + delta)))];
+  }
+  if (sample.kind === 'temp') {
+    const base = sample.value[0];
+    const drift = base >= 50 ? -0.35 * ago : 0; // disco caldo mostra rialzo progressivo nel periodo
+    const delta = diurnal * 2.5 + drift;
+    return [Math.max(24, Math.min(78, Math.round(base + delta)))];
   }
   const [used, total] = sample.value;
   const fill = FILL_DAYS[sample.key];
-  const perDay = fill ? (total - used) / fill : total * [0, 0.0005, 0.001, 0.002][hash(sample.key) % 4];
+  const perDay = fill ? (total - used) / fill : total * [0, 0.0005, 0.001, 0.002][h % 4];
   return [Math.max(0, used - perDay * ago + total * wave), total];
 }
 

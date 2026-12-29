@@ -7,7 +7,7 @@ import { api, errorText } from './api.js';
  *  - `refreshOn`: ricarica quando questo valore cambia (es. la panoramica appena aggiornata).
  * La risposta è legata al percorso: cambiando percorso non si mostra quella vecchia, nemmeno se arriva dopo.
  * Un errore dopo un caricamento riuscito lascia i dati precedenti e riempie `error`.
- * @param {string} path
+ * @param {string | null} path
  * @param {{ refreshMs?: number, refreshOn?: unknown }} [options]
  * @returns {{ data: any, error: string, reload: () => Promise<unknown> }}
  */
@@ -24,22 +24,22 @@ export function useApi(path, { refreshMs = 0, refreshOn } = {}) {
     };
   }, [path]);
 
-  const reload = useCallback(
-    () =>
-      api.get(path).then(
-        (data) => wanted.current === path && setState({ path, data, error: '' }),
-        (err) =>
-          wanted.current === path &&
-          setState((s) => ({ path, data: s.path === path ? s.data : null, error: errorText(err) })),
-      ),
-    [path],
-  );
+  const reload = useCallback(() => {
+    if (!path) return Promise.resolve();
+    return api.get(path).then(
+      (data) => wanted.current === path && setState({ path, data, error: '' }),
+      (err) =>
+        wanted.current === path &&
+        setState((s) => ({ path, data: s.path === path ? s.data : null, error: errorText(err) })),
+    );
+  }, [path]);
   useEffect(() => {
+    if (!path) return undefined;
     reload();
     if (!refreshMs) return undefined;
     const timer = setInterval(reload, refreshMs);
     return () => clearInterval(timer);
-  }, [reload, refreshMs, refreshOn]);
+  }, [path, reload, refreshMs, refreshOn]);
   const current = state.path === path;
   return { data: current ? state.data : null, error: current ? state.error : '', reload };
 }

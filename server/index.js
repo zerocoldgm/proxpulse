@@ -27,6 +27,7 @@ async function main() {
     production: config.production,
     disabled: config.demoMode && !config.auth.password && !config.auth.passwordHash,
     twoFactor: services.twoFactor,
+    viewerTokens: services.viewerTokens,
   });
 
   if (config.demoMode) {

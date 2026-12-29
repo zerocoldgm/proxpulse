@@ -152,6 +152,7 @@ function unseenCheck(snap) {
  */
 export function createPoller({
   config,
+  thresholds = null,
   servers,
   alerts,
   diskRadar,
@@ -167,6 +168,7 @@ export function createPoller({
   digest,
   collectors = COLLECTORS,
 }) {
+  const currentThresholds = () => (thresholds?.get ? thresholds.get() : config.thresholds);
   /** Ultimo snapshot per server (in memoria). */
   const snapshots = new Map();
   /** Ultimo contatore OOM-Kill osservato per nodo: rileva solo nuovi eventi OOM senza falsi allarmi storici. */
@@ -294,12 +296,12 @@ export function createPoller({
       metrics.record(server.id, snap);
       snap.forecasts = metrics.spaceForecasts(server.id);
       if (diskRadar) {
-        const { radar, swapEvents } = diskRadar.observe(server, snap, config.thresholds);
+        const { radar, swapEvents } = diskRadar.observe(server, snap, currentThresholds());
         snap.diskRadar = radar;
         for (const ev of swapEvents) alerts.recordEvent(ev);
       }
     }
-    const { status, issues } = evaluate(snap, config.thresholds);
+    const { status, issues } = evaluate(snap, currentThresholds());
     snap.status = status;
     snap.issues = issues;
     if (history) sla?.record(server.id, snap);
@@ -320,7 +322,7 @@ export function createPoller({
       const snap = emptySnapshot(server);
       snap.error = `errore interno di ProxPulse durante il controllo (${err.message})`;
       snap.lastCheck = new Date().toISOString();
-      return Object.assign(snap, evaluate(snap, config.thresholds));
+      return Object.assign(snap, evaluate(snap, currentThresholds()));
     }
   }
 
@@ -339,6 +341,7 @@ export function createPoller({
         const alertEvents = alerts.trackIssues({ id: server.id, name: fullName(stillThere) }, snap.issues, {
           unseen: unseenCheck(snap),
           muted: maintenance.inMaintenance(server.id),
+          flappingChecks: config.demoMode ? 1 : currentThresholds().flappingChecks || 1,
         });
         snapshots.set(server.id, snap);
         events?.emit('overview', { serverId: server.id });
@@ -461,11 +464,19 @@ export function createPoller({
     return () => clearInterval(timer);
   }
 
+  /** Rivaluta subito tutti i server attivi (es. dopo cambio soglie dal pannello). */
+  function recheckAll() {
+    for (const s of servers.listServers()) {
+      if (s.enabled !== false) recheck(s.id);
+    }
+  }
+
   return {
     checkServer,
     pollAll,
     pollOne,
     recheck,
+    recheckAll,
     forget,
     getSnapshot,
     start,

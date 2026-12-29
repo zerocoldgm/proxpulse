@@ -33,6 +33,23 @@ const issueKey = (serverId, issue) =>
   `${serverId}|${issue.category}|${issue.id || issue.message.replace(/\d+(\.\d+)?%/g, '')}`;
 
 /**
+ * Avvisi "morbidi" soggetti a guardia anti-flapping (devono confermarsi per N letture consecutive):
+ * solo warning su soglie numeriche/rete; guasti critici, offline, RAID degradati e SMART FAILED
+ * scattano SEMPRE immediatamente al primo controllo.
+ */
+function isFlappableWarning(issue) {
+  if (issue.severity !== 'warning') return false;
+  if (issue.category === 'storage') return true;
+  const id = String(issue.id || '');
+  return (
+    id.startsWith('disk-temp|') ||
+    id.startsWith('hw-temp|') ||
+    id.startsWith('nic-speed|') ||
+    id.startsWith('ntp|')
+  );
+}
+
+/**
  * @param {object} deps
  * @param {ReturnType<typeof import('../lib/store.js').createStore>} deps.store
  * @param {number} deps.staleMin   minuti senza dati prima che una sede risulti offline
@@ -54,6 +71,8 @@ export function createAlerts({ store, staleMin, startedAt = Date.now() }) {
   let active = new Map(); // key -> problema
   /** @type {any[]} */
   let history = [];
+  /** @type {Map<string, number>} letture consecutive di avvisi morbidi prima di aprire l'allarme */
+  const pendingHits = new Map();
 
   function load() {
     ({ active, history } = doc.get());
@@ -78,13 +97,19 @@ export function createAlerts({ store, staleMin, startedAt = Date.now() }) {
    *
    * @param {{ id: string, name: string }} server
    * @param {Issue[]} issues
-   * @param {{ now?: Date, unseen?: (entry: any) => boolean, muted?: boolean }} [options]
+   * @param {{ now?: Date, unseen?: (entry: any) => boolean, muted?: boolean, flappingChecks?: number }} [options]
    */
-  function trackIssues(server, issues, { now = new Date(), unseen = () => false, muted = false } = {}) {
+  function trackIssues(
+    server,
+    issues,
+    { now = new Date(), unseen = () => false, muted = false, flappingChecks = 1 } = {},
+  ) {
     load();
     if (inStartupGrace()) return [];
+    const requiredHits = Math.max(1, Math.floor(Number(flappingChecks) || 1));
     const at = now.toISOString();
     const seen = new Set();
+    const pendingSeen = new Set();
     const events = [];
     for (const issue of issues) {
       if (issue.severity === 'info') continue;
@@ -92,6 +117,7 @@ export function createAlerts({ store, staleMin, startedAt = Date.now() }) {
       seen.add(key);
       const known = active.get(key);
       if (known) {
+        pendingHits.delete(key);
         // lo stesso problema è peggiorato (es. backup vecchio da "attenzione" a "critico"): nuovo avviso
         const worse = isWorse(issue.severity, known.severity);
         Object.assign(known, issue, { lastSeen: at, server: server.name });
@@ -100,6 +126,15 @@ export function createAlerts({ store, staleMin, startedAt = Date.now() }) {
           events.push({ ...known, kind: 'open', at, escalated: true, ...(muted ? { muted: true } : {}) });
         }
         continue;
+      }
+      if (requiredHits > 1 && isFlappableWarning(issue)) {
+        const hits = (pendingHits.get(key) || 0) + 1;
+        if (hits < requiredHits) {
+          pendingHits.set(key, hits);
+          pendingSeen.add(key);
+          continue;
+        }
+        pendingHits.delete(key);
       }
       /** @type {AlertEntry} */
       const entry = {
@@ -114,6 +149,10 @@ export function createAlerts({ store, staleMin, startedAt = Date.now() }) {
       if (muted) entry.muted = true;
       active.set(key, entry);
       events.push({ ...entry, kind: 'open', at });
+    }
+    const serverPrefix = `${server.id}|`;
+    for (const key of [...pendingHits.keys()]) {
+      if (key.startsWith(serverPrefix) && !pendingSeen.has(key)) pendingHits.delete(key);
     }
     for (const [key, entry] of active) {
       if (entry.serverId !== server.id || seen.has(key) || unseen(entry)) continue;
@@ -203,6 +242,8 @@ export function createAlerts({ store, staleMin, startedAt = Date.now() }) {
     load();
     let changed = false;
     for (const [key, entry] of active) if (entry.serverId === serverId) changed = active.delete(key);
+    const prefix = `${serverId}|`;
+    for (const key of [...pendingHits.keys()]) if (key.startsWith(prefix)) pendingHits.delete(key);
     if (changed) scheduleSave();
   }
 

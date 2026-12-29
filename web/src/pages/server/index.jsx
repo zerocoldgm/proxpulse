@@ -38,7 +38,7 @@ import { MaintenanceButton } from './MaintenanceButton.jsx';
 import { HwCard } from './HwCard.jsx';
 import { Details } from './Details.jsx';
 
-export default function ServerDetail() {
+export default function ServerDetail({ readOnly = false }) {
   const { id } = useParams();
   const { overview, refresh: refreshAll } = useData();
   const { data, error, reload: load } = useApi(`/servers/${id}`, { refreshOn: overview });
@@ -171,20 +171,25 @@ export default function ServerDetail() {
               <Cpu className="h-3.5 w-3.5" /> iDRAC / iLO
             </a>
           )}
-          <MaintenanceButton
-            serverId={server.id}
-            active={Boolean(maintenance)}
-            onChange={() => Promise.all([load(), refreshAll()])}
-          />
-          <button className="btn-ghost px-2.5 py-1.5 text-xs" onClick={() => setAgentOpen(true)}>
-            <CircuitBoard className="h-3.5 w-3.5" /> {server.mode === 'agent' ? 'Collega nodi' : 'Agent RAID'}
-          </button>
-          <Link to={`/settings?edit=${server.id}`} className="btn-ghost px-2.5 py-1.5 text-xs">
-            <Settings2 className="h-3.5 w-3.5" /> Modifica
-          </Link>
-          <button className="btn-primary px-3 py-1.5 text-xs" onClick={forceRefresh} disabled={busy}>
-            <RefreshCw className={`h-3.5 w-3.5 ${busy ? 'animate-spin' : ''}`} /> Verifica ora
-          </button>
+          {!readOnly && (
+            <>
+              <MaintenanceButton
+                serverId={server.id}
+                active={Boolean(maintenance)}
+                onChange={() => Promise.all([load(), refreshAll()])}
+              />
+              <button className="btn-ghost px-2.5 py-1.5 text-xs" onClick={() => setAgentOpen(true)}>
+                <CircuitBoard className="h-3.5 w-3.5" />{' '}
+                {server.mode === 'agent' ? 'Collega nodi' : 'Agent RAID'}
+              </button>
+              <Link to={`/settings?edit=${server.id}`} className="btn-ghost px-2.5 py-1.5 text-xs">
+                <Settings2 className="h-3.5 w-3.5" /> Modifica
+              </Link>
+              <button className="btn-primary px-3 py-1.5 text-xs" onClick={forceRefresh} disabled={busy}>
+                <RefreshCw className={`h-3.5 w-3.5 ${busy ? 'animate-spin' : ''}`} /> Verifica ora
+              </button>
+            </>
+          )}
         </div>
       </div>
 
