@@ -21,8 +21,9 @@ import { log } from '../lib/log.js';
  */
 const scrypt = promisify(crypto.scrypt);
 const FORMAT = 'proxpulse-backup';
-const VERSION = 1;
-const AAD = Buffer.from(`${FORMAT}:${VERSION}`);
+const VERSION = 2;
+const SUPPORTED_VERSIONS = new Set([1, 2]);
+const aadFor = (ver) => Buffer.from(`${FORMAT}:${ver}`);
 const KDF = { name: 'scrypt', N: 2 ** 17, r: 8, p: 1 };
 export const MAX_FILE_BYTES = 2 * 1024 * 1024;
 
@@ -40,6 +41,8 @@ export const ENV_KEYS = [
   'WEAROUT_CRIT_PCT',
   'DISK_TEMP_WARN',
   'DISK_TEMP_CRIT',
+  'CERT_WARN_DAYS',
+  'CERT_CRIT_DAYS',
   'FAILED_TASK_HOURS',
   'AGENT_STALE_MIN',
   'GUEST_BACKUP_WARN_HOURS',
@@ -72,7 +75,7 @@ export async function sealBackup(payload, passphrase) {
   const iv = crypto.randomBytes(12);
   const key = await deriveKey(passphrase, salt, KDF);
   const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
-  cipher.setAAD(AAD);
+  cipher.setAAD(aadFor(VERSION));
   const data = Buffer.concat([cipher.update(JSON.stringify(payload), 'utf8'), cipher.final()]);
   const file = {
     format: FORMAT,
@@ -99,7 +102,8 @@ export async function openBackup(text, passphrase) {
     throw new BackupError('Il file non è un backup di ProxPulse');
   }
   if (file?.format !== FORMAT) throw new BackupError('Il file non è un backup di ProxPulse');
-  if (file.version !== VERSION) throw new BackupError(`Versione del backup non supportata (${file.version})`);
+  if (!SUPPORTED_VERSIONS.has(file.version))
+    throw new BackupError(`Versione del backup non supportata (${file.version})`);
   const { kdf } = file;
   // parametri entro limiti noti: un file costruito apposta non può chiedere gigabyte di memoria
   if (
@@ -122,7 +126,7 @@ export async function openBackup(text, passphrase) {
     if (ivBuf.length !== 12 || tagBuf.length !== 16) throw new Error('bad gcm params');
     const key = await deriveKey(passphrase, Buffer.from(kdf.salt, 'base64'), kdf);
     const decipher = crypto.createDecipheriv('aes-256-gcm', key, ivBuf, { authTagLength: 16 });
-    decipher.setAAD(AAD);
+    decipher.setAAD(aadFor(file.version));
     decipher.setAuthTag(tagBuf);
     const plain = Buffer.concat([decipher.update(Buffer.from(file.data, 'base64')), decipher.final()]);
     payload = JSON.parse(plain.toString('utf8'));
@@ -136,11 +140,14 @@ export async function openBackup(text, passphrase) {
     if (typeof v === 'string' && ENV_VALUE_RE.test(v)) env[k] = v;
   }
   return {
+    version: file.version,
     createdAt: payload.createdAt,
     servers: payload.servers,
     notifications: payload.notifications,
     offsite: payload.offsite,
     agentSigning: payload.agentSigning,
+    thresholds: payload.thresholds,
+    maintenanceSchedules: payload.maintenanceSchedules,
     env,
   };
 }
@@ -164,13 +171,15 @@ export function createBackups({
   notifySettings,
   offsite,
   agentUpdates,
+  thresholds = null,
+  maintenance = null,
   systemIssues,
   poller,
   lifecycle,
 }) {
   const backupDir = () => path.join(config.dataDir, 'backups');
 
-  /** Crea il contenuto del file di backup con i dati attuali. */
+  /** Crea il contenuto del file di backup v2 con l'intera configurazione operativa. */
   function createBackup(passphrase, { env = process.env, now = new Date() } = {}) {
     return sealBackup(
       {
@@ -179,6 +188,8 @@ export function createBackups({
         notifications: notifySettings.getSettings(),
         offsite: offsite.exportOffsite(),
         agentSigning: agentUpdates.exportSigning(),
+        thresholds: thresholds ? thresholds.get() : null,
+        maintenanceSchedules: maintenance ? maintenance.listSchedules() : null,
         env: envForBackup(env),
       },
       passphrase,
@@ -186,8 +197,8 @@ export function createBackups({
   }
 
   /**
-   * Applica sedi, notifiche, copia esterna e chiave di firma degli agent del backup.
-   * Tutto viene controllato prima di cambiare qualcosa.
+   * Applica sedi, notifiche, copia esterna, chiave di firma agent, soglie dinamiche e
+   * finestre di manutenzione ricorrenti (v1 e v2). Tutto viene controllato prima di cambiare qualcosa.
    */
   function applyBackup(backup) {
     try {
@@ -198,10 +209,20 @@ export function createBackups({
           })
         : null;
       const signing = backup.agentSigning ? validateImportedSigning(backup.agentSigning) : null;
+      const validThresholds =
+        thresholds && backup.thresholds !== undefined && backup.thresholds !== null
+          ? thresholds.validate(backup.thresholds)
+          : null;
+      const validSchedules =
+        maintenance && backup.maintenanceSchedules !== undefined && backup.maintenanceSchedules !== null
+          ? maintenance.validateSchedules(backup.maintenanceSchedules)
+          : null;
       const count = servers.replaceServers(backup.servers);
       if (notifications) notifySettings.saveSettings(notifications);
       if (copies) offsite.saveOffsite(copies);
       if (signing) agentUpdates.restoreSigning(signing);
+      if (validThresholds) thresholds.save(validThresholds);
+      if (validSchedules) maintenance.replaceSchedules(validSchedules);
       return count;
     } catch (err) {
       throw new BackupError(`Backup non valido: ${err.message}`, { cause: err });

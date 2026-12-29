@@ -80,6 +80,8 @@ jobs:
           [ "$(risposta -H 'X-Forwarded-For: 203.0.113.7' http://127.0.0.1:8080/api/me)" = 200 ]
           [ "$(risposta http://127.0.0.1:8080/agent/install.sh)" = 200 ]
           [ "$(risposta -X POST http://127.0.0.1:8080/api/agent/report)" = 401 ]
+          [ "$(risposta http://127.0.0.1:8080/api/v1/status)" = 401 ]
+          [ "$(risposta http://127.0.0.1:8080/metrics)" = 401 ]
       # librerie e pacchetti di sistema dentro l'immagine: fallisce se ce n'è uno con una vulnerabilità
       # grave per cui esiste già la correzione
       - name: Vulnerabilità note nell'immagine
@@ -104,15 +106,22 @@ jobs:
       packages: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Emulazione multi-architettura (arm64)
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+        with:
+          platforms: arm64
+      - name: Configura Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: Accesso a GitHub Container Registry
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: printf '%s\n' "$GHCR_TOKEN" | docker login ghcr.io -u "${{ github.repository_owner }}" --password-stdin
-      - name: Compila e pubblica immagine su ghcr.io
+      - name: Compila e pubblica immagine multi-arch (amd64 + arm64) su ghcr.io
         run: |
           SHORT_SHA="$(git rev-parse --short=7 HEAD)"
           IMAGE="ghcr.io/zerocoldgm/proxpulse"
           docker buildx build \
+            --platform linux/amd64,linux/arm64 \
             --provenance=false \
             --sbom=false \
             --build-arg "APP_COMMIT=$SHORT_SHA" \

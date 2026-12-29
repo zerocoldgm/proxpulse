@@ -16,6 +16,8 @@ const placeholder = (s, hwraid) => ({
   guiUrl: s.guiUrl || '',
   bmcUrl: s.bmcUrl || '',
   notes: s.notes || '',
+  tags: Array.isArray(s.tags) ? s.tags : [],
+  thresholdOverrides: s.thresholdOverrides || null,
   enabled: s.enabled,
   pending: true,
   reachable: false,

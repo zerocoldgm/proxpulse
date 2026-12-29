@@ -36,6 +36,94 @@ const cleanHttpUrl = (raw) => {
   return s;
 };
 
+const TAG_RE = /^[a-z0-9][a-z0-9._-]{0,23}$/;
+const MAX_TAGS = 8;
+
+export function cleanTags(raw) {
+  const list = Array.isArray(raw) ? raw : typeof raw === 'string' ? raw.split(/[\s,;]+/).filter(Boolean) : [];
+  const out = [];
+  const seen = new Set();
+  for (const item of list) {
+    const t = String(item || '')
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9._-]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 24);
+    if (!t || !TAG_RE.test(t) || seen.has(t)) continue;
+    seen.add(t);
+    out.push(t);
+    if (out.length >= MAX_TAGS) break;
+  }
+  return out;
+}
+
+const OVERRIDE_BOUNDS = {
+  diskTempWarn: [30, 90, 'Temperatura attenzione (°C)'],
+  diskTempCrit: [40, 110, 'Temperatura critica (°C)'],
+  storageWarn: [50, 98, 'Storage attenzione (%)'],
+  storageCrit: [60, 100, 'Storage critico (%)'],
+  wearoutWarn: [5, 80, 'Vita SSD attenzione (%)'],
+  wearoutCrit: [0, 50, 'Vita SSD critica (%)'],
+  certWarnDays: [3, 180, 'Certificati TLS attenzione (giorni)'],
+  certCritDays: [1, 60, 'Certificati TLS critico (giorni)'],
+  guestBackupWarnHours: [6, 720, 'Backup attenzione (ore)'],
+  guestBackupCritHours: [12, 2160, 'Backup critico (ore)'],
+};
+
+function validateThresholdOverrides(raw, errors) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const out = {};
+  for (const [k, [min, max, label]] of Object.entries(OVERRIDE_BOUNDS)) {
+    const v = raw[k];
+    if (v === undefined || v === null || v === '') continue;
+    const n = Number(v);
+    if (!Number.isFinite(n) || n < min || n > max) {
+      errors.push(`${label}: inserisci un numero tra ${min} e ${max}`);
+    } else {
+      out[k] = Math.round(n);
+    }
+  }
+  if (
+    out.diskTempWarn !== undefined &&
+    out.diskTempCrit !== undefined &&
+    out.diskTempWarn >= out.diskTempCrit
+  )
+    errors.push('Override temperatura: attenzione deve essere minore di critica');
+  if (out.storageWarn !== undefined && out.storageCrit !== undefined && out.storageWarn >= out.storageCrit)
+    errors.push('Override storage: attenzione deve essere minore di critico');
+  if (out.wearoutWarn !== undefined && out.wearoutCrit !== undefined && out.wearoutCrit >= out.wearoutWarn)
+    errors.push('Override vita SSD: critica deve essere minore di attenzione');
+  if (
+    out.certWarnDays !== undefined &&
+    out.certCritDays !== undefined &&
+    out.certCritDays >= out.certWarnDays
+  )
+    errors.push('Override TLS: giorni critici devono essere minori di attenzione');
+  if (
+    out.guestBackupWarnHours !== undefined &&
+    out.guestBackupCritHours !== undefined &&
+    out.guestBackupWarnHours >= out.guestBackupCritHours
+  )
+    errors.push('Override backup: ore attenzione devono essere minori di critiche');
+  return out;
+}
+
+/** Calcola le soglie effettive per uno specifico server unendo globali + override per-server. */
+export function effectiveThresholds(globalThresholds, server) {
+  const ov = server?.thresholdOverrides;
+  if (!ov || typeof ov !== 'object') return globalThresholds;
+  const merged = { ...globalThresholds, ...ov };
+  // Garantisce coerenza anche se l'utente imposta solo warn oppure solo crit
+  if (merged.diskTempWarn >= merged.diskTempCrit) merged.diskTempCrit = merged.diskTempWarn + 5;
+  if (merged.storageWarn >= merged.storageCrit) merged.storageCrit = Math.min(100, merged.storageWarn + 5);
+  if (merged.wearoutCrit >= merged.wearoutWarn) merged.wearoutCrit = Math.max(0, merged.wearoutWarn - 5);
+  if (merged.certCritDays >= merged.certWarnDays) merged.certCritDays = Math.max(1, merged.certWarnDays - 5);
+  if (merged.guestBackupWarnHours >= merged.guestBackupCritHours)
+    merged.guestBackupCritHours = merged.guestBackupWarnHours + 24;
+  return merged;
+}
+
 /**
  * Valida i dati inviati dal form. Con `existing` (modifica) i campi assenti restano invariati.
  * Restituisce { errors, value } con solo i campi ammessi.
@@ -70,6 +158,9 @@ export function validateServer(input, existing = null) {
     else value.bmcUrl = u;
   }
   if (has('notes')) value.notes = str(src.notes).slice(0, 600);
+  if (has('tags')) value.tags = cleanTags(src.tags);
+  if (has('thresholdOverrides'))
+    value.thresholdOverrides = validateThresholdOverrides(src.thresholdOverrides, errors);
   if (has('enabled') || !existing) value.enabled = has('enabled') ? Boolean(src.enabled) : true;
   if (has('profile')) {
     const profile = str(src.profile) || 'full';
@@ -164,6 +255,12 @@ export function createServers({ store, crypto }) {
       if (rest.site) target.site = canonicalSite(rest.site, list);
       else delete target.site;
     }
+    if ('tags' in rest && (!Array.isArray(rest.tags) || !rest.tags.length)) delete target.tags;
+    if (
+      'thresholdOverrides' in rest &&
+      (!rest.thresholdOverrides || !Object.keys(rest.thresholdOverrides).length)
+    )
+      delete target.thresholdOverrides;
     if (tokenSecret) target.tokenSecretEnc = encrypt(tokenSecret);
     if (target.mode === 'agent') {
       for (const k of ['host', 'port', 'tokenId', 'tokenSecretEnc', 'verifyTls', 'fingerprint'])
@@ -290,6 +387,8 @@ export function createServers({ store, crypto }) {
     'guiUrl',
     'bmcUrl',
     'notes',
+    'tags',
+    'thresholdOverrides',
     'createdAt',
     'updatedAt',
     'backupIgnore',

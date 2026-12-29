@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import express from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -6,6 +7,7 @@ import { securityHeaders, requireSameOriginJson } from './security/http.js';
 import { onlyFrom } from './security/allow-ips.js';
 import { authRoutes } from './routes/auth.js';
 import { agentScriptRoutes, agentReportRoutes } from './routes/agent.js';
+import { integrationRoutes } from './routes/integration.js';
 import { serverRoutes } from './routes/servers.js';
 import { agentFleetRoutes } from './routes/agents.js';
 import { updateRoutes } from './routes/updates.js';
@@ -41,6 +43,8 @@ export function createApp({ auth, services }) {
   // pubblici: servono ai nodi delle sedi, da qualsiasi indirizzo
   app.use(agentScriptRoutes(services));
   app.use('/api', agentReportRoutes({ ...services, onReport: poller.recheck }));
+  // API di integrazione in sola lettura (/api/v1/status e /metrics): protette rigorosamente da Bearer API Key
+  app.use(integrationRoutes(services));
 
   // per chi si collega da mobile/4G o è rimasto fuori: risponde solo a chi ha il codice del link
   app.use(
@@ -72,6 +76,7 @@ export function createApp({ auth, services }) {
       access,
       twoFactor: services.twoFactor,
       viewerTokens: services.viewerTokens,
+      apiKeys: services.apiKeys,
       audit: services.audit,
       auth,
       config,
@@ -96,8 +101,9 @@ export function createApp({ auth, services }) {
   app.use((err, _req, res, _next) => {
     if (err.type === 'entity.too.large') return res.status(413).json({ error: 'Richiesta troppo grande' });
     if (err.type === 'entity.parse.failed') return res.status(400).json({ error: 'JSON non valido' });
-    log.error(err.stack || err);
-    res.status(500).json({ error: 'Errore interno' });
+    const requestId = crypto.randomBytes(4).toString('hex');
+    log.error(`[req=${requestId}]`, err.stack || err);
+    res.status(500).json({ error: 'Errore interno', requestId });
   });
 
   return app;

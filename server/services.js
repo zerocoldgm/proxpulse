@@ -6,7 +6,9 @@ import { createSettings } from './core/settings.js';
 import { createAccess } from './core/access.js';
 import { createTwoFactor } from './core/two-factor.js';
 import { createViewerTokens } from './core/viewer-tokens.js';
+import { createApiKeys } from './core/api-keys.js';
 import { createThresholds } from './core/thresholds.js';
+import { createDiagnostics } from './core/diagnostics.js';
 import { createAgentUpdates } from './core/agent-updates.js';
 import { createReleaseChecker } from './core/release.js';
 import { createServers } from './core/servers.js';
@@ -57,6 +59,7 @@ export function createServices({
   const access = createAccess({ settings, fixed: config.allowIps });
   const twoFactor = createTwoFactor({ settings, crypto });
   const viewerTokens = createViewerTokens({ settings });
+  const apiKeys = createApiKeys({ settings });
   const thresholds = createThresholds({ settings, defaults: config.thresholds });
   const agentUpdates = createAgentUpdates({ settings });
   const release = createReleaseChecker({ settings, demo: config.demoMode });
@@ -137,9 +140,29 @@ export function createServices({
     notifySettings,
     offsite,
     agentUpdates,
+    thresholds,
+    maintenance,
     systemIssues,
     poller,
     lifecycle,
+  });
+  const diagnostics = createDiagnostics({
+    config,
+    release,
+    servers,
+    reports,
+    poller,
+    alerts,
+    events,
+    thresholds,
+    access,
+    twoFactor,
+    viewerTokens,
+    apiKeys,
+    backups,
+    offsite,
+    agentUpdates,
+    maintenance,
   });
 
   return {
@@ -149,6 +172,7 @@ export function createServices({
     access,
     twoFactor,
     viewerTokens,
+    apiKeys,
     thresholds,
     agentUpdates,
     release,
@@ -172,5 +196,6 @@ export function createServices({
     lifecycle,
     offsite,
     backups,
+    diagnostics,
   };
 }

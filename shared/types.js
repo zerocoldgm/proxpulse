@@ -1,10 +1,37 @@
 // @ts-check
 /**
- * Tipi dei dati scambiati tra server e interfaccia, solo per il controllo dei tipi
- * (`npm run typecheck`): si usano con `@typedef {import('…/shared/types.js').Server} Server`.
+ * Tipi dei dati scambiati tra server e interfaccia, usati per il controllo dei tipi
+ * (`npm run typecheck`): `@typedef {import('…/shared/types.js').Server} Server`.
  */
 
 /** @typedef {import('./severity.js').Severity} Severity */
+
+/**
+ * Soglie dinamiche di monitoraggio (globali o effettive per-server).
+ * @typedef {object} Thresholds
+ * @property {number} storageWarn
+ * @property {number} storageCrit
+ * @property {number} wearoutWarn
+ * @property {number} wearoutCrit
+ * @property {number} diskTempWarn
+ * @property {number} diskTempCrit
+ * @property {number} certWarnDays
+ * @property {number} certCritDays
+ * @property {number} failedTaskHours
+ * @property {number} agentStaleMin
+ * @property {number} guestBackupWarnHours
+ * @property {number} guestBackupCritHours
+ * @property {number} forecastDays
+ * @property {number} [flappingChecks]
+ */
+
+/**
+ * Override parziali delle soglie applicati a un singolo server (i campi omessi usano le soglie globali).
+ * @typedef {Partial<Pick<Thresholds,
+ *   'storageWarn' | 'storageCrit' | 'wearoutWarn' | 'wearoutCrit' |
+ *   'diskTempWarn' | 'diskTempCrit' | 'certWarnDays' | 'certCritDays' |
+ *   'guestBackupWarnHours' | 'guestBackupCritHours'>>} ThresholdOverrides
+ */
 
 /**
  * Server come salvato in servers.json (senza segreti in chiaro).
@@ -17,6 +44,11 @@
  * @property {'full' | 'essential'} [profile]  controlli attivi: completo o solo online, dischi e RAID
  * @property {string} [host]
  * @property {number} [port]
+ * @property {string} [guiUrl]
+ * @property {string} [bmcUrl]
+ * @property {string} [notes]
+ * @property {string[]} [tags]
+ * @property {ThresholdOverrides | null} [thresholdOverrides]
  * @property {boolean} [enabled]
  * @property {number[]} [backupIgnore]  VM/CT escluse dal controllo dei backup
  */
@@ -28,13 +60,67 @@
  * @property {string} category        chiave di CATEGORY_LABEL
  * @property {string} message
  * @property {string} [node]          nodo interessato, se il problema riguarda un nodo
+ * @property {string} [target]
  * @property {string} [id]            identificativo stabile, se il messaggio può cambiare
  * @property {boolean} [unverified]   dato non confermato (es. raccolta parziale)
  */
 
 /**
  * Server come lo vede l'interfaccia (/api/overview): configurazione e ultimo stato.
- * @typedef {Server & { status: Severity, issues: Issue[], pending?: boolean, reachable?: boolean }} ServerView
+ * @typedef {Server & { status: Severity, issues: Issue[], pending?: boolean, reachable?: boolean,
+ *   maintenanceUntil?: string | null, lastCheck?: string | null, lastReportAt?: string | null }} ServerView
+ */
+
+/**
+ * Risposta di `/api/overview`.
+ * @typedef {object} OverviewResponse
+ * @property {string} generatedAt
+ * @property {number} pollIntervalSec
+ * @property {Thresholds} thresholds
+ * @property {Record<string, any>} summary
+ * @property {ServerView[]} servers
+ * @property {Issue[]} issues
+ */
+
+/**
+ * Link revocabile TV Wallboard (`/tv/TOKEN`) o Tecnico sola lettura (`/vista/TOKEN`).
+ * @typedef {object} ViewerToken
+ * @property {string} id
+ * @property {'wallboard' | 'readonly'} scope
+ * @property {string} label
+ * @property {string} site
+ * @property {string} createdAt
+ * @property {string | null} expiresAt
+ * @property {string | null} lastUsedAt
+ */
+
+/**
+ * Chiave API in sola lettura (`ppk_...`) per Prometheus `/metrics` e `/api/v1/status`.
+ * @typedef {object} ApiKey
+ * @property {string} id
+ * @property {string} label
+ * @property {string} prefix
+ * @property {string} createdAt
+ * @property {string | null} expiresAt
+ * @property {string | null} lastUsedAt
+ */
+
+/**
+ * Risposta sanitizzata di `/api/system/diagnostics`.
+ * @typedef {object} DiagnosticsBundle
+ * @property {number} schemaVersion
+ * @property {boolean} sanitized
+ * @property {string} generatedAt
+ * @property {'ok' | 'warning' | 'critical'} status
+ * @property {Record<string, any>} app
+ * @property {Record<string, any>} runtime
+ * @property {Record<string, any>} storage
+ * @property {Record<string, any> | null} poller
+ * @property {{ connectedClients: number }} sse
+ * @property {Record<string, any>} fleet
+ * @property {Record<string, any>} features
+ * @property {Thresholds} thresholds
+ * @property {Array<Record<string, any>>} anonymousServers
  */
 
 /**

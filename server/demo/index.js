@@ -523,6 +523,7 @@ const SERVERS = [
   {
     site: 'Milano',
     name: 'Cluster produzione',
+    tags: ['produzione', 'critico'],
     guiUrl: 'https://pve01.milano.azienda.it:8006',
     bmcUrl: 'https://idrac-pve01.milano.lan',
     notes: 'Rack A2 · Referente sede: Marco (int. 204) · Linea fibra primaria + backup 5G',
@@ -580,6 +581,7 @@ const SERVERS = [
   {
     site: 'Roma',
     name: 'PVE laboratorio',
+    tags: ['lab', 'test'],
     guiUrl: 'https://pve-roma.lan:8006',
     bmcUrl: 'https://ipmi-roma.lan',
     notes: 'Sala tecnica piano 1 · UPS Eaton dedicato',
@@ -615,6 +617,7 @@ const SERVERS = [
     site: 'Roma',
     name: 'Backup',
     type: 'pbs',
+    tags: ['backup'],
     // su questo server l'aggiornamento dal pannello non è stato attivato: resta manuale
     reports: () => [
       {
@@ -634,6 +637,7 @@ const SERVERS = [
     site: 'Milano',
     name: 'Backup',
     type: 'pbs',
+    tags: ['produzione', 'backup'],
     guiUrl: 'https://pbs-milano.lan:8007',
     bmcUrl: 'https://ilo-pbs-milano.lan',
     reports: () => [
@@ -661,6 +665,7 @@ const SERVERS = [
   {
     site: 'Napoli',
     name: 'PVE',
+    tags: ['filiale'],
     reports: () => [{ host: 'pve-napoli', product: 'pve', api: romaLab() }],
     offlineSinceMin: 40,
   },
@@ -677,6 +682,7 @@ function seed({ servers }) {
       guiUrl: d.guiUrl || '',
       bmcUrl: d.bmcUrl || '',
       notes: d.notes || '',
+      tags: d.tags || [],
       enabled: true,
     });
 }

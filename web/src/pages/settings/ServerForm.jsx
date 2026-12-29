@@ -9,6 +9,7 @@ import {
   Database,
   ChevronDown,
   SlidersHorizontal,
+  Tag,
 } from 'lucide-react';
 import { api, errorText } from '../../api.js';
 import { Drawer } from '../../components/Drawer.jsx';
@@ -47,9 +48,50 @@ const HELP = {
   ],
 };
 
+const OVERRIDE_FIELDS = [
+  ['diskTempWarn', 'Temp. disco att. (°C)', '55'],
+  ['diskTempCrit', 'Temp. disco crit. (°C)', '65'],
+  ['storageWarn', 'Storage att. (%)', '85'],
+  ['storageCrit', 'Storage crit. (%)', '95'],
+  ['certWarnDays', 'TLS att. (giorni)', '30'],
+  ['certCritDays', 'TLS crit. (giorni)', '7'],
+  ['guestBackupWarnHours', 'Backup att. (ore)', '48'],
+  ['guestBackupCritHours', 'Backup crit. (ore)', '168'],
+];
+
+const parseTagsInput = (raw) =>
+  [
+    ...new Set(
+      String(raw || '')
+        .split(/[\s,;]+/)
+        .map((s) =>
+          s
+            .trim()
+            .toLowerCase()
+            .replace(/[^a-z0-9._-]+/g, '-')
+            .replace(/^-+|-+$/g, '')
+            .slice(0, 24),
+        )
+        .filter(Boolean),
+    ),
+  ].slice(0, 8);
+
 export function ServerForm({ initial, sites, onClose, onSaved }) {
   const editing = Boolean(initial?.id);
   const [f, setF] = useState({ ...EMPTY, ...initial, tokenSecret: '' });
+  const [tagsText, setTagsText] = useState(() => (initial?.tags || []).join(', '));
+  const [overrides, setOverrides] = useState(() => {
+    const src = initial?.thresholdOverrides || {};
+    const out = {};
+    for (const [k] of OVERRIDE_FIELDS) out[k] = src[k] != null ? String(src[k]) : '';
+    return out;
+  });
+  const [showTagsOverrides, setShowTagsOverrides] = useState(() =>
+    Boolean(
+      initial?.tags?.length ||
+      (initial?.thresholdOverrides && Object.keys(initial.thresholdOverrides).length),
+    ),
+  );
   const [showAdvanced, setShowAdvanced] = useState(() => initial?.mode === 'api');
   const [busy, setBusy] = useState(false);
   const [test, setTest] = useState(/** @type {Record<string, any> | null} */ (null));
@@ -78,6 +120,13 @@ export function ServerForm({ initial, sites, onClose, onSaved }) {
     setBusy(true);
     setError('');
     try {
+      const tags = parseTagsInput(tagsText);
+      const ov = {};
+      for (const [k] of OVERRIDE_FIELDS) {
+        const val = String(overrides[k] ?? '').trim();
+        if (val !== '') ov[k] = Number(val);
+      }
+      const thresholdOverrides = Object.keys(ov).length ? ov : null;
       const body =
         f.mode === 'agent'
           ? {
@@ -89,6 +138,8 @@ export function ServerForm({ initial, sites, onClose, onSaved }) {
               guiUrl: f.guiUrl || '',
               bmcUrl: f.bmcUrl || '',
               notes: f.notes || '',
+              tags,
+              thresholdOverrides,
               enabled: f.enabled,
             }
           : {
@@ -97,6 +148,8 @@ export function ServerForm({ initial, sites, onClose, onSaved }) {
               guiUrl: f.guiUrl || '',
               bmcUrl: f.bmcUrl || '',
               notes: f.notes || '',
+              tags,
+              thresholdOverrides,
               port: Number(f.port),
             };
       if (editing) {
@@ -287,6 +340,82 @@ export function ServerForm({ initial, sites, onClose, onSaved }) {
             maxLength={600}
           />
         </Field>
+      </div>
+
+      {/* 6. Tag e soglie personalizzate per-server (opzionale, collassabile) */}
+      <div className="rounded-2xl border border-line bg-surface-2/30">
+        <button
+          type="button"
+          onClick={() => setShowTagsOverrides((v) => !v)}
+          aria-expanded={showTagsOverrides}
+          className="flex w-full items-center justify-between px-4 py-3 text-xs font-medium text-muted transition hover:text-fg"
+        >
+          <span className="inline-flex items-center gap-2">
+            <Tag className="h-3.5 w-3.5" />
+            Tag & Soglie personalizzate
+            {parseTagsInput(tagsText).length > 0 && (
+              <span className="rounded-full bg-accent/15 px-2 py-0.5 text-[10px] font-semibold text-accent-text">
+                {parseTagsInput(tagsText).length} tag
+              </span>
+            )}
+            {Object.values(overrides).some((v) => String(v).trim() !== '') && (
+              <span className="rounded-full bg-warn/15 px-2 py-0.5 text-[10px] font-semibold text-warn">
+                soglie custom
+              </span>
+            )}
+          </span>
+          <ChevronDown className={`h-4 w-4 transition-transform ${showTagsOverrides ? 'rotate-180' : ''}`} />
+        </button>
+
+        {showTagsOverrides && (
+          <div className="space-y-4 border-t border-line px-4 py-4">
+            <Field
+              label="Tag liberi (separati da virgola)"
+              hint="Utili per classificare i server (es. produzione, critico, lab, cliente-x)"
+            >
+              <input
+                className="input text-xs"
+                value={tagsText}
+                onChange={(e) => setTagsText(e.target.value)}
+                placeholder="Es. produzione, critico, rack-a"
+                maxLength={240}
+              />
+              {parseTagsInput(tagsText).length > 0 && (
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {parseTagsInput(tagsText).map((t) => (
+                    <span
+                      key={t}
+                      className="rounded-full border border-accent/30 bg-accent/10 px-2 py-0.5 font-mono text-[11px] text-accent-text"
+                    >
+                      #{t}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </Field>
+
+            <div>
+              <div className="text-xs font-semibold text-fg">Soglie personalizzate per questo server</div>
+              <p className="mt-0.5 text-[11px] text-muted">
+                Lascia vuoto qualsiasi campo per usare automaticamente le soglie globali di Sistema.
+              </p>
+              <div className="mt-2.5 grid grid-cols-2 gap-2.5">
+                {OVERRIDE_FIELDS.map(([key, label, ph]) => (
+                  <label key={key} className="block">
+                    <span className="mb-1 block text-[11px] text-muted">{label}</span>
+                    <input
+                      type="number"
+                      className="input py-1.5 font-mono text-xs"
+                      value={overrides[key]}
+                      onChange={(e) => setOverrides((o) => ({ ...o, [key]: e.target.value }))}
+                      placeholder={`Globale (${ph})`}
+                    />
+                  </label>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Opzioni avanzate (Connessione diretta API / abilitazione) */}

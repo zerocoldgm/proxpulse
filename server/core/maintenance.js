@@ -91,10 +91,7 @@ export function createMaintenance({ settings, servers = null }) {
     return null;
   }
 
-  function addSchedule(input) {
-    const current = listSchedules();
-    if (current.length >= MAX_SCHEDULES)
-      throw new Error(`Limite di ${MAX_SCHEDULES} finestre ricorrenti raggiunto`);
+  function normalizeSchedule(input) {
     const scope = ['all', 'site', 'server'].includes(input?.scope) ? input.scope : 'all';
     const target =
       scope === 'all'
@@ -115,8 +112,9 @@ export function createMaintenance({ settings, servers = null }) {
       String(input?.label || '')
         .trim()
         .slice(0, 60) || 'Manutenzione programmata';
-    const entry = {
-      id: crypto.randomUUID(),
+    return {
+      id:
+        typeof input?.id === 'string' && input.id.trim() ? input.id.trim().slice(0, 64) : crypto.randomUUID(),
       label,
       scope,
       target,
@@ -125,8 +123,28 @@ export function createMaintenance({ settings, servers = null }) {
       to,
       enabled: input?.enabled !== false,
     };
+  }
+
+  function addSchedule(input) {
+    const current = listSchedules();
+    if (current.length >= MAX_SCHEDULES)
+      throw new Error(`Limite di ${MAX_SCHEDULES} finestre ricorrenti raggiunto`);
+    const entry = normalizeSchedule(input);
     settings.set(SCHEDULES_KEY, [...current, entry]);
     return entry;
+  }
+
+  /** Valida un elenco di finestre ricorrenti senza scrivere su disco. */
+  function validateSchedules(list) {
+    if (!Array.isArray(list)) throw new Error('Finestre di manutenzione ricorrenti non valide');
+    return list.slice(0, MAX_SCHEDULES).map(normalizeSchedule);
+  }
+
+  /** Sostituisce l'elenco completo delle finestre ricorrenti (usato dal ripristino backup v2). */
+  function replaceSchedules(list) {
+    const next = validateSchedules(list);
+    settings.set(SCHEDULES_KEY, next.length ? next : null);
+    return next;
   }
 
   function removeSchedule(id) {
@@ -166,6 +184,8 @@ export function createMaintenance({ settings, servers = null }) {
     activeScheduleFor,
     listSchedules,
     addSchedule,
+    validateSchedules,
+    replaceSchedules,
     removeSchedule,
     renameSite,
 

@@ -1,4 +1,5 @@
 import { fullName } from '../../shared/servers.js';
+import { effectiveThresholds } from './servers.js';
 import { evaluate } from './health.js';
 import { collectPve } from '../collectors/pve.js';
 import { collectPbs } from '../collectors/pbs.js';
@@ -23,6 +24,8 @@ function emptySnapshot(server) {
     guiUrl: server.guiUrl || '',
     bmcUrl: server.bmcUrl || '',
     notes: server.notes || '',
+    tags: Array.isArray(server.tags) ? server.tags : [],
+    thresholdOverrides: server.thresholdOverrides || null,
     enabled: server.enabled !== false,
     reachable: false,
     awaitingAgent: false,
@@ -140,8 +143,8 @@ function enrichMdadm(hwraid, disks) {
 function unseenCheck(snap) {
   if (!snap.reachable) return (entry) => entry.id !== 'offline';
   const blind = new Set([
-    ...snap.nodes.filter((n) => !n.online).map((n) => n.name),
-    ...snap.agentNodes.filter((a) => a.stale).map((a) => a.node),
+    ...(snap.nodes || []).filter((n) => !n.online).map((n) => n.name),
+    ...(snap.agentNodes || []).filter((a) => a.stale).map((a) => a.node),
   ]);
   return (entry) => entry.category !== 'node' && entry.category !== 'agent' && blind.has(entry.node);
 }
@@ -181,6 +184,9 @@ export function createPoller({
   const pendingRerun = new Set();
   const API_CONCURRENCY = 12;
   let running = false;
+  let pollCount = 0;
+  let lastPollAt = null;
+  let lastPollDurationMs = null;
 
   /** Modalità agent: i dati arrivano dalla sede; offline se nessun nodo ha inviato di recente. */
   async function collectFromAgents(server, snap) {
@@ -230,6 +236,15 @@ export function createPoller({
       if (server.mode === 'agent') snap.latencyMs = null;
     } catch (err) {
       snap.error = err.message || String(err);
+    }
+    if (
+      snap.reachable &&
+      (!Array.isArray(snap.nodes) ||
+        !Array.isArray(snap.disks) ||
+        !Array.isArray(snap.pools) ||
+        !Array.isArray(snap.storages))
+    ) {
+      throw new Error('struttura dati del collector non valida');
     }
     snap.lastCheck = new Date().toISOString();
     const nodeReports = reports.getNodeReports(server.id);
@@ -292,16 +307,17 @@ export function createPoller({
     }));
     snap.hwraid = enrichMdadm(reports.getHwRaid(server.id), snap.disks);
     snap.backupIgnore = server.backupIgnore || [];
+    const srvThresholds = effectiveThresholds(currentThresholds(), server);
     if (history && snap.reachable) {
       metrics.record(server.id, snap);
       snap.forecasts = metrics.spaceForecasts(server.id);
       if (diskRadar) {
-        const { radar, swapEvents } = diskRadar.observe(server, snap, currentThresholds());
+        const { radar, swapEvents } = diskRadar.observe(server, snap, srvThresholds);
         snap.diskRadar = radar;
         for (const ev of swapEvents) alerts.recordEvent(ev);
       }
     }
-    const { status, issues } = evaluate(snap, currentThresholds());
+    const { status, issues } = evaluate(snap, srvThresholds);
     snap.status = status;
     snap.issues = issues;
     if (history) sla?.record(server.id, snap);
@@ -322,7 +338,7 @@ export function createPoller({
       const snap = emptySnapshot(server);
       snap.error = `errore interno di ProxPulse durante il controllo (${err.message})`;
       snap.lastCheck = new Date().toISOString();
-      return Object.assign(snap, evaluate(snap, currentThresholds()));
+      return Object.assign(snap, evaluate(snap, effectiveThresholds(currentThresholds(), server)));
     }
   }
 
@@ -375,6 +391,7 @@ export function createPoller({
   async function pollAll() {
     if (running) return;
     running = true;
+    const startedMs = Date.now();
     try {
       const enabled = servers.listServersWithSecrets().filter((s) => s.enabled !== false);
       const ids = new Set(enabled.map((s) => s.id));
@@ -425,6 +442,9 @@ export function createPoller({
     } catch (err) {
       log.error('[poller]', err.stack || err);
     } finally {
+      pollCount++;
+      lastPollAt = new Date().toISOString();
+      lastPollDurationMs = Math.max(0, Date.now() - startedMs);
       running = false;
     }
   }
@@ -457,6 +477,14 @@ export function createPoller({
   }
 
   const getSnapshot = (id) => snapshots.get(id) || null;
+  const getStats = () => ({
+    running,
+    pollCount,
+    lastPollAt,
+    lastPollDurationMs,
+    inFlightCount: inFlight.size,
+    snapshotsCount: snapshots.size,
+  });
 
   function start() {
     pollAll();
@@ -479,6 +507,7 @@ export function createPoller({
     recheckAll,
     forget,
     getSnapshot,
+    getStats,
     start,
   };
 }

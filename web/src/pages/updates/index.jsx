@@ -21,6 +21,7 @@ import { Card, CardHeader, MetricStrip, PageHeader, Panel, StatusBadge } from '.
 import { CodeLine } from '../../components/CodeLine.jsx';
 import { ago, bytes, dateTime, uptime } from '../../format.js';
 import { ProxmoxNodesCard } from './ProxmoxNodesCard.jsx';
+import { DiagnosticsCard } from './DiagnosticsCard.jsx';
 
 const TAG_RE = /^[A-Za-z0-9._/-]{1,64}$/;
 
@@ -400,6 +401,9 @@ export default function Updates() {
             </div>
           </Card>
         </div>
+
+        {/* Diagnostica live VPS + pacchetto scaricabile 100% sanitizzato */}
+        <DiagnosticsCard />
 
         {/* Aggiornamenti, Kernel e Versioni EOL sui nodi Proxmox VE / PBS */}
         <ProxmoxNodesCard />

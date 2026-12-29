@@ -15,6 +15,7 @@ import {
   Cpu,
   StickyNote,
   ChevronRight,
+  SlidersHorizontal,
 } from 'lucide-react';
 import AgentModal from '../../components/AgentModal.jsx';
 import { BackupsCard } from '../../components/backups.jsx';
@@ -132,6 +133,22 @@ export default function ServerDetail({ readOnly = false }) {
                   SLA 30g: {sla.uptime30d.toFixed(2)}%
                 </span>
               )}
+              {server.thresholdOverrides && Object.keys(server.thresholdOverrides).length > 0 && (
+                <span
+                  className="inline-flex items-center gap-1 rounded-full border border-warn/35 bg-warn/10 px-2 py-0.5 text-[11px] font-medium text-warn"
+                  title="Questo server usa soglie personalizzate diverse da quelle globali"
+                >
+                  <SlidersHorizontal className="h-3 w-3" /> Soglie custom
+                </span>
+              )}
+              {(server.tags || []).map((tag) => (
+                <span
+                  key={tag}
+                  className="rounded-full border border-accent/30 bg-accent/10 px-2 py-0.5 font-mono text-[11px] text-accent-text"
+                >
+                  #{tag}
+                </span>
+              ))}
             </div>
             <p className="mt-1 font-mono text-xs text-muted">
               {server.mode === 'agent' ? 'collegato tramite agent' : `https://${server.host}:${server.port}`}

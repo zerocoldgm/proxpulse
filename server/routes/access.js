@@ -1,6 +1,7 @@
 import express, { Router } from 'express';
 import { AccessError } from '../core/access.js';
 import { ViewerTokenError } from '../core/viewer-tokens.js';
+import { ApiKeyError } from '../core/api-keys.js';
 import { isSameOrigin } from '../security/http.js';
 import { log } from '../lib/log.js';
 
@@ -205,12 +206,13 @@ export function viewerEntryRoutes({ viewerTokens, auth, audit }) {
 }
 
 /** Indirizzi ammessi, sblocco mobile, 2FA TOTP, link TV/Tecnico, sessioni attive e registro Audit. */
-export function accessRoutes({ access, twoFactor, viewerTokens, audit, auth, config }) {
+export function accessRoutes({ access, twoFactor, viewerTokens, apiKeys, audit, auth, config }) {
   const r = Router();
   const state = (req) => ({
     ...access.describe(req.ip),
     twoFactor: twoFactor ? twoFactor.status() : { enabled: false, enabledAt: null, recoveryLeft: 0 },
     viewerTokens: viewerTokens ? viewerTokens.list() : [],
+    apiKeys: apiKeys ? apiKeys.list() : [],
     sessions: auth.listSessions ? auth.listSessions(req) : [],
     audit: audit ? audit.list(60) : [],
   });
@@ -386,6 +388,41 @@ export function accessRoutes({ access, twoFactor, viewerTokens, audit, auth, con
     audit?.record({
       action: 'viewer_token_revoked',
       detail: 'Revocato un link TV Wallboard / Tecnico sola lettura',
+      ip: req.ip,
+      severity: 'warning',
+    });
+    res.json(state(req));
+  });
+
+  /* ---------------- Chiavi API in sola lettura (Prometheus /metrics & /api/v1/status) ---------------- */
+
+  r.post('/access/api-keys', auth.requirePassword, (req, res) => {
+    if (!apiKeys) return res.status(400).json({ error: 'Funzione non disponibile' });
+    try {
+      const { key, item } = apiKeys.create({
+        label: req.body?.label,
+        ttlDays: req.body?.ttlDays,
+      });
+      log.security('api_key_created', req.ip);
+      audit?.record({
+        action: 'api_key_created',
+        detail: `Creata chiave API in sola lettura "${item.label}"`,
+        ip: req.ip,
+        severity: 'info',
+      });
+      res.status(201).json({ ...state(req), key, item });
+    } catch (err) {
+      if (err instanceof ApiKeyError) return res.status(400).json({ error: err.message });
+      throw err;
+    }
+  });
+
+  r.delete('/access/api-keys/:id', (req, res) => {
+    if (!apiKeys?.revoke(req.params.id)) return res.status(404).json({ error: 'Chiave API non trovata' });
+    log.security('api_key_revoked', req.ip);
+    audit?.record({
+      action: 'api_key_revoked',
+      detail: 'Revocata una chiave API in sola lettura',
       ip: req.ip,
       severity: 'warning',
     });

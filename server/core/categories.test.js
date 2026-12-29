@@ -3,11 +3,17 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { CATEGORY_LABEL } from '../../shared/labels.js';
 
-/** Categorie usate dal server: `add(gravità, 'categoria', …)` in health.js e `category: '…'` altrove. */
+/** Categorie usate dal server: `add(gravità, 'categoria', …)` in health.js / rules/*.js e `category: '…'` altrove. */
 function usedCategories() {
   const found = new Set();
-  const health = fs.readFileSync(new URL('./health.js', import.meta.url), 'utf8');
-  for (const m of health.matchAll(/\badd\(\s*[^,()]+,\s*'([a-z]+)'/g)) found.add(m[1]);
+  const scanAdd = (src) => {
+    for (const m of src.matchAll(/\badd\(\s*[^,()]+,\s*'([a-z]+)'/g)) found.add(m[1]);
+  };
+  scanAdd(fs.readFileSync(new URL('./health.js', import.meta.url), 'utf8'));
+  const rulesDir = new URL('./rules/', import.meta.url);
+  for (const f of fs.readdirSync(rulesDir).filter((n) => n.endsWith('.js') && !n.endsWith('.test.js'))) {
+    scanAdd(fs.readFileSync(new URL(f, rulesDir), 'utf8'));
+  }
   const dirs = ['../core/', '../agent/', '../routes/'];
   for (const dir of dirs) {
     const url = new URL(dir, import.meta.url);

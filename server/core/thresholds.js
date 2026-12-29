@@ -102,8 +102,8 @@ export function createThresholds({ settings, defaults }) {
     return merged;
   }
 
-  /** @param {Record<string, unknown>} patch */
-  function save(patch) {
+  /** Valida un oggetto soglie senza salvare; restituisce l'oggetto completo validato. */
+  function validate(patch) {
     if (!patch || typeof patch !== 'object') throw new ThresholdsError('Dati soglie non validi');
     const next = get();
     for (const [k, [min, max, label]] of Object.entries(RULES)) {
@@ -126,6 +126,12 @@ export function createThresholds({ settings, defaults }) {
 
     const overrides = {};
     for (const k of Object.keys(RULES)) overrides[k] = next[k];
+    return overrides;
+  }
+
+  /** @param {Record<string, unknown>} patch */
+  function save(patch) {
+    const overrides = validate(patch);
     settings.set(KEY, overrides);
     return get();
   }
@@ -135,5 +141,5 @@ export function createThresholds({ settings, defaults }) {
     return get();
   }
 
-  return { get, save, reset, defaults: base, presets: THRESHOLD_PRESETS };
+  return { get, validate, save, reset, defaults: base, presets: THRESHOLD_PRESETS };
 }

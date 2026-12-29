@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { validateServer } from '../core/servers.js';
+import { validateServer, effectiveThresholds } from '../core/servers.js';
 import { EnrollmentError } from '../core/enrollment.js';
 import { ThresholdsError } from '../core/thresholds.js';
 import { AGENT_VERSION, isOutdated } from '../agent/report.js';
@@ -86,7 +86,7 @@ export function serverRoutes({
     res.json({
       server,
       snapshot: getSnapshot(server.id),
-      thresholds: curThresholds(),
+      thresholds: effectiveThresholds(curThresholds(), server),
       maintenance: getMaintenance()[server.id] || null,
       recurringMaintenance: maintenance.activeScheduleFor?.(server.id) || null,
       sla: sla ? sla.summary(server.id) : null,

@@ -6,7 +6,17 @@ import { readVpsHealth } from '../core/vps-health.js';
  * Aggiornamenti del server ProxPulse (VPS): completamente separati dalla gestione degli agent dei nodi.
  * Espone stato release GitHub, changelog, checklist di sicurezza pre-aggiornamento e cronologia versioni.
  */
-export function updateRoutes({ release, backups, offsite, config, servers, reports, poller, agentUpdates }) {
+export function updateRoutes({
+  release,
+  backups,
+  offsite,
+  config,
+  servers,
+  reports,
+  poller,
+  agentUpdates,
+  diagnostics,
+}) {
   const r = Router();
 
   const buildPayload = (rel) => {
@@ -54,6 +64,21 @@ export function updateRoutes({ release, backups, offsite, config, servers, repor
   r.post('/updates/check', async (_req, res) => {
     const rel = await release.check({ force: true });
     res.json(buildPayload(rel));
+  });
+
+  r.get('/system/diagnostics', (_req, res) => {
+    if (!diagnostics) return res.status(404).json({ error: 'Diagnostica non disponibile' });
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(diagnostics.collect());
+  });
+
+  r.post('/system/diagnostics/download', (_req, res) => {
+    if (!diagnostics) return res.status(404).json({ error: 'Diagnostica non disponibile' });
+    const bundle = diagnostics.collect();
+    const day = new Date().toISOString().slice(0, 10);
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Content-Disposition', `attachment; filename="proxpulse-diagnostics-${day}.json"`);
+    res.type('application/json').send(`${JSON.stringify(bundle, null, 2)}\n`);
   });
 
   return r;
