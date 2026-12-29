@@ -1,5 +1,7 @@
 import { CHANNELS } from './settings.js';
 import { buildMessage } from './message.js';
+import { correlateOutageEvents } from '../core/site-outage.js';
+import { localClockParts } from '../lib/time.js';
 import { log } from '../lib/log.js';
 
 /**
@@ -17,39 +19,31 @@ const parseMinutes = (hhmm) => {
   return m ? Number(m[1]) * 60 + Number(m[2]) : null;
 };
 
-const ROME_TIME_FMT = new Intl.DateTimeFormat('en-GB', {
-  timeZone: 'Europe/Rome',
-  hour: '2-digit',
-  minute: '2-digit',
-  hourCycle: 'h23',
-});
-
-function romeMinutes(now) {
-  let hh = 0;
-  let mm = 0;
-  for (const p of ROME_TIME_FMT.formatToParts(now)) {
-    if (p.type === 'hour') hh = Number(p.value) % 24;
-    else if (p.type === 'minute') mm = Number(p.value);
-  }
-  return hh * 60 + mm;
-}
-
-/** Verifica se l'ora corrente (fuso Europe/Rome) ricade nella fascia silenziosa notturna (gestisce anche lo scavalco della mezzanotte). */
+/** Verifica se l'ora corrente (fuso APP_TIMEZONE) ricade nella fascia silenziosa notturna (gestisce anche lo scavalco della mezzanotte). */
 export function isInQuietHours(quietHours, now = new Date()) {
   if (!quietHours?.enabled) return false;
   const start = parseMinutes(quietHours.from);
   const end = parseMinutes(quietHours.to);
   if (start === null || end === null || start === end) return false;
-  const cur = romeMinutes(now);
+  const cur = localClockParts(now).totalMinutes;
   return start < end ? cur >= start && cur < end : cur >= start || cur < end;
 }
 
-/** Eventi da notificare secondo le regole scelte nel pannello (mai quelli delle sedi in manutenzione). */
+/** Eventi da notificare secondo le regole scelte nel pannello (mai quelli delle sedi in manutenzione o esclusi per tag/sede). */
 export function selectEvents(events, rules, now = new Date()) {
   const quiet = isInQuietHours(rules?.quietHours, now);
   const allowCritical = rules?.quietHours?.allowCritical !== false;
+  const mutedTags = new Set(
+    (rules?.mutedTags || []).map((t) => String(t).trim().toLowerCase()).filter(Boolean),
+  );
+  const mutedSites = new Set(
+    (rules?.mutedSites || []).map((s) => String(s).trim().toLowerCase()).filter(Boolean),
+  );
   return events.filter((e) => {
     if (e.muted) return false;
+    if (mutedSites.size && e.site && mutedSites.has(String(e.site).trim().toLowerCase())) return false;
+    if (mutedTags.size && Array.isArray(e.tags) && e.tags.some((t) => mutedTags.has(String(t).toLowerCase())))
+      return false;
     if (e.severity === 'warning' && !rules.warnings) return false;
     if (e.kind === 'resolved' && !rules.resolved) return false;
     if (quiet) {
@@ -90,13 +84,14 @@ export function createNotifier({ notifySettings, channels, publicUrl = '', retry
     );
   }
 
-  async function notify(events) {
+  async function notify(events, { siteOutages = [] } = {}) {
     if (!events.length) return;
     const settings = notifySettings.getSettings();
     const selected = selectEvents(events, settings.rules);
     const active = CHANNELS.filter((ch) => settings[ch].enabled);
     if (!selected.length || !active.length) return;
-    const msg = buildMessage(selected, Date.now(), publicUrl);
+    const correlated = correlateOutageEvents(selected, { siteOutages });
+    const msg = buildMessage(correlated, Date.now(), publicUrl);
     await Promise.all(active.map((ch) => deliver(ch, settings[ch], msg)));
   }
 

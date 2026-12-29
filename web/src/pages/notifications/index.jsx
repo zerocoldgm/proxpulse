@@ -3,6 +3,8 @@ import {
   AlertTriangle,
   BellRing,
   CheckCircle2,
+  ChevronDown,
+  Filter,
   HeartPulse,
   History,
   Mail,
@@ -47,6 +49,7 @@ export default function Notifications() {
   // consegne e controllo esterno si aggiornano ogni 10 s; il form resta quello che si sta modificando
   const { data, error, reload } = useApi('/notifications', { refreshMs: 10000 });
   const [edited, setForm] = useState(/** @type {any} */ (null));
+  const [showFilters, setShowFilters] = useState(false);
   const [secrets, setSecrets] = useState({ email: '', telegram: '' });
   const [save, setSave] = useState(
     /** @type {import('../../components/feedback.jsx').Outcome | null} */ (null),
@@ -56,6 +59,13 @@ export default function Notifications() {
   const form = edited ?? data.settings;
   const quiet = form.rules?.quietHours || { enabled: false, from: '23:00', to: '07:00', allowCritical: true };
   const digest = form.rules?.digest || { enabled: false, weekday: 1, time: '08:30' };
+  const mutedTagsText = Array.isArray(form.rules?.mutedTags)
+    ? form.rules.mutedTags.join(', ')
+    : String(form.rules?.mutedTags || '');
+  const mutedSitesText = Array.isArray(form.rules?.mutedSites)
+    ? form.rules.mutedSites.join(', ')
+    : String(form.rules?.mutedSites || '');
+  const hasFilters = Boolean(mutedTagsText.trim() || mutedSitesText.trim());
   const { deliveries, heartbeat: beat, schedules = [] } = data;
   const dirty = edited !== null || Boolean(secrets.email || secrets.telegram);
 
@@ -536,6 +546,57 @@ export default function Notifications() {
                     );
                   })}
                 </div>
+              </div>
+
+              {/* Filtri opzionali: silenzia notifiche per tag o sede (collassabile: zero ingombro se non serve) */}
+              <div className="rounded-xl border border-line bg-surface-2/40">
+                <button
+                  type="button"
+                  onClick={() => setShowFilters((v) => !v)}
+                  aria-expanded={showFilters || hasFilters}
+                  className="flex w-full items-center justify-between px-3.5 py-2.5 text-xs font-medium text-muted transition hover:text-fg"
+                >
+                  <span className="inline-flex items-center gap-2">
+                    <Filter className="h-3.5 w-3.5" />
+                    Escludi tag o sedi dalle notifiche (opzionale)
+                    {hasFilters && (
+                      <span className="rounded-full bg-accent/15 px-2 py-0.5 text-[10px] font-semibold text-accent-text">
+                        attivo
+                      </span>
+                    )}
+                  </span>
+                  <ChevronDown
+                    className={`h-4 w-4 transition-transform ${showFilters || hasFilters ? 'rotate-180' : ''}`}
+                  />
+                </button>
+                {(showFilters || hasFilters) && (
+                  <div className="space-y-3 border-t border-line/70 px-3.5 py-3 text-xs">
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <Field label="Tag silenziati (separati da virgola)">
+                        <input
+                          className="input text-xs"
+                          value={mutedTagsText}
+                          onChange={(e) => setRule({ mutedTags: e.target.value })}
+                          placeholder="Es. lab, test"
+                          maxLength={200}
+                        />
+                      </Field>
+                      <Field label="Sedi silenziate (separate da virgola)">
+                        <input
+                          className="input text-xs"
+                          value={mutedSitesText}
+                          onChange={(e) => setRule({ mutedSites: e.target.value })}
+                          placeholder="Es. Laboratorio"
+                          maxLength={200}
+                        />
+                      </Field>
+                    </div>
+                    <p className="text-[11px] text-faint">
+                      I problemi restano sempre visibili nel pannello, ma i server con questi tag o sedi non
+                      inviano Telegram, Email o Webhook.
+                    </p>
+                  </div>
+                )}
               </div>
 
               {/* Anteprima live di come arriva una notifica */}

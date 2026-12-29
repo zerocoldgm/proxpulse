@@ -19,8 +19,15 @@ const fail = (res, err) => {
  */
 export function backupRoutes({ auth, backups, offsite, settings }) {
   const r = Router();
-  const { autoBackupStatus, backupFilePath, createBackup, listBackupFiles, restoreServers, runAutoBackup } =
-    backups;
+  const {
+    autoBackupStatus,
+    backupFilePath,
+    createBackup,
+    listBackupFiles,
+    restoreServers,
+    runAutoBackup,
+    verifyBackupFile,
+  } = backups;
   const offsiteView = () => ({ ...offsite.getPublicOffsite(), emailReady: offsite.isEmailReady() });
 
   r.get('/backup', (_req, res) => {
@@ -85,6 +92,16 @@ export function backupRoutes({ auth, backups, offsite, settings }) {
       res.json(result);
     } catch (err) {
       res.status(500).json({ error: `Backup non riuscito: ${err.message}` });
+    }
+  });
+
+  /** Verifica integrità crittografica (decifratura + controllo schema) dell'ultimo backup su disco. */
+  r.post('/backup/verify', async (req, res) => {
+    try {
+      const verification = await verifyBackupFile(req.body?.name || null);
+      res.json({ ok: true, verification, auto: { ...autoBackupStatus(), files: listBackupFiles() } });
+    } catch (err) {
+      fail(res, err);
     }
   });
 

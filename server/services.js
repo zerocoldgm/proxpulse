@@ -136,6 +136,7 @@ export function createServices({
   const offsite = createOffsite({ store, crypto, settings, systemIssues, notifySettings, channels });
   const backups = createBackups({
     config,
+    settings,
     servers,
     notifySettings,
     offsite,

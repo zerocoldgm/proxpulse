@@ -1,8 +1,8 @@
 // @ts-check
+import { formatLocalDateTime } from '../../lib/time.js';
 
-/** Formatta una data ISO o timestamp ms in italiano (fuso Europe/Rome). */
-export const fmtTime = (iso) =>
-  new Date(iso).toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Europe/Rome' });
+/** Formatta una data ISO o timestamp ms in italiano (fuso APP_TIMEZONE). */
+export const fmtTime = (iso) => formatLocalDateTime(iso);
 
 /** Formatta una durata in secondi in ore/giorni leggibili. */
 export const ageText = (sec) => {

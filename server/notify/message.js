@@ -1,4 +1,5 @@
 import { bySeverity } from '../../shared/severity.js';
+import { formatLocalDateTime } from '../lib/time.js';
 
 /** Testo delle notifiche: oggetto breve e un blocco per ogni evento, dal più grave. */
 const LABEL = {
@@ -9,8 +10,7 @@ const LABEL = {
 const icon = (severity) => (LABEL[severity] || '⚠️').split(' ')[0];
 const KIND_ORDER = { open: 0, reminder: 1, resolved: 2 };
 
-const fmt = (iso) =>
-  new Date(iso).toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Europe/Rome' });
+const fmt = (iso) => formatLocalDateTime(iso);
 
 function since(iso, now) {
   const h = Math.round((now - new Date(iso).getTime()) / 3600000);

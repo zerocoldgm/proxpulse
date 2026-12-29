@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { localClockParts } from '../lib/time.js';
 
 /**
  * Modalità manutenzione:
@@ -8,7 +9,6 @@ import crypto from 'node:crypto';
  */
 const KEY = 'maintenance';
 const SCHEDULES_KEY = 'maintenanceSchedules';
-const TZ = 'Europe/Rome';
 const HHMM_RE = /^([01]\d|2[0-3]):([0-5]\d)$/;
 export const MAX_MINUTES = 7 * 24 * 60;
 const MAX_SCHEDULES = 30;
@@ -18,32 +18,7 @@ function parseMin(hhmm) {
   return m ? Number(m[1]) * 60 + Number(m[2]) : null;
 }
 
-const ROME_PARTS_FMT = new Intl.DateTimeFormat('en-GB', {
-  timeZone: TZ,
-  weekday: 'short',
-  hour: '2-digit',
-  minute: '2-digit',
-  hourCycle: 'h23',
-});
-const WD_MAP = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
-
-function romeWeekdayAndMin(nowMs) {
-  const parts = ROME_PARTS_FMT.formatToParts(new Date(nowMs));
-  let wd = '';
-  let hh = 0;
-  let mm = 0;
-  for (const p of parts) {
-    if (p.type === 'weekday') wd = p.value;
-    else if (p.type === 'hour') hh = Number(p.value) % 24;
-    else if (p.type === 'minute') mm = Number(p.value);
-  }
-  return {
-    weekday: WD_MAP[wd] ?? new Date(nowMs).getDay(),
-    minute: hh * 60 + mm,
-  };
-}
-
-/** Verifica se una singola finestra ricorrente è attiva all'istante `nowMs` (fuso Europe/Rome). */
+/** Verifica se una singola finestra ricorrente è attiva all'istante `nowMs` (fuso APP_TIMEZONE). */
 export function isScheduleActiveAt(sched, nowMs = Date.now()) {
   if (!sched || sched.enabled === false) return false;
   const start = parseMin(sched.from);
@@ -51,7 +26,7 @@ export function isScheduleActiveAt(sched, nowMs = Date.now()) {
   if (start === null || end === null || start === end) return false;
   const days = Array.isArray(sched.days) ? sched.days : [];
   if (!days.length) return false;
-  const { weekday, minute } = romeWeekdayAndMin(nowMs);
+  const { weekday, totalMinutes: minute } = localClockParts(nowMs);
   if (start < end) {
     return days.includes(weekday) && minute >= start && minute < end;
   }

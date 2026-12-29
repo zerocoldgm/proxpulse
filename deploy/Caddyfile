@@ -15,6 +15,12 @@
 		-Server
 	}
 
+	# Streaming SSE live senza buffering per aggiornamenti istantanei sul pannello e TV Wallboard
+	@sse path /api/events
+	reverse_proxy @sse proxpulse:8080 {
+		flush_interval -1
+	}
+
 	reverse_proxy proxpulse:8080
 
 	log {

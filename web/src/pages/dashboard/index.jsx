@@ -19,6 +19,7 @@ import {
   Layers,
   CheckCircle2,
   AlertTriangle,
+  WifiOff,
 } from 'lucide-react';
 import { useData } from '../../data.jsx';
 import {
@@ -93,6 +94,11 @@ function compactServerStats(s, thresholds) {
 /** Scheda visuale pulita di una singola Sede con mini-unità rack interattive e anello RAM live. */
 function SiteOverviewCard({ group, thresholds, onAddServer }) {
   const onlineCount = group.servers.filter((s) => s.reachable).length;
+  const activeServers = group.servers.filter(
+    (s) => s.enabled !== false && s.status !== 'disabled' && !s.pending && !s.awaitingAgent,
+  );
+  const allSiteOffline =
+    activeServers.length >= 2 && activeServers.every((s) => !s.reachable && s.status === 'offline');
   const problemCount = group.servers.filter(hasProblems).length;
   const isCrit = group.status === 'critical' || group.status === 'offline';
   const isWarn = group.status === 'warning';
@@ -139,8 +145,16 @@ function SiteOverviewCard({ group, thresholds, onAddServer }) {
               <ArrowUpRight className="h-3.5 w-3.5 shrink-0 text-faint transition group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-accent-text" />
             </div>
             <div className="text-xs text-muted">
-              {onlineCount}/{group.servers.length} online
-              {problemCount > 0 ? ` · ${problemCount} da controllare` : ' · operativa'}
+              {allSiteOffline ? (
+                <span className="font-semibold text-crit">
+                  Connessione sede assente ({activeServers.length} server offline)
+                </span>
+              ) : (
+                <>
+                  {onlineCount}/{group.servers.length} online
+                  {problemCount > 0 ? ` · ${problemCount} da controllare` : ' · operativa'}
+                </>
+              )}
             </div>
           </div>
         </Link>
@@ -354,6 +368,32 @@ export default function Dashboard({ readOnly = false }) {
           </div>
         }
       />
+
+      {/* Banner dedicato se una sede intera (>= 2 server) ha perso connessione internet/VPN */}
+      {(overview.siteOutages || []).length > 0 && (
+        <div
+          role="alert"
+          className="flex items-start gap-3 rounded-2xl border border-crit/45 bg-crit/10 px-4 py-3.5 text-sm"
+        >
+          <WifiOff className="mt-0.5 h-5 w-5 shrink-0 text-crit" />
+          <div className="min-w-0 flex-1">
+            <div className="font-semibold text-fg">
+              {overview.siteOutages.length === 1
+                ? `Connessione sede ${overview.siteOutages[0].site} assente`
+                : `Connessione assente in ${overview.siteOutages.length} sedi`}
+            </div>
+            <p className="mt-0.5 text-xs text-muted">
+              {overview.siteOutages
+                .map(
+                  (o) =>
+                    `${o.site}: tutti i ${o.count} server offline contemporaneamente (${o.serverNames.join(', ')})`,
+                )
+                .join(' · ')}{' '}
+              — probabile interruzione della linea internet o VPN della sede.
+            </p>
+          </div>
+        </div>
+      )}
 
       {/* Unica Striscia Salute Unificata (senza box annidati né bordi rossi urlanti) */}
       <section aria-label="Stato globale infrastruttura" className="card relative overflow-hidden">

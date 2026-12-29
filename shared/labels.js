@@ -15,6 +15,7 @@ export const STATUS_LABEL = {
 /** @type {Record<string, string>} */
 export const CATEGORY_LABEL = {
   server: 'Server',
+  site: 'Sede',
   node: 'Nodo',
   cluster: 'Cluster',
   disk: 'Disco',

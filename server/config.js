@@ -1,5 +1,6 @@
 import path from 'node:path';
 import { parseAllowList } from './security/allow-ips.js';
+import { validateTimeZone } from './lib/time.js';
 
 const env = process.env;
 
@@ -42,6 +43,7 @@ export const config = {
   production: env.NODE_ENV === 'production',
   port: num('PORT', 8080, { min: 1, max: 65535 }),
   host: env.HOST || '0.0.0.0',
+  timezone: validateTimeZone(env.APP_TIMEZONE),
   demoMode: env.DEMO_MODE === '1',
   /** La demo usa una cartella sua, per non mescolare dati simulati e reali. */
   dataDir: path.resolve(env.DATA_DIR || (env.DEMO_MODE === '1' ? './data-demo' : './data')),

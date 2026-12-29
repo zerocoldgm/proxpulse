@@ -1,33 +1,17 @@
 import { computeHealthScore } from '../../shared/health.js';
 import { CHANNELS } from './settings.js';
+import { localClockParts } from '../lib/time.js';
 import { log } from '../lib/log.js';
 
 const DIGEST_SENT_KEY = 'lastDigestWeek';
-const TZ = 'Europe/Rome';
-
-const ROME_CLOCK_FMT = new Intl.DateTimeFormat('en-GB', {
-  timeZone: TZ,
-  year: 'numeric',
-  month: '2-digit',
-  day: '2-digit',
-  weekday: 'short',
-  hour: '2-digit',
-  minute: '2-digit',
-  hourCycle: 'h23',
-});
-const WD_MAP = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
 
 function romeClock(now = new Date()) {
-  const parts = ROME_CLOCK_FMT.formatToParts(now);
-  const get = (t) => parts.find((p) => p.type === t)?.value || '';
-  const year = get('year');
-  const month = get('month');
-  const day = get('day');
+  const c = localClockParts(now);
   return {
-    weekday: WD_MAP[get('weekday')] ?? now.getDay(),
-    hour: Number(get('hour')) % 24,
-    minute: Number(get('minute')),
-    weekTag: `${year}-${month}-${day}`,
+    weekday: c.weekday,
+    hour: c.hour,
+    minute: c.minute,
+    weekTag: c.dateTag,
   };
 }
 

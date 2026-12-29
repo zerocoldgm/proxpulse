@@ -6,7 +6,7 @@ import { isWorse } from '../../shared/severity.js';
 /**
  * Problema aperto, ricordato tra un controllo e l'altro (e tra un riavvio e l'altro).
  * @typedef {Issue & {
- *   key: string, serverId: string, server: string,
+ *   key: string, serverId: string, server: string, site?: string, tags?: string[],
  *   firstSeen: string, lastSeen: string, remindedAt: string,
  *   ackedAt?: string, muted?: boolean,
  * }} AlertEntry
@@ -95,7 +95,7 @@ export function createAlerts({ store, staleMin, startedAt = Date.now() }) {
    * `unseen(problema)` dice se un problema non è verificabile adesso (sede offline, nodo spento):
    * in quel caso resta aperto, invece di risultare "risolto" solo perché non si vede.
    *
-   * @param {{ id: string, name: string }} server
+   * @param {{ id: string, name: string, site?: string, tags?: string[] }} server
    * @param {Issue[]} issues
    * @param {{ now?: Date, unseen?: (entry: any) => boolean, muted?: boolean, flappingChecks?: number }} [options]
    */
@@ -108,6 +108,10 @@ export function createAlerts({ store, staleMin, startedAt = Date.now() }) {
     if (inStartupGrace()) return [];
     const requiredHits = Math.max(1, Math.floor(Number(flappingChecks) || 1));
     const at = now.toISOString();
+    const srvMeta = {
+      site: server.site || '',
+      tags: Array.isArray(server.tags) ? server.tags : [],
+    };
     const seen = new Set();
     const pendingSeen = new Set();
     const events = [];
@@ -120,7 +124,7 @@ export function createAlerts({ store, staleMin, startedAt = Date.now() }) {
         pendingHits.delete(key);
         // lo stesso problema è peggiorato (es. backup vecchio da "attenzione" a "critico"): nuovo avviso
         const worse = isWorse(issue.severity, known.severity);
-        Object.assign(known, issue, { lastSeen: at, server: server.name });
+        Object.assign(known, issue, srvMeta, { lastSeen: at, server: server.name });
         if (worse) {
           known.remindedAt = at;
           events.push({ ...known, kind: 'open', at, escalated: true, ...(muted ? { muted: true } : {}) });
@@ -139,6 +143,7 @@ export function createAlerts({ store, staleMin, startedAt = Date.now() }) {
       /** @type {AlertEntry} */
       const entry = {
         ...issue,
+        ...srvMeta,
         key,
         serverId: server.id,
         server: server.name,

@@ -49,6 +49,7 @@ export const ENV_KEYS = [
   'GUEST_BACKUP_CRIT_HOURS',
   'FORECAST_DAYS',
   'BACKUP_KEEP',
+  'APP_TIMEZONE',
 ];
 const ENV_VALUE_RE = /^[^\s"'`$\\]{1,500}$/;
 
@@ -154,6 +155,7 @@ export async function openBackup(text, passphrase) {
 
 const FILE_RE = /^proxpulse-\d{4}-\d{2}-\d{2}-\d{4}\.ppbak$/;
 const DAY = 24 * 60 * 60 * 1000;
+const VERIFY_KEY = 'backupVerification';
 export function backupFileName(now = new Date()) {
   const p = (n) => String(n).padStart(2, '0');
   return `proxpulse-${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())}-${p(now.getHours())}${p(now.getMinutes())}.ppbak`;
@@ -167,6 +169,7 @@ export function backupFileName(now = new Date()) {
  */
 export function createBackups({
   config,
+  settings = null,
   servers,
   notifySettings,
   offsite,
@@ -307,6 +310,12 @@ export function createBackups({
       }
       systemIssues.setSystemIssue('auto-backup', null);
       log.info(`Backup automatico creato: ${name}`);
+      let verification = null;
+      try {
+        verification = await verifyBackupFile(name, { now });
+      } catch (err) {
+        log.error('[backup] verifica integrità fallita:', err.message);
+      }
       const copies = await offsite.copyOffsite({
         name,
         content,
@@ -314,7 +323,7 @@ export function createBackups({
         force,
         isBackupFile: (n) => FILE_RE.test(n),
       });
-      return { name, offsite: copies };
+      return { name, verification, offsite: copies };
     })();
     autoInFlight = job.finally(() => {
       autoInFlight = null;
@@ -322,12 +331,66 @@ export function createBackups({
     return autoInFlight;
   }
 
+  /**
+   * "Backup Drill" automatico o su richiesta: rilegge il file cifrato dal disco, lo decifra
+   * in memoria (AES-256-GCM) e verifica struttura e integrità senza modificare nessun dato.
+   */
+  async function verifyBackupFile(targetName = null, { now = new Date() } = {}) {
+    if (!config.backup.passphrase) {
+      throw new BackupError('Imposta BACKUP_PASSPHRASE per verificare i backup automatici');
+    }
+    const picked = targetName || listBackupFiles()[0]?.name;
+    if (!picked) throw new BackupError('Nessun file di backup automatico da verificare');
+    const file = backupFilePath(picked);
+    if (!file) throw new BackupError('File di backup non trovato');
+    try {
+      const raw = fs.readFileSync(file, 'utf8');
+      const parsed = await openBackup(raw, config.backup.passphrase);
+      if (parsed.notifications) validateImportedSettings(parsed.notifications);
+      if (thresholds && parsed.thresholds) thresholds.validate(parsed.thresholds);
+      if (maintenance && Array.isArray(parsed.maintenanceSchedules)) {
+        maintenance.validateSchedules(parsed.maintenanceSchedules);
+      }
+      const result = {
+        ok: true,
+        name: picked,
+        version: parsed.version,
+        servers: parsed.servers.length,
+        verifiedAt: now.toISOString(),
+        error: null,
+      };
+      settings?.set(VERIFY_KEY, result);
+      systemIssues?.setSystemIssue('auto-backup-verify', null);
+      return result;
+    } catch (err) {
+      const result = {
+        ok: false,
+        name: picked,
+        version: null,
+        servers: 0,
+        verifiedAt: now.toISOString(),
+        error: err.message || 'Verifica fallita',
+      };
+      settings?.set(VERIFY_KEY, result);
+      systemIssues?.setSystemIssue('auto-backup-verify', {
+        severity: 'critical',
+        category: 'proxpulse',
+        link: '/backup',
+        message: `Verifica integrità del backup ${picked} fallita: ${result.error}`,
+      });
+      throw err instanceof BackupError ? err : new BackupError(result.error, { cause: err });
+    }
+  }
+
   function autoBackupStatus() {
     const problems = config.backup.passphrase ? passphraseProblems(config.backup.passphrase) : [];
+    const files = listBackupFiles();
     return {
       enabled: Boolean(config.backup.passphrase) && !problems.length,
       problems,
       keep: config.backup.keep,
+      count: files.length,
+      verification: settings?.get?.(VERIFY_KEY) || null,
     };
   }
 
@@ -366,6 +429,7 @@ export function createBackups({
     listBackupFiles,
     backupFilePath,
     runAutoBackup,
+    verifyBackupFile,
     autoBackupStatus,
     start,
     backupDir,

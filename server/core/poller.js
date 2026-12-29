@@ -6,7 +6,9 @@ import { collectPbs } from '../collectors/pbs.js';
 import { createClient } from '../collectors/api-client.js';
 import { createReportApi } from '../agent/transport.js';
 import { isOutdated } from '../agent/report.js';
+import { detectSiteOutages } from './site-outage.js';
 import { readVpsHealth } from './vps-health.js';
+import { formatLocalDateTime } from '../lib/time.js';
 import { log } from '../lib/log.js';
 
 const COLLECTORS = { pve: collectPve, pbs: collectPbs };
@@ -64,8 +66,7 @@ function emptySnapshot(server) {
   };
 }
 
-const fmtTime = (iso) =>
-  new Date(iso).toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Europe/Rome' });
+const fmtTime = (iso) => formatLocalDateTime(iso);
 
 /** Ricava il dispositivo fisico di base da una partizione mdadm (es. sda1 → /dev/sda, nvme0n1p2 → /dev/nvme0n1). */
 function baseBlockDev(slot) {
@@ -354,11 +355,20 @@ export function createPoller({
         // Ricontrolla dopo l'await: se il server è stato eliminato o disattivato nel frattempo non ricreare fantasmi
         const stillThere = servers.getServer(server.id);
         if (!stillThere || stillThere.enabled === false) return [];
-        const alertEvents = alerts.trackIssues({ id: server.id, name: fullName(stillThere) }, snap.issues, {
-          unseen: unseenCheck(snap),
-          muted: maintenance.inMaintenance(server.id),
-          flappingChecks: config.demoMode ? 1 : currentThresholds().flappingChecks || 1,
-        });
+        const alertEvents = alerts.trackIssues(
+          {
+            id: server.id,
+            name: fullName(stillThere),
+            site: stillThere.site || '',
+            tags: Array.isArray(stillThere.tags) ? stillThere.tags : [],
+          },
+          snap.issues,
+          {
+            unseen: unseenCheck(snap),
+            muted: maintenance.inMaintenance(server.id),
+            flappingChecks: config.demoMode ? 1 : currentThresholds().flappingChecks || 1,
+          },
+        );
         snapshots.set(server.id, snap);
         events?.emit('overview', { serverId: server.id });
         return alertEvents;
@@ -436,7 +446,8 @@ export function createPoller({
         ...alerts.releaseMaintenance(maintenance.inMaintenance),
         ...alerts.dueReminders(notifySettings.reminderHours(), new Date(), maintenance.inMaintenance),
       );
-      await notifier.notify(events);
+      const siteOutages = detectSiteOutages([...snapshots.values()]);
+      await notifier.notify(events, { siteOutages });
       heartbeat.beat();
       digest?.maybeSend().catch((err) => log.warn('[digest]', err.message));
     } catch (err) {

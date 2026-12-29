@@ -13,6 +13,8 @@ const DEFAULTS = {
     reminderHours: 24,
     quietHours: { enabled: false, from: '23:00', to: '07:00', allowCritical: true },
     digest: { enabled: false, weekday: 1, time: '08:30' },
+    mutedTags: [],
+    mutedSites: [],
   },
   heartbeat: { enabled: false, url: '' },
 };
@@ -105,12 +107,31 @@ function validateRules(src, errors) {
   if (digest.enabled && !HHMM_RE.test(digest.time)) {
     errors.push('Report settimanale: indica un orario valido nel formato HH:MM');
   }
+  const cleanList = (raw, { max = 20, maxLen = 40, tagMode = false } = {}) => {
+    const arr = Array.isArray(raw) ? raw : typeof raw === 'string' ? raw.split(/[,;\n]+/) : [];
+    const seen = new Set();
+    const out = [];
+    for (const item of arr) {
+      let s = String(item || '')
+        .trim()
+        .toLowerCase();
+      if (tagMode) s = s.replace(/[^a-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '');
+      s = s.slice(0, maxLen);
+      if (!s || seen.has(s)) continue;
+      seen.add(s);
+      out.push(s);
+      if (out.length >= max) break;
+    }
+    return out;
+  };
   const v = {
     warnings: src.warnings !== false,
     resolved: src.resolved !== false,
     reminderHours: Number(src.reminderHours ?? 24),
     quietHours,
     digest,
+    mutedTags: cleanList(src.mutedTags, { max: 16, maxLen: 24, tagMode: true }),
+    mutedSites: cleanList(src.mutedSites, { max: 20, maxLen: 60 }),
   };
   if (!Number.isInteger(v.reminderHours) || v.reminderHours < 0 || v.reminderHours > 24 * 30)
     errors.push('Promemoria: ore non valide (0 = mai)');
@@ -176,6 +197,8 @@ export function createNotifySettings({ store, crypto }) {
     for (const ch of [...CHANNELS, 'rules', 'heartbeat']) out[ch] = { ...DEFAULTS[ch], ...raw[ch] };
     out.rules.quietHours = { ...DEFAULTS.rules.quietHours, ...(raw.rules?.quietHours || {}) };
     out.rules.digest = { ...DEFAULTS.rules.digest, ...(raw.rules?.digest || {}) };
+    out.rules.mutedTags = Array.isArray(raw.rules?.mutedTags) ? raw.rules.mutedTags : [];
+    out.rules.mutedSites = Array.isArray(raw.rules?.mutedSites) ? raw.rules.mutedSites : [];
     for (const [ch, secret] of Object.entries(SECRETS)) {
       const enc = out[ch][`${secret}Enc`];
       delete out[ch][`${secret}Enc`];
@@ -191,6 +214,8 @@ export function createNotifySettings({ store, crypto }) {
     for (const ch of [...CHANNELS, 'rules', 'heartbeat']) out[ch] = { ...DEFAULTS[ch], ...raw[ch] };
     out.rules.quietHours = { ...DEFAULTS.rules.quietHours, ...(raw.rules?.quietHours || {}) };
     out.rules.digest = { ...DEFAULTS.rules.digest, ...(raw.rules?.digest || {}) };
+    out.rules.mutedTags = Array.isArray(raw.rules?.mutedTags) ? raw.rules.mutedTags : [];
+    out.rules.mutedSites = Array.isArray(raw.rules?.mutedSites) ? raw.rules.mutedSites : [];
     for (const [ch, secret] of Object.entries(SECRETS)) {
       const hasSecret = Boolean(out[ch][`${secret}Enc`]);
       delete out[ch][`${secret}Enc`];

@@ -107,7 +107,7 @@ export default function Backup() {
       {error && <Loading error={error} />}
       <div className="grid gap-5 xl:grid-cols-2">
         <ExportCard />
-        <AutoCard auto={info?.auto} />
+        <AutoCard auto={info?.auto} onChanged={load} />
         {info?.offsite && (
           <OffsiteCard offsite={info.offsite} autoEnabled={info.auto.enabled} onSaved={load} />
         )}

@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import { Router } from 'express';
 import { bySeverity } from '../../shared/severity.js';
 import { summarize } from '../core/summary.js';
+import { detectSiteOutages } from '../core/site-outage.js';
 
 /** Server non ancora controllato (appena aggiunto o disattivato). */
 const placeholder = (s, hwraid) => ({
@@ -94,6 +95,7 @@ export function overviewRoutes({
         snaps.filter((s) => !s.pending),
         activeThresholds,
       ),
+      siteOutages: detectSiteOutages(snaps),
       servers: snaps.map((s) => ({
         ...s,
         issues: s.pending ? s.issues : withAlertState(s.id, s.issues),
