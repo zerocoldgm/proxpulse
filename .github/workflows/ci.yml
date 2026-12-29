@@ -107,18 +107,19 @@ jobs:
       - name: Accesso a GitHub Container Registry
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: printf '%s\n' "$GHCR_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+        run: printf '%s\n' "$GHCR_TOKEN" | docker login ghcr.io -u "${{ github.repository_owner }}" --password-stdin
       - name: Compila e pubblica immagine su ghcr.io
         run: |
           SHORT_SHA="$(git rev-parse --short=7 HEAD)"
           IMAGE="ghcr.io/zerocoldgm/proxpulse"
-          docker build \
+          docker buildx build \
+            --provenance=false \
+            --sbom=false \
             --build-arg "APP_COMMIT=$SHORT_SHA" \
             --label "org.opencontainers.image.source=https://github.com/zerocoldgm/proxpulse" \
             --label "org.opencontainers.image.revision=${GITHUB_SHA}" \
-            --label "org.opencontainers.image.description=ProxPulse — Dashboard di monitoraggio per Proxmox VE e PBS" \
+            --label "org.opencontainers.image.description=ProxPulse - Dashboard di monitoraggio per Proxmox VE e PBS" \
             -t "${IMAGE}:sha-${SHORT_SHA}" \
             -t "${IMAGE}:latest" \
+            --push \
             .
-          docker push "${IMAGE}:sha-${SHORT_SHA}"
-          docker push "${IMAGE}:latest"
