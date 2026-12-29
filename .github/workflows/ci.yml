@@ -76,6 +76,7 @@ jobs:
           [ "$(docker inspect -f '{{.State.Health.Status}}' proxpulse)" = healthy ]
           [ "$(risposta http://127.0.0.1:8080/)" = 403 ]
           [ "$(risposta http://127.0.0.1:8080/api/me)" = 403 ]
+          [ "$(risposta http://127.0.0.1:8080/healthz)" = 200 ]
           [ "$(risposta -H 'X-Forwarded-For: 203.0.113.7' http://127.0.0.1:8080/api/me)" = 200 ]
           [ "$(risposta http://127.0.0.1:8080/agent/install.sh)" = 200 ]
           [ "$(risposta -X POST http://127.0.0.1:8080/api/agent/report)" = 401 ]
@@ -91,3 +92,33 @@ jobs:
       - name: Log del container
         if: always()
         run: docker logs proxpulse || true
+
+  # Pubblica l'immagine pronta su GitHub Container Registry (ghcr.io) solo su push su main
+  # dopo che build, test E2E e container hardening sono tutti verdi.
+  publish:
+    needs: [build, docker]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'zerocoldgm/proxpulse'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Accesso a GitHub Container Registry
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s\n' "$GHCR_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+      - name: Compila e pubblica immagine su ghcr.io
+        run: |
+          SHORT_SHA="$(git rev-parse --short=7 HEAD)"
+          IMAGE="ghcr.io/zerocoldgm/proxpulse"
+          docker build \
+            --build-arg "APP_COMMIT=$SHORT_SHA" \
+            --label "org.opencontainers.image.source=https://github.com/zerocoldgm/proxpulse" \
+            --label "org.opencontainers.image.revision=${GITHUB_SHA}" \
+            --label "org.opencontainers.image.description=ProxPulse — Dashboard di monitoraggio per Proxmox VE e PBS" \
+            -t "${IMAGE}:sha-${SHORT_SHA}" \
+            -t "${IMAGE}:latest" \
+            .
+          docker push "${IMAGE}:sha-${SHORT_SHA}"
+          docker push "${IMAGE}:latest"

@@ -32,6 +32,12 @@ export function createApp({ auth, services }) {
   app.set('trust proxy', config.trustProxy);
   app.use(securityHeaders);
 
+  // healthcheck minimale locale/Docker: risponde sempre 200 anche con whitelist IP attiva, zero dati sensibili
+  app.get('/healthz', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ ok: true });
+  });
+
   // pubblici: servono ai nodi delle sedi, da qualsiasi indirizzo
   app.use(agentScriptRoutes(services));
   app.use('/api', agentReportRoutes({ ...services, onReport: poller.recheck }));
@@ -61,6 +67,11 @@ export function createApp({ auth, services }) {
   app.use('/api', api);
 
   if (fs.existsSync(webDist)) {
+    // Asset con hash nel nome generati da Vite: cache lunga immutabile per apertura istantanea (anche in 4G)
+    app.use(
+      '/assets',
+      express.static(path.join(webDist, 'assets'), { index: false, maxAge: '365d', immutable: true }),
+    );
     app.use(express.static(webDist, { index: false, maxAge: '1h' }));
     app.get(/^\/(?!api\/|agent\/).*/, (_req, res) => {
       res.set('Cache-Control', 'no-store');

@@ -358,4 +358,24 @@ describe('Hardening P1/P2 — stabilità, cifratura, normalizzazione e resilienz
     assert.equal(md1.status, 'safe');
     assert.equal(md1.remainingTolerance, 1);
   });
+
+  it('GET /healthz risponde 200 OK senza cache anche con white list IP attiva che blocca /api/me', async () => {
+    const dir = tmpDir();
+    const { services, url, close } = await startTestApp(dir);
+    try {
+      // Attiva white list che esclude 127.0.0.1
+      services.access.setEntries([{ ip: '203.0.113.7', label: 'Ufficio' }]);
+
+      const blockedPanel = await fetch(`${url}/api/me`);
+      assert.equal(blockedPanel.status, 403);
+
+      const health = await fetch(`${url}/healthz`);
+      assert.equal(health.status, 200);
+      assert.equal(health.headers.get('cache-control'), 'no-store');
+      assert.deepEqual(await health.json(), { ok: true });
+    } finally {
+      await close();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

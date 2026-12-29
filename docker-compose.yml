@@ -48,7 +48,9 @@ services:
   caddy:
     <<: *hardening
     image: caddy:2-alpine
-    depends_on: [proxpulse]
+    depends_on:
+      proxpulse:
+        condition: service_healthy
     environment:
       DOMAIN: ${DOMAIN}
     ports:

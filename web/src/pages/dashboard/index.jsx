@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { Suspense, lazy, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Server,
@@ -32,12 +32,20 @@ import {
   PageHeader,
   ViewSwitch,
 } from '../../components/ui.jsx';
-import { InfraTopology } from '../../components/InfraTopology.jsx';
-import { ItalyGeoMap } from '../../components/ItalyGeoMap.jsx';
-import { HealthReportModal } from '../../components/HealthReportModal.jsx';
-import QuickAddModal from '../../components/QuickAddModal.jsx';
 import { Loading } from '../../useApi.jsx';
 import { ProblemServers, hasProblems } from '../../components/ProblemServers.jsx';
+
+// Caricamento su richiesta: la vista Sedi si apre istantaneamente senza scaricare mappe SVG e Report PDF
+const InfraTopology = lazy(() =>
+  import('../../components/InfraTopology.jsx').then((m) => ({ default: m.InfraTopology })),
+);
+const ItalyGeoMap = lazy(() =>
+  import('../../components/ItalyGeoMap.jsx').then((m) => ({ default: m.ItalyGeoMap })),
+);
+const HealthReportModal = lazy(() =>
+  import('../../components/HealthReportModal.jsx').then((m) => ({ default: m.HealthReportModal })),
+);
+const QuickAddModal = lazy(() => import('../../components/QuickAddModal.jsx'));
 import { groupBySite } from '../../sites.js';
 import { ServerCard, plural } from './ServerCard.jsx';
 import { FillingUp, fillingUpItems } from './FillingUp.jsx';
@@ -290,11 +298,13 @@ export default function Dashboard() {
           </Empty>
         </Panel>
         {addTarget && (
-          <QuickAddModal
-            initialMode={addTarget.mode}
-            initialSite={addTarget.site}
-            onClose={() => setAddTarget(null)}
-          />
+          <Suspense fallback={null}>
+            <QuickAddModal
+              initialMode={addTarget.mode}
+              initialSite={addTarget.site}
+              onClose={() => setAddTarget(null)}
+            />
+          </Suspense>
         )}
       </>
     );
@@ -582,13 +592,17 @@ export default function Dashboard() {
 
       {view === 'map' && (
         <div key="tab-map" className="pp-enter">
-          <InfraTopology overview={overview} />
+          <Suspense fallback={<Loading />}>
+            <InfraTopology overview={overview} />
+          </Suspense>
         </div>
       )}
 
       {view === 'geo' && (
         <div key="tab-geo" className="pp-enter">
-          <ItalyGeoMap overview={overview} />
+          <Suspense fallback={<Loading />}>
+            <ItalyGeoMap overview={overview} />
+          </Suspense>
         </div>
       )}
 
@@ -651,13 +665,19 @@ export default function Dashboard() {
       )}
 
       {addTarget && (
-        <QuickAddModal
-          initialMode={addTarget.mode}
-          initialSite={addTarget.site}
-          onClose={() => setAddTarget(null)}
-        />
+        <Suspense fallback={null}>
+          <QuickAddModal
+            initialMode={addTarget.mode}
+            initialSite={addTarget.site}
+            onClose={() => setAddTarget(null)}
+          />
+        </Suspense>
       )}
-      <HealthReportModal open={reportOpen} overview={overview} onClose={() => setReportOpen(false)} />
+      {reportOpen && (
+        <Suspense fallback={null}>
+          <HealthReportModal open={reportOpen} overview={overview} onClose={() => setReportOpen(false)} />
+        </Suspense>
+      )}
     </div>
   );
 }

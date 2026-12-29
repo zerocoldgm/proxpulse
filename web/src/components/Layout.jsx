@@ -1,5 +1,5 @@
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
-import { useEffect, useState } from 'react';
+import { Suspense, lazy, useEffect, useState } from 'react';
 import {
   WifiOff,
   LayoutDashboard,
@@ -32,10 +32,15 @@ import {
   Zap,
 } from 'lucide-react';
 import Logo from './Logo.jsx';
-import QuickAddModal from './QuickAddModal.jsx';
-import { CommandPalette } from './CommandPalette.jsx';
-import { HealthReportModal } from './HealthReportModal.jsx';
 import { ErrorBoundary } from './ErrorBoundary.jsx';
+
+const QuickAddModal = lazy(() => import('./QuickAddModal.jsx'));
+const CommandPalette = lazy(() =>
+  import('./CommandPalette.jsx').then((m) => ({ default: m.CommandPalette })),
+);
+const HealthReportModal = lazy(() =>
+  import('./HealthReportModal.jsx').then((m) => ({ default: m.HealthReportModal })),
+);
 import { StatusDot, TypeBadge } from './ui.jsx';
 import { useDialog } from './useDialog.js';
 import { useData } from '../data.jsx';
@@ -605,14 +610,26 @@ export default function Layout({ onLogout, demo }) {
           </div>
         </main>
       </div>
-      {quickAdd && <QuickAddModal initialMode={quickAdd} onClose={() => setQuickAdd(null)} />}
-      <CommandPalette
-        open={cmdOpen}
-        onClose={() => setCmdOpen(false)}
-        onQuickAdd={() => setQuickAdd('choose')}
-        onOpenReport={() => setReportOpen(true)}
-      />
-      <HealthReportModal open={reportOpen} overview={overview} onClose={() => setReportOpen(false)} />
+      {quickAdd && (
+        <Suspense fallback={null}>
+          <QuickAddModal initialMode={quickAdd} onClose={() => setQuickAdd(null)} />
+        </Suspense>
+      )}
+      {cmdOpen && (
+        <Suspense fallback={null}>
+          <CommandPalette
+            open={cmdOpen}
+            onClose={() => setCmdOpen(false)}
+            onQuickAdd={() => setQuickAdd('choose')}
+            onOpenReport={() => setReportOpen(true)}
+          />
+        </Suspense>
+      )}
+      {reportOpen && (
+        <Suspense fallback={null}>
+          <HealthReportModal open={reportOpen} overview={overview} onClose={() => setReportOpen(false)} />
+        </Suspense>
+      )}
     </div>
   );
 }

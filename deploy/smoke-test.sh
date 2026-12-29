@@ -27,6 +27,7 @@ ok "controllo di salute superato"
 [ "$(docker exec "$NAME" id -u)" != 0 ] || fail "il processo gira come root"
 ok "processo senza privilegi di root"
 
+curl -fsS "$BASE/healthz" | grep -q '"ok":true' || fail "/healthz non risponde come previsto"
 curl -fsS "$BASE/api/me" | grep -q '"authenticated":false' || fail "/api/me non risponde come previsto"
 curl -fsS "$BASE/" | grep -q '<div id="root">' || fail "l'interfaccia non viene servita"
 curl -fsS "$BASE/agent/install.sh" | head -1 | grep -q '^#!' || fail "lo script dell'agent non viene servito"
