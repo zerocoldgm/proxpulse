@@ -14,6 +14,8 @@
 #                                  collegamento SSH che i nodi di un cluster hanno già tra loro
 #   --uninstall                    rimuove l'agent da questo nodo
 set -euo pipefail
+export LC_ALL=C
+export PATH="${PATH:-/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin}:/usr/local/sbin:/usr/sbin:/sbin"
 
 ROOT="${PROXPULSE_ROOT:-}" # cartella usata al posto di / : serve solo alle prove automatiche
 BIN="$ROOT/usr/local/bin/proxpulse-agent"
@@ -90,9 +92,10 @@ ExecStart=/usr/local/bin/proxpulse-agent
 Nice=19
 IOSchedulingClass=idle
 IOSchedulingPriority=7
-CPUQuota=10%
-MemoryMax=96M
-TasksMax=32
+CPUQuota=15%
+MemoryHigh=160M
+MemoryMax=256M
+TasksMax=128
 OOMScoreAdjust=1000
 TimeoutStartSec=120
 PrivateTmp=yes
@@ -136,13 +139,15 @@ node_ssh() {
   ssh "${opts[@]}" "root@$ip" "$@"
 }
 
-# Eseguito sull'altro nodo: riceve i file dell'agent (tar dallo standard input), attiva il timer
-# e fa un invio di prova. Il token viaggia dentro il collegamento SSH, mai su una riga di comando.
+# Eseguito sull'altro nodo: riceve i file dell'agent (tar dallo standard input con --unlink-first per
+# non corrompere mai un'esecuzione in corso), attiva il timer e fa un invio di prova.
+# Il token viaggia dentro il collegamento SSH, mai su una riga di comando.
 # shellcheck disable=SC2016
 REMOTE_INSTALL='set -e
+export LC_ALL=C
 root="${PROXPULSE_ROOT:-}"
-tar -C "$root/" -xpf -
-command -v curl >/dev/null || { apt-get update -qq && apt-get install -y -qq curl; } </dev/null
+tar -C "$root/" --unlink-first -xpf -
+command -v curl >/dev/null || { (apt-get update -qq || true) && apt-get install -y -qq curl; } </dev/null
 systemctl daemon-reload
 sent=0
 "$root/usr/local/bin/proxpulse-agent" test </dev/null || sent=1
@@ -245,7 +250,7 @@ main() {
   fi
   command -v curl > /dev/null || {
     echo "Installo curl..."
-    apt-get update -qq && apt-get install -y -qq curl
+    (apt-get update -qq || true) && apt-get install -y -qq curl
   }
   command -v systemctl > /dev/null || die "systemd non trovato: questo script è pensato per Proxmox VE / PBS."
 

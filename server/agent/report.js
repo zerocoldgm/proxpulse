@@ -9,7 +9,7 @@ import { parsePublicKey } from '../security/sshsig.js';
 export { SECTION_PARSERS, runSectionParsers } from './parsers/index.js';
 
 /** Versione dell'agent distribuita da questo ProxPulse: se un nodo ne usa una precedente, suggeriamo l'aggiornamento. */
-export const AGENT_VERSION = 16;
+export const AGENT_VERSION = 17;
 /** Prima versione che sa aggiornarsi da sola sul nodo, con `proxpulse-agent update`. */
 export const SELF_UPDATE_SINCE = 6;
 /** @param {number} version versione dell'agent che ha inviato un report */

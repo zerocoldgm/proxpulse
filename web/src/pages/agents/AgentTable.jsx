@@ -61,7 +61,7 @@ function NodeCells({ node, latest }) {
               className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold ${
                 node.loadShed ? 'border-warn/35 bg-warn/10 text-warn' : 'border-ok/30 bg-ok/10 text-ok'
               }`}
-              title={`Agent isolato (CPU ≤ 15%, RAM ≤ 96 MB, nice 19)${
+              title={`Agent isolato (CPU ≤ 15%, RAM ≤ 256 MB, nice 19, I/O idle)${
                 node.load1 != null ? ` · load nodo: ${node.load1}` : ''
               }${node.loadShed ? ' · salvavita carico attivo' : ''}`}
             >

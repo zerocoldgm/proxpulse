@@ -52,7 +52,7 @@ export function parseCoreServices(txt) {
   return out;
 }
 
-/** Interpreta la telemetria dell'agent stesso (`run_ms`, `load1`, `load_shed`, `isolated`). */
+/** Interpreta la telemetria dell'agent stesso (`run_ms`, `load1`, `load_shed`, `budget_cut`, `isolated`). */
 export function parseAgentPerf(txt) {
   if (!txt || !txt.trim()) return null;
   const kv = parseKeyValues(txt);
@@ -62,6 +62,7 @@ export function parseAgentPerf(txt) {
     runMs: runMs !== null && runMs >= 0 && runMs <= 600000 ? Math.trunc(runMs) : null,
     load1: load1 !== null && load1 >= 0 ? Number(load1.toFixed(2)) : null,
     loadShed: kv.get('load_shed') === '1',
+    budgetCut: kv.get('budget_cut') === '1',
     isolated: kv.get('isolated') === '1',
   };
 }

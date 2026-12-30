@@ -110,7 +110,10 @@ after(() => {
 
 test("la versione dello script dell'agent è quella che ProxPulse si aspetta", () => {
   const script = fs.readFileSync(`${scripts}/proxpulse-agent.sh`, 'utf8');
+  const installer = fs.readFileSync(`${scripts}/install.sh`, 'utf8');
   assert.equal(Number(script.match(/^AGENT_VERSION=(\d+)$/m)?.[1]), AGENT_VERSION);
+  assert.ok(!script.includes('\r'), 'proxpulse-agent.sh deve usare solo fine riga Unix LF');
+  assert.ok(!installer.includes('\r'), 'install.sh deve usare solo fine riga Unix LF');
 });
 
 test("un solo comando installa l'agent su tutti i nodi raggiungibili del cluster", async () => {
@@ -451,9 +454,10 @@ test('agent a impatto ridotto: unit systemd con limiti, nessun log storcli resid
   const unit = read('pve1', 'etc/systemd/system/proxpulse-agent.service');
   assert.match(unit, /Nice=19/);
   assert.match(unit, /IOSchedulingClass=idle/);
-  assert.match(unit, /CPUQuota=10%/);
-  assert.match(unit, /MemoryMax=96M/);
-  assert.match(unit, /TasksMax=32/);
+  assert.match(unit, /CPUQuota=15%/);
+  assert.match(unit, /MemoryHigh=160M/);
+  assert.match(unit, /MemoryMax=256M/);
+  assert.match(unit, /TasksMax=128/);
   assert.match(unit, /OOMScoreAdjust=1000/);
   assert.match(unit, /PrivateTmp=yes/);
 
@@ -528,9 +532,10 @@ test('agent v10: version, status, backup .prev, isolamento systemd protetto e ro
   const unit = read('nodo-rb', 'etc/systemd/system/proxpulse-agent.service');
   assert.match(unit, /Nice=19/);
   assert.match(unit, /IOSchedulingClass=idle/);
-  assert.match(unit, /CPUQuota=10%/);
-  assert.match(unit, /MemoryMax=96M/);
-  assert.match(unit, /TasksMax=32/);
+  assert.match(unit, /CPUQuota=15%/);
+  assert.match(unit, /MemoryHigh=160M/);
+  assert.match(unit, /MemoryMax=256M/);
+  assert.match(unit, /TasksMax=128/);
   assert.match(unit, /OOMScoreAdjust=1000/);
   assert.match(unit, /PrivateTmp=yes/);
   assert.match(read('nodo-rb', 'etc/systemd/system/proxpulse-agent.timer'), /RandomizedDelaySec=10s/);
@@ -869,5 +874,75 @@ test('agent v16: retry su 503 transitorio e auto-rollback automatico dopo 3 invi
     assert.equal(read('nodo-v16-rb', 'var/lib/proxpulse-agent/update-failed').trim(), 'autorollback');
   } finally {
     brokenSrv.close();
+  }
+});
+
+test('agent v17: lvs --readonly, budget temporale globale, backoff UPS, filtro NIC speed e uninstall pulito', async () => {
+  const own = standalone('nodo-v17');
+  const root = `${base}/nodo-v17`;
+  const lvsArgsLog = `${base}/lvs-v17-args.log`;
+  const upsCallsLog = `${base}/upsc-v17-calls.log`;
+
+  fs.mkdirSync(`${root}/sys/class/net/eno1/device`, { recursive: true });
+  fs.writeFileSync(`${root}/sys/class/net/eno1/operstate`, 'down\n');
+  // Alcune schede Realtek/Broadcom espongono 4294967295 quando link down: deve diventare null
+  fs.writeFileSync(`${root}/sys/class/net/eno1/speed`, '4294967295\n');
+
+  fs.writeFileSync(
+    `${base}/bin/lvs`,
+    `#!/usr/bin/env bash\necho "$*" >> "${lvsArgsLog}"\necho "pve|data|500000000000|41.2|12.5"\n`,
+    { mode: 0o755 },
+  );
+  // Simulazione demone NUT spento: upsc fallisce, deve attivare backoff di 5 minuti
+  fs.writeFileSync(`${base}/bin/upsc`, `#!/usr/bin/env bash\necho call >> "${upsCallsLog}"\nexit 1\n`, {
+    mode: 0o755,
+  });
+
+  try {
+    let run = await onNode('nodo-v17', `${scripts}/install.sh`, ['--url', url, '--token', own.token]);
+    assert.equal(run.code, 0, run.output);
+
+    // 1) lvs usa SEMPRE --readonly (zero lock LVM su storage condivisi/snapshot VM)
+    const lvsArgs = fs.readFileSync(lvsArgsLog, 'utf8');
+    assert.match(lvsArgs, /--readonly/);
+
+    // 2) Velocità NIC fasulla (4294967295) scartata pulitamente
+    const report = services.reports.getNodeReports(own.id)[0];
+    assert.deepEqual(report?.network?.nics, [{ name: 'eno1', state: 'down', speedMbps: null }]);
+
+    // 3) Backoff UPS: 2 giri automatici consecutivi chiamano upsc 1 sola volta (crea cache-ups.fail)
+    fs.rmSync(upsCallsLog, { force: true });
+    run = await onNode('nodo-v17', agentOf('nodo-v17'), []);
+    assert.equal(run.code, 0, run.output);
+    const upsCalls1 = fs.readFileSync(upsCallsLog, 'utf8').trim().split('\n').length;
+    run = await onNode('nodo-v17', agentOf('nodo-v17'), []);
+    assert.equal(run.code, 0, run.output);
+    const upsCalls2 = fs.readFileSync(upsCallsLog, 'utf8').trim().split('\n').length;
+    assert.equal(upsCalls2, upsCalls1, 'un demone upsd fermo non viene interrogato ogni minuto');
+
+    // 4) Budget temporale globale (PROXPULSE_MAX_WALL=0): salta le sonde lente ma invia comunque il battito 200 OK
+    fs.appendFileSync(`${root}/etc/proxpulse-agent.conf`, 'PROXPULSE_MAX_WALL=0\n');
+    fs.rmSync(`${root}/var/lib/proxpulse-agent/cache-lvm_thin`, { force: true });
+    const lvsBefore = fs.readFileSync(lvsArgsLog, 'utf8').trim().split('\n').length;
+    run = await onNode('nodo-v17', agentOf('nodo-v17'), []);
+    assert.equal(run.code, 0, run.output);
+    const lvsAfter = fs.readFileSync(lvsArgsLog, 'utf8').trim().split('\n').length;
+    assert.equal(lvsAfter, lvsBefore, 'oltre budget temporale non lancia sonde lente');
+    const budgetReport = services.reports.getNodeReports(own.id)[0];
+    assert.equal(budgetReport?.agentPerf?.budgetCut, true);
+
+    // 5) Uninstall pulito: zero residui sul nodo Proxmox
+    run = await onNode('nodo-v17', agentOf('nodo-v17'), ['uninstall']);
+    assert.equal(run.code, 0, run.output);
+    assert.equal(fs.existsSync(`${root}/usr/local/bin/proxpulse-agent`), false);
+    assert.equal(fs.existsSync(`${root}/etc/proxpulse-agent.conf`), false);
+    assert.equal(fs.existsSync(`${root}/etc/systemd/system/proxpulse-agent.service`), false);
+    assert.equal(fs.existsSync(`${root}/etc/systemd/system/proxpulse-agent.timer`), false);
+    assert.equal(fs.existsSync(`${root}/var/lib/proxpulse-agent`), false);
+  } finally {
+    fs.rmSync(`${base}/bin/lvs`, { force: true });
+    fs.rmSync(`${base}/bin/upsc`, { force: true });
+    fs.rmSync(lvsArgsLog, { force: true });
+    fs.rmSync(upsCallsLog, { force: true });
   }
 });
