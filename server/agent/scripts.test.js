@@ -459,6 +459,8 @@ test('agent a impatto ridotto: unit systemd con limiti, nessun log storcli resid
   assert.match(unit, /MemoryMax=256M/);
   assert.match(unit, /TasksMax=128/);
   assert.match(unit, /OOMScoreAdjust=1000/);
+  assert.match(unit, /KillMode=control-group/);
+  assert.match(unit, /TimeoutStopSec=15/);
   assert.match(unit, /PrivateTmp=yes/);
 
   // storcli viene chiamato con nolog e MegaSAS.log viene comunque ripulito
@@ -537,6 +539,8 @@ test('agent v10: version, status, backup .prev, isolamento systemd protetto e ro
   assert.match(unit, /MemoryMax=256M/);
   assert.match(unit, /TasksMax=128/);
   assert.match(unit, /OOMScoreAdjust=1000/);
+  assert.match(unit, /KillMode=control-group/);
+  assert.match(unit, /TimeoutStopSec=15/);
   assert.match(unit, /PrivateTmp=yes/);
   assert.match(read('nodo-rb', 'etc/systemd/system/proxpulse-agent.timer'), /RandomizedDelaySec=10s/);
 
@@ -921,6 +925,8 @@ test('agent v17: lvs --readonly, budget temporale globale, backoff UPS, filtro N
     assert.equal(upsCalls2, upsCalls1, 'un demone upsd fermo non viene interrogato ogni minuto');
 
     // 4) Budget temporale globale (PROXPULSE_MAX_WALL=0): salta le sonde lente ma invia comunque il battito 200 OK
+    //    e /version non entra MAI in backoff errori (.fail)
+    assert.equal(fs.existsSync(`${root}/var/lib/proxpulse-agent/cache-api__version.fail`), false);
     fs.appendFileSync(`${root}/etc/proxpulse-agent.conf`, 'PROXPULSE_MAX_WALL=0\n');
     fs.rmSync(`${root}/var/lib/proxpulse-agent/cache-lvm_thin`, { force: true });
     const lvsBefore = fs.readFileSync(lvsArgsLog, 'utf8').trim().split('\n').length;

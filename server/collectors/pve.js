@@ -149,6 +149,7 @@ export async function collectPve(_server, { api }) {
   // storage originali (anche i condivisi di ogni nodo): servono per sapere da quale nodo leggere i backup
   const backups = await collectPveBackups(api, { resources: list(resources), storages });
   const cephHealth = isErr(ceph) ? null : record(record(ceph).health);
+  const cephStatus = text(cephHealth?.status);
   const verText = text(version.version, 40);
 
   return {
@@ -168,10 +169,10 @@ export async function collectPve(_server, { api }) {
     guestList,
     backups,
     failedTasks: failedTasks(clusterTasks),
-    ceph: cephHealth
+    ceph: cephStatus
       ? {
-          health: text(cephHealth.status) || 'UNKNOWN',
-          checks: Object.keys(record(cephHealth.checks)).map((k) => text(k, 80)),
+          health: cephStatus,
+          checks: Object.keys(record(cephHealth?.checks)).map((k) => text(k, 80)),
         }
       : null,
     warnings,

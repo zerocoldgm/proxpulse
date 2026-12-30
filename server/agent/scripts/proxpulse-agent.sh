@@ -10,7 +10,7 @@
 #  - 100% sola lettura: nessuna modifica a VM, storage, LVM (`lvs --readonly`), controller o dischi
 #  - Locale neutro (`LC_ALL=C`): immune a impostazioni lingua italiane/europee (virgole/date)
 #  - Isolamento systemd (Nice=19, I/O idle, CPU 15%, RAM soft 160M / max 256M, Tasks 128, OOM +1000)
-#  - Budget temporale globale (75s) + timeout brevi per comando: uno storage NFS/RAID appeso non
+#  - Budget temporale globale (65s) + timeout brevi per comando: uno storage NFS/RAID appeso non
 #    blocca mai il servizio né impedisce l'invio del battito vitale
 #  - Salvavita carico (Load Circuit Breaker) + cache a due velocità + backoff errori (5 min)
 #  - Aggiornamento remoto solo se abilitato all'installazione, con verifica firma Ed25519 + auto-rollback
@@ -45,7 +45,8 @@ is_fully_isolated() {
     grep -q '^OOMScoreAdjust=1000' "$UNIT.service" 2>/dev/null &&
     grep -q '^ProtectHome=yes' "$UNIT.service" 2>/dev/null &&
     grep -q '^MemoryMax=256M' "$UNIT.service" 2>/dev/null &&
-    grep -q '^TasksMax=128' "$UNIT.service" 2>/dev/null
+    grep -q '^TasksMax=128' "$UNIT.service" 2>/dev/null &&
+    grep -q '^KillMode=control-group' "$UNIT.service" 2>/dev/null
 }
 
 case "${1:-}" in
@@ -196,7 +197,7 @@ BACKUP_CACHE_SEC="${PROXPULSE_BACKUP_CACHE:-1800}"
 CERT_CACHE_SEC="${PROXPULSE_CERT_CACHE:-21600}"
 FAST_TIMEOUT="${PROXPULSE_FAST_TIMEOUT:-15}"
 CMD_TIMEOUT="${PROXPULSE_TIMEOUT:-25}"
-MAX_WALL_SEC="${PROXPULSE_MAX_WALL:-75}"
+MAX_WALL_SEC="${PROXPULSE_MAX_WALL:-65}"
 AUTH_TOKEN="${PROXPULSE_TOKEN:-${PROXPULSE_SITE_TOKEN:-}}"
 [ -n "$PROXPULSE_URL" ] || { echo "Indirizzo ProxPulse mancante in $CONF: reinstalla l'agent." >&2; exit 1; }
 [ -n "$AUTH_TOKEN" ] || { echo "Token mancante in $CONF: reinstalla l'agent dal pannello ProxPulse." >&2; exit 1; }
@@ -273,8 +274,8 @@ cleanup() {
   rm -f "$OUT" "$OUT.gz" "$OUT.hdr"
   [ -n "$CLUSTER_STATUS_TMP" ] && rm -f "$CLUSTER_STATUS_TMP"
   [ -n "$STORAGE_TMP" ] && rm -f "$STORAGE_TMP"
-  # rimuove eventuali log prodotti da storcli/perccli anche su versioni che ignorano "nolog"
-  rm -f "$WORKDIR/MegaSAS.log" "$WORKDIR/CmdTool.log" "$WORKDIR/storcli.log" "$WORKDIR/perccli.log"
+  # rimuove eventuali log prodotti da storcli/perccli/arcconf anche su versioni che ignorano "nolog"
+  rm -f "$WORKDIR/MegaSAS.log" "$WORKDIR/CmdTool.log" "$WORKDIR/storcli.log" "$WORKDIR/perccli.log" "$WORKDIR/UcliEvt.log"
 }
 trap cleanup EXIT
 
@@ -354,6 +355,35 @@ run_cached() {
   local name=$1 maxage=$2
   shift 2
   cached "$name" "$maxage" tcmd "$CMD_TIMEOUT" "$@"
+}
+
+# Versione Proxmox: usata come battito vitale dal collector. Non entra mai in backoff errori
+# di 5 minuti e non viene saltata se la cache manca, così un riavvio di 2s di pvedaemon non fa
+# risultare il server offline per 5 minuti.
+collect_version_cached() {
+  local file age tmp now_s rc
+  file=$(cache_file "api /version")
+  now_s=$(date +%s)
+  age=$(( now_s - $(stat -c %Y "$file" 2>/dev/null || echo 0) ))
+  section "api /version"
+  if [ -s "$file" ] && [ "$VERBOSE" = 0 ] && { [ "$age" -lt "$SLOW_CACHE_SEC" ] || [ "$LOAD_SHED" = 1 ]; }; then
+    cat "$file" >> "$OUT"
+  else
+    tmp="$file.tmp.$$"
+    rc=0
+    if [ "$PRODUCT" = pve ]; then
+      tcmd "$FAST_TIMEOUT" pvesh get /version --output-format json > "$tmp" 2>&1 || rc=$?
+    else
+      tcmd "$FAST_TIMEOUT" proxmox-backup-debug api get /version --output-format json > "$tmp" 2>&1 || rc=$?
+    fi
+    if [ "$rc" -eq 0 ] && [ -s "$tmp" ]; then
+      mv "$tmp" "$file" && cat "$file" >> "$OUT"
+    else
+      [ -s "$tmp" ] && cat "$tmp" >> "$OUT"
+      rm -f "$tmp"
+    fi
+  fi
+  echo >> "$OUT"
 }
 
 PRODUCT=""
@@ -468,40 +498,45 @@ collect_disk_smart() {
     devs=$(grep -oE '/dev/(sd[a-z]+|nvme[0-9]+n[0-9]+)' "$disks_cache" 2>/dev/null | sort -u | head -n 32 || true)
   fi
   [ -n "$devs" ] || { echo '[]'; return 0; }
-  local lines="" item
+  local use_json=0 lines="" item
+  if perl -MJSON::PP -e 1 2>/dev/null && smartctl --help 2>&1 | grep -q -- '--json'; then
+    use_json=1
+  fi
   while IFS= read -r dev; do
     over_budget && break
     [ -b "$dev" ] || continue
-    item=$(tcmd 8 smartctl -n standby -A -j "$dev" 2>/dev/null | DEV="$dev" perl -MJSON::PP -0ne '
-      my $d = eval { decode_json($_) };
-      exit 0 unless ref($d) eq "HASH";
-      my %r = (dev => $ENV{DEV});
-      if (ref($d->{temperature}) eq "HASH" && defined $d->{temperature}{current}) {
-        $r{temp} = int($d->{temperature}{current});
-      }
-      if (ref($d->{ata_smart_attributes}) eq "HASH" && ref($d->{ata_smart_attributes}{table}) eq "ARRAY") {
-        for my $a (@{$d->{ata_smart_attributes}{table}}) {
-          my $id = $a->{id} // 0;
-          my $raw = $a->{raw}{string} // $a->{raw}{value} // next;
-          my ($v) = ($raw =~ /^(\d+)/);
-          next unless defined $v;
-          $r{reallocated} = $v + 0 if $id == 5;
-          $r{pending} = $v + 0 if $id == 197;
-          $r{uncorrectable} = $v + 0 if $id == 198;
+    item=""
+    if [ "$use_json" = 1 ]; then
+      item=$(tcmd 8 smartctl -n standby -A -j "$dev" 2>/dev/null | DEV="$dev" perl -MJSON::PP -0ne '
+        my $d = eval { decode_json($_) };
+        exit 0 unless ref($d) eq "HASH";
+        my %r = (dev => $ENV{DEV});
+        if (ref($d->{temperature}) eq "HASH" && defined $d->{temperature}{current}) {
+          $r{temp} = int($d->{temperature}{current});
         }
-      }
-      if (ref($d->{nvme_smart_health_information_log}) eq "HASH") {
-        my $n = $d->{nvme_smart_health_information_log};
-        $r{mediaErrors} = $n->{media_errors} + 0 if defined $n->{media_errors};
-        $r{temp} = int($n->{temperature}) if !defined $r{temp} && defined $n->{temperature};
-      }
-      if (defined $d->{scsi_grown_defect_list}) {
-        $r{reallocated} = $d->{scsi_grown_defect_list} + 0;
-      }
-      print encode_json(\%r), "\n" if keys(%r) > 1;
-    ' 2>/dev/null || true)
-    # Fallback testuale puro perl-base (zero moduli esterni): copre PVE 6 / smartmontools 6.x e PBS minimal
-    if [ -z "$item" ]; then
+        if (ref($d->{ata_smart_attributes}) eq "HASH" && ref($d->{ata_smart_attributes}{table}) eq "ARRAY") {
+          for my $a (@{$d->{ata_smart_attributes}{table}}) {
+            my $id = $a->{id} // 0;
+            my $raw = $a->{raw}{string} // $a->{raw}{value} // next;
+            my ($v) = ($raw =~ /^(\d+)/);
+            next unless defined $v;
+            $r{reallocated} = $v + 0 if $id == 5;
+            $r{pending} = $v + 0 if $id == 197;
+            $r{uncorrectable} = $v + 0 if $id == 198;
+          }
+        }
+        if (ref($d->{nvme_smart_health_information_log}) eq "HASH") {
+          my $n = $d->{nvme_smart_health_information_log};
+          $r{mediaErrors} = $n->{media_errors} + 0 if defined $n->{media_errors};
+          $r{temp} = int($n->{temperature}) if !defined $r{temp} && defined $n->{temperature};
+        }
+        if (defined $d->{scsi_grown_defect_list}) {
+          $r{reallocated} = $d->{scsi_grown_defect_list} + 0;
+        }
+        print encode_json(\%r), "\n" if keys(%r) > 1;
+      ' 2>/dev/null || true)
+    else
+      # Fallback testuale puro perl-base (zero moduli esterni): copre PVE 6 / smartmontools 6.x e PBS minimal
       item=$(tcmd 8 smartctl -n standby -A "$dev" 2>/dev/null | DEV="$dev" perl -0ne '
         my ($temp, $real, $pend, $unc, $media);
         for my $line (split /\n/) {
@@ -697,7 +732,7 @@ collect_core_services() {
 
 if [ "$PRODUCT" = pve ]; then
   log "• Agent versione $AGENT_VERSION su Proxmox VE, nodo $NODE"
-  api_cached /version "$SLOW_CACHE_SEC"
+  collect_version_cached
   cached "api /nodes/$NODE/certificates/info" "$CERT_CACHE_SEC" collect_tls_cert
   api_cached "/nodes/$NODE/apt/update" "$CERT_CACHE_SEC"
   section "api /cluster/status"
@@ -734,7 +769,7 @@ if [ "$PRODUCT" = pve ]; then
   done
 elif [ "$PRODUCT" = pbs ]; then
   log "• Agent versione $AGENT_VERSION su Proxmox Backup Server, nodo $NODE"
-  api_cached /version "$SLOW_CACHE_SEC"
+  collect_version_cached
   cached "api /nodes/localhost/certificates/info" "$CERT_CACHE_SEC" collect_tls_cert
   api_cached /nodes/localhost/apt/update "$CERT_CACHE_SEC"
   cached "api /nodes/localhost/tasks-recent" "$SLOW_CACHE_SEC" \
@@ -900,7 +935,7 @@ header() { tr -d '\r' < "$OUT.hdr" | sed -n "s/^$1: *//Ip" | tail -n1; }
 # MOVE_TO (nuovo indirizzo indicato dal server) e UPDATE_TO (versione proposta dal pannello).
 # Il token passa a curl dallo standard input (-K -), non dalla riga di comando: non compare in "ps".
 send() {
-  local opts=(-sS --connect-timeout 10 --max-time 45 --max-redirs 3 -X POST -K - "${BODY_OPTS[@]}" -D "$OUT.hdr" -w '\n%{http_code}')
+  local opts=(-sS --connect-timeout 8 --max-time 20 --max-redirs 3 -X POST -K - "${BODY_OPTS[@]}" -D "$OUT.hdr" -w '\n%{http_code}')
   if [[ "$1" == https://* ]]; then
     opts+=(--proto '=https,http' --proto-redir '=https' --tlsv1.2)
   else
@@ -910,7 +945,7 @@ send() {
   : > "$OUT.hdr"
   local resp
   resp=$(printf 'header = "Authorization: Bearer %s"\n' "$AUTH_TOKEN" |
-    curl "${opts[@]}" "$1/api/agent/report" 2>&1)
+    curl "${opts[@]}" "$1/api/agent/report" 2>&1 || true)
   CODE=$(printf '%s' "$resp" | tail -n1)
   BODY=$(printf '%s' "$resp" | sed '$d')
   ASSIGNED_TOKEN=$(header X-ProxPulse-Token)
@@ -997,6 +1032,8 @@ MemoryMax=256M
 TasksMax=128
 OOMScoreAdjust=1000
 TimeoutStartSec=120
+TimeoutStopSec=15
+KillMode=control-group
 PrivateTmp=yes
 ProtectHome=yes
 LockPersonality=yes

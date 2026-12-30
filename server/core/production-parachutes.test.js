@@ -10,6 +10,7 @@ import { detectSiteOutages, correlateOutageEvents } from './site-outage.js';
 import { BackupError } from './backup.js';
 import { selectEvents } from '../notify/index.js';
 import { validateTimeZone, localClockParts } from '../lib/time.js';
+import { collectPve } from '../collectors/pve.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
@@ -179,4 +180,18 @@ describe('Production parachutes: Notification mute filters, APP_TIMEZONE & reset
       assert.ok(after.audit.list(10).some((e) => e.action === '2fa_disabled_cli'));
       after.diagnostics.stop();
     }));
+
+  it('collectPve ignores empty /cluster/ceph/status objects (no false Ceph UNKNOWN alarm)', async () => {
+    const fakeApi = {
+      async get(p) {
+        if (p === '/version') return { version: '8.3.2' };
+        if (p === '/nodes')
+          return [{ node: 'pve1', status: 'online', cpu: 0.1, maxcpu: 8, mem: 1e9, maxmem: 8e9 }];
+        if (p === '/cluster/ceph/status') return {};
+        return [];
+      },
+    };
+    const data = await collectPve({ name: 'Test' }, { api: fakeApi });
+    assert.equal(data.ceph, null);
+  });
 });
